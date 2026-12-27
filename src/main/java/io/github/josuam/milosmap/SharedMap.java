@@ -156,7 +156,8 @@ public final class SharedMap {
         return session != null && dimensionFor(layer) != null ? layer + MapStore.SHARED : layer;
     }
 
-    static boolean active() {
+    /** Ob gerade eine Verbindung zum gemeinsamen Kartenserver besteht. */
+    public static boolean active() {
         return session != null;
     }
 

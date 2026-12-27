@@ -19,7 +19,7 @@
   "milosmap_inbox.muted": "Muted",
   "milosmap_inbox.unmute": "Accept again",
   "milosmap_inbox.remove": "Delete for everyone",
-  "milosmap_inbox.not_private": "Not private: the team of the map can see all messages. Unread for 2 days, they are passed on to Discord.",
+  "milosmap_inbox.not_private": "Unread for 2 days, messages are passed on to Discord.",
   "milosmap_inbox.search": "Find recipient",
   "milosmap_inbox.text": "Message",
   "milosmap_inbox.change": "Other recipient",

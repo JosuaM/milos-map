@@ -106,12 +106,18 @@ final class GeruestScene {
         if (!java.util.Arrays.equals(Settings.selection, before)) throw new AssertionError("A right click changed the selection");
         ctx.takeScreenshot("geruest-menu");
         String clipboard = ctx.computeOnClient(mc -> mc.keyboardHandler.getClipboard());
+        // Ein Klick erklärt den Doppelklick und kopiert noch nichts; das Menü bleibt offen.
         click(ctx, InputConstants.MOUSE_BUTTON_LEFT, x + 10, y + 8); // die Koordinaten oben
+        if (!ctx.computeOnClient(mc -> mc.keyboardHandler.getClipboard()).equals(clipboard))
+            throw new AssertionError("A single click already copied");
+        if (entries(ctx).isEmpty()) throw new AssertionError("The menu closed on its own");
+        // Erst der Doppelklick kopiert und lässt das Menü offen.
+        ctx.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
+        ctx.waitTicks(3);
         String copied = ctx.computeOnClient(mc -> mc.keyboardHandler.getClipboard());
         ctx.runOnClient(mc -> mc.keyboardHandler.setClipboard(clipboard));
         if (!copied.matches("-?\\d+ -?\\d+")) throw new AssertionError("Coordinates not copied: " + copied);
-        if (!entries(ctx).isEmpty()) throw new AssertionError("The menu stays open");
-        click(ctx, InputConstants.MOUSE_BUTTON_RIGHT, x, y);
+        if (entries(ctx).isEmpty()) throw new AssertionError("The menu did not stay open");
         ctx.getInput().pressKey(InputConstants.KEY_ESCAPE);
         ctx.waitTicks(3);
         if (!entries(ctx).isEmpty() || !ctx.computeOnClient(mc -> mc.gui.screen() instanceof MapScreen)) throw new AssertionError("Esc does not close just the menu");

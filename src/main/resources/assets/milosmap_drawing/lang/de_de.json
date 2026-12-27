@@ -17,6 +17,7 @@
   "milosmap_drawing.board.every": "Alle Gruppen zeigen",
   "milosmap_drawing.board.name": "Name der Gruppe",
   "milosmap_drawing.board.new": "Neue Gruppe",
+  "milosmap_drawing.board.noname": "Bitte zuerst einen Namen eingeben.",
   "milosmap_drawing.board.invite_name": "Spielername",
   "milosmap_drawing.board.invite": "Einladen",
   "milosmap_drawing.board.remove": "Ausladen",

@@ -110,14 +110,22 @@ final class StatsScene {
             ctx.waitTicks(10);
             ctx.takeScreenshot("stats-meldungen");
             ctx.setScreen(() -> null);
-            // Der eigene Knopf rechts auf der Karte öffnet die Stats (nicht mehr das Rechtsklick-Menü).
+            // Der eigene Knopf im 3-Punkte-Menü der Karte öffnet die Stats (nicht mehr das Rechtsklick-Menü).
             ctx.setScreen(io.github.josuam.milosmap.MapScreen::new);
             ctx.waitTicks(10);
+            double scale = ctx.computeOnClient(mc -> (double) mc.getWindow().getGuiScale());
+            int width = ctx.computeOnClient(mc -> mc.getWindow().getGuiScaledWidth());
+            int height = ctx.computeOnClient(mc -> mc.getWindow().getGuiScaledHeight());
+            ctx.getInput().setCursorPos((width - 16) * scale, (height - 16) * scale);
+            ctx.waitTicks(2);
+            ctx.getInput().pressMouse(com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT);
+            ctx.waitTicks(5);
             ctx.takeScreenshot("stats-knopf");
-            ctx.runOnClient(mc -> {
-                var map = (io.github.josuam.milosmap.MapScreen) mc.gui.screen();
-                if (map.rail("stats") == null || !map.press("rail_stats", 0.5)) throw new AssertionError("No clan stats button on the map");
-            });
+            int sx = ctx.computeOnClient(mc -> ((io.github.josuam.milosmap.MapScreen) mc.gui.screen()).moreX("stats"));
+            if (sx < 0) throw new AssertionError("No clan stats button on the map");
+            ctx.getInput().setCursorPos(sx * scale, (height - 16) * scale);
+            ctx.waitTicks(2);
+            ctx.getInput().pressMouse(com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT);
             ctx.waitTicks(10);
             if (ctx.computeOnClient(mc -> mc.gui.screen() instanceof io.github.josuam.milosmap.MapScreen)) throw new AssertionError("The button does not open the stats");
             ctx.setScreen(() -> null);

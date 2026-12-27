@@ -50,6 +50,8 @@ import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
 
 /**
  * The overview map in the game, fullscreen. Drag with the left mouse button to move, scroll to zoom, drag with the right mouse
@@ -66,8 +68,8 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
     /** Die Spalte rechts von unten nach oben; die Ecke darunter gehört dem kleinen Knopf für den Rest. */
     /** Höhe des Verbindungsvorschlags unter der Suche. */
     private static final int OFFER = 22;
-    private static final List<String> RAIL = List.of("waypoints", "tasks", "draw", "inbox", "admin", "stats");
-    private static final List<String> MORE = List.of("share", "settings", "help", "deaths", "gallery");
+    private static final List<String> RAIL = List.of("waypoints", "tasks", "draw", "inbox", "admin");
+    private static final List<String> MORE = List.of("share", "help", "gallery", "stats", "settings");
     /** Die unterste Stelle der Spalte liegt so viel höher als die Ecke. */
     private static final int RAIL_LIFT = 32;
     private static final int MENU_ROW = 16, DRAG_FROM = 4;
@@ -739,12 +741,19 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
     /** Status und Hinweis neben dem Suchfeld; die Mini-Zeile darüber. */
     /** Wie breit der Vorschlag „Mit … verbinden“ ist; 0, solange es keinen gibt. */
     private int offerWidth() {
-        String[] offer = Discovery.offer();
+        String[] offer = offerRow();
         return offer == null ? 0 : Math.max(MapSearch.WIDTH, font.width(SidePanel.text("milos_map.discover.website", offer[2])) + 30);
     }
 
-    private void drawOffer(GuiGraphicsExtractor g, int mx, int my) {
+    /** Der gefundene Verbindungsvorschlag; solange unverbunden ein dauerhafter zur Insel-Webseite. */
+    private static String[] offerRow() {
         String[] offer = Discovery.offer();
+        if (offer != null) return offer;
+        return SharedMap.active() ? null : new String[] {null, null, "Insel"};
+    }
+
+    private void drawOffer(GuiGraphicsExtractor g, int mx, int my) {
+        String[] offer = offerRow();
         if (offer == null) return;
         int y = height - MapSearch.BOTTOM - 20, w = offerWidth();
         GuiStyle.button(g, MapSearch.LEFT, y, w, 20, inside(mx, my, MapSearch.LEFT, y, w, 20), true);
@@ -753,11 +762,12 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
     }
 
     private boolean clickOffer(double x, double y) {
-        String[] offer = Discovery.offer();
+        String[] offer = offerRow();
         if (offer == null || panel.section() != null && panel.section().wide()
                 || !inside(x, y, MapSearch.LEFT, height - MapSearch.BOTTOM - 20, offerWidth(), 20)) return false;
         GuiStyle.clickSound();
-        Discovery.join(offer[0], offer[1]);
+        if (offer[0] != null) Discovery.join(offer[0], offer[1]);
+        else Minecraft.getInstance().setScreenAndShow(new ShareScreen(this));
         return true;
     }
 
@@ -806,7 +816,7 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
         jump = new EditBox(font, coordsAt[0], UI_TOP + 4, coordsAt[1] - coordsAt[0], 10, Component.translatable("milos_map.screen.jump"));
         jump.setBordered(false);
         jump.setMaxLength(32);
-        jump.setValue((int) Math.floor(centerX) + " " + (int) Math.floor(centerZ));
+        jump.setValue((int) Math.floor(centerX) + " ~ " + (int) Math.floor(centerZ));
         jump.moveCursorToEnd(false);
         jump.setHighlightPos(0);
         addWidget(jump);
@@ -822,15 +832,29 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
         jump = null;
     }
 
-    /** „X Z“ oder „X Y Z“, auch mit Kommas oder Buchstaben davor. */
+    /** „X Z“ oder „X Y Z“; eine Tilde {@code ~} lässt die Achse, wie sie ist (wie in Minecraft). */
     private void jumpTyped() {
-        java.util.regex.Matcher numbers = java.util.regex.Pattern.compile("-?\\d{1,8}").matcher(jump.getValue());
-        List<Integer> found = new ArrayList<>();
-        while (numbers.find()) found.add(Integer.parseInt(numbers.group()));
+        List<String> found = new ArrayList<>();
+        for (String part : jump.getValue().trim().split("[,\\s]+")) {
+            if (part.equals("~") || part.matches("-?\\d{1,8}")) found.add(part);
+        }
         if (found.size() < 2) return;
+        var player = Minecraft.getInstance().player;
+        Integer x = axis(found.get(0), player == null ? null : player.getBlockX());
+        Integer z = axis(found.get(found.size() - 1), player == null ? null : player.getBlockZ());
+        if (x == null || z == null) return;
         following = null;
-        centerBeside(found.get(0), found.get(found.size() - 1));
+        centerBeside(x, z);
         endJump();
+    }
+
+    private static Integer axis(String word, Integer current) {
+        if (word.equals("~")) return current;
+        try {
+            return Integer.parseInt(word);
+        } catch (NumberFormatException e) {
+            return null;
+        }
     }
 
     /** Ein Klick oben rechts auf „Tag“/„Nacht“ oder die Uhrzeit. */
@@ -855,6 +879,7 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
             blockZ = mc.player.getBlockZ();
         }
         String words = "X " + blockX + "  Z " + blockZ;
+        if (mc.player != null && (mx <= 0 && my <= 0 || !onMap)) words = "X " + blockX + "  Y " + mc.player.getBlockY() + "  Z " + blockZ;
         ChunkTimes times = MilosMapClient.times();
         String viewed = MilosMapClient.viewedLayer();
         if (onMap && times != null && Settings.seenShown()) {
@@ -1357,6 +1382,7 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
             boolean there = switch (id) {
                 case "gallery" -> MilosMapClient.store() != null;
                 case "share" -> true;
+                case "stats" -> railAvailable("stats");
                 default -> panel.tabs().stream().anyMatch(t -> t.id().equals(id));
             };
             if (there) items.add(id);
@@ -1368,6 +1394,12 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
         return new int[] {width - SidePanel.RAIL + 2, height - 6 - ICON};
     }
 
+    /** Mitte des geöffneten 3-Punkte-Eintrags in Bildschirm-x, oder -1, wenn der Eintrag fehlt (auch für den Spieltest). */
+    public int moreX(String id) {
+        int index = moreItems().indexOf(id);
+        return index < 0 ? -1 : corner()[0] - (index + 1) * (ICON + ICON_GAP) + ICON / 2;
+    }
+
     private PanelTab tab(String id) {
         return panel.tabs().stream().filter(t -> t.id().equals(id)).findFirst().orElse(null);
     }
@@ -1377,17 +1409,11 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
         for (String id : RAIL) {
             int[] at = rail(id);
             PanelTab tab = tab(id);
-            if (at != null && id.equals("stats")) {
-                boolean over = inside(mx, my, at[0], at[1], ICON, ICON);
-                GuiStyle.iconButton(g, at[0], at[1], "stats", over, false);
-                if (over) tip = text("milosmap_stats.menu");
-                continue;
-            }
             if (at == null || tab == null) continue;
             boolean over = inside(mx, my, at[0], at[1], ICON, ICON);
-            GuiStyle.iconButton(g, at[0], at[1], tab.symbol(), over, panel.shows(tab));
+            if (tab.team()) GuiStyle.teamButton(g, at[0], at[1], tab.symbol(), over, panel.shows(tab));
+            else GuiStyle.iconButton(g, at[0], at[1], tab.symbol(), over, panel.shows(tab));
             tab.decorate(g, at[0], at[1]);
-            if (tab.team()) GuiStyle.teamMark(g, at[0], at[1], ICON);
             if (over) tip = text(tab.titleKey());
         }
         int[] corner = corner();
@@ -1405,11 +1431,14 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
                 int x = corner[0] - (i + 1) * (ICON + ICON_GAP);
                 boolean hover = inside(mx, my, x, corner[1], ICON, ICON);
                 PanelTab tab = tab(items.get(i));
-                boolean connect = items.get(i).equals("share");
-                GuiStyle.iconButton(g, x, corner[1], tab != null ? tab.symbol() : connect ? "share" : "gallery", hover, tab != null && panel.shows(tab));
+                String item = items.get(i);
+                boolean connect = item.equals("share");
+                String symbol = tab != null ? tab.symbol() : connect ? "share" : item.equals("stats") ? "stats" : "gallery";
+                GuiStyle.iconButton(g, x, corner[1], symbol, hover, tab != null && panel.shows(tab));
                 if (tab != null) tab.decorate(g, x, corner[1]);
                 if (connect) connectionDot(g, x, corner[1]);
-                if (hover) tip = tab != null ? text(tab.titleKey()) : text(connect ? "milos_map.share.title" : "milos_map.button.gallery");
+                if (hover) tip = tab != null ? text(tab.titleKey())
+                        : text(connect ? "milos_map.share.title" : item.equals("stats") ? "milosmap_stats.menu" : "milos_map.button.gallery");
             }
         }
         if (tip != null) GuiStyle.tooltip(g, font, tip, mx - font.width(tip) - 12, my - 6, width, height);
@@ -1514,6 +1543,18 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
         };
     }
 
+    /** Das Symbol einer Dimension: der echte Block aus dem geladenen Texture-Pack, andere Welten das eigene Zeichen. */
+    private void drawDimensionIcon(GuiGraphicsExtractor g, String dimension, int x, int y) {
+        ItemStack stack = switch (dimension) {
+            case "minecraft_overworld" -> new ItemStack(Items.GRASS_BLOCK);
+            case "minecraft_the_nether" -> new ItemStack(Items.NETHERITE_BLOCK);
+            case "minecraft_the_end" -> new ItemStack(Items.END_STONE);
+            default -> ItemStack.EMPTY;
+        };
+        if (stack.isEmpty()) Icons.draw(g, dimensionIcon(dimension), x, y);
+        else g.item(stack, x - 2, y - 2);
+    }
+
     private static String dimensionIcon(String dimension) {
         return switch (dimension) {
             case "minecraft_the_nether" -> "dim_nether";
@@ -1555,12 +1596,12 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
     private void drawLayerDropdown(GuiGraphicsExtractor g, int mx, int my) {
         String viewed = viewedDimension();
         box(g, DROP_X, UI_TOP, ICON, ICON, layerOpen || inside(mx, my, DROP_X, UI_TOP, ICON, ICON));
-        Icons.draw(g, dimensionIcon(viewed), DROP_X + 4, UI_TOP + 4);
+        drawDimensionIcon(g, viewed, DROP_X + 4, UI_TOP + 4);
         if (layerOpen) {
             for (Chip chip : chips()) {
                 boolean chosen = chip.dimension().equals(viewed);
                 box(g, chip.x(), UI_TOP, chip.width(), ICON, chosen || inside(mx, my, chip.x(), UI_TOP, chip.width(), ICON));
-                Icons.draw(g, dimensionIcon(chip.dimension()), chip.x() + 4, UI_TOP + 4);
+                drawDimensionIcon(g, chip.dimension(), chip.x() + 4, UI_TOP + 4);
                 g.text(font, dimensionName(chip.dimension()), chip.x() + 19, UI_TOP + 6, chosen ? GuiStyle.ACCENT : GuiStyle.WHITE);
             }
         } else if (inside(mx, my, DROP_X, UI_TOP, ICON, ICON)) {
@@ -1597,6 +1638,11 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
         return y == null ? text("milos_map.screen.surface") : "Y " + y;
     }
 
+    /** Breite des Höhenfeldes: Symbol links, daneben die Höhe oder „Oberfläche“. */
+    private int heightWidth(Integer y) {
+        return Math.max(HEIGHT_W, font.width(heightLabel(y)) + 24);
+    }
+
     private void drawHeight(GuiGraphicsExtractor g, int mx, int my) {
         int[] range = heightRange();
         if (range == null) {
@@ -1604,16 +1650,17 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
             return;
         }
         Integer y = draggingHeight ? dragY : shownY();
-        boolean over = inside(mx, my, DROP_X, HEIGHT_TOP, HEIGHT_W, ICON);
-        box(g, DROP_X, HEIGHT_TOP, HEIGHT_W, ICON, heightOpen || over);
+        boolean over = inside(mx, my, DROP_X, HEIGHT_TOP, heightWidth(y), ICON);
+        box(g, DROP_X, HEIGHT_TOP, heightWidth(y), ICON, heightOpen || over);
         Icons.draw(g, "height", DROP_X + 4, HEIGHT_TOP + 4);
-        if (y != null) g.text(font, Integer.toString(y), DROP_X + 19, HEIGHT_TOP + 6, GuiStyle.WHITE);
-        else Icons.draw(g, "sun", DROP_X + 24, HEIGHT_TOP + 4);
+        g.text(font, heightLabel(y), DROP_X + 19, HEIGHT_TOP + 6, GuiStyle.WHITE);
         if (!heightOpen) {
             if (over) GuiStyle.tooltip(g, font, heightLabel(y), mx + 8, my + 8, width, height);
             return;
         }
-        box(g, DROP_X, TRACK_TOP, ICON, TRACK, true);
+        // Schmaler als das Feld darüber: nur ein dünner Streifen mit feinem Rand.
+        g.fill(DROP_X + 4, TRACK_TOP, DROP_X + ICON - 4, TRACK_TOP + TRACK, 0x90101010);
+        g.outline(DROP_X + 4, TRACK_TOP, ICON - 8, TRACK, 0x60505050);
         int mid = DROP_X + ICON / 2;
         g.fill(mid - 1, TRACK_TOP + 8, mid + 1, TRACK_TOP + TRACK - 6, 0xFF505050);
         // Ganz oben die Oberfläche, darunter die Höhen von oben nach unten.
@@ -1674,7 +1721,7 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
 
     private boolean clickHeight(double x, double y) {
         if (heightRange() == null || panel.section() != null && panel.section().wide()) return false;
-        if (inside(x, y, DROP_X, HEIGHT_TOP, HEIGHT_W, ICON)) {
+        if (inside(x, y, DROP_X, HEIGHT_TOP, heightWidth(draggingHeight ? dragY : shownY()), ICON)) {
             GuiStyle.clickSound();
             heightOpen = !heightOpen;
             layerOpen = false;
@@ -1746,7 +1793,7 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
         boolean over = inside(mx, my, at[0], at[1], CLOSE, CLOSE);
         g.fill(at[0], at[1], at[0] + CLOSE, at[1] + CLOSE, over ? 0xF4101010 : 0xC0101010);
         g.outline(at[0], at[1], CLOSE, CLOSE, over ? 0xFFFFFFFF : 0xFF40A0FF);
-        g.text(font, "×", at[0] + (CLOSE - font.width("×")) / 2 + 1, at[1], GuiStyle.WHITE);
+        g.text(font, "×", at[0] + (CLOSE - font.width("×")) / 2 + 1, at[1] + 1, GuiStyle.WHITE);
     }
 
     private static void clearSelection() {
@@ -1829,22 +1876,31 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
             boolean over = inside(mx, my, menuX + 1, top, menuW - 2, MENU_ROW);
             if (e.danger()) g.fill(menuX + 2, top, menuX + menuW - 2, top + MENU_ROW, over ? 0x80C04040 : 0x40A03030);
             else if (over) g.fill(menuX + 2, top, menuX + menuW - 2, top + MENU_ROW, 0x60607890);
-            if (e.team()) GuiStyle.teamMark(g, menuX + 1, top, MENU_ROW);
+            if (e.team()) GuiStyle.teamMark(g, menuX + 2, top, menuW - 4, MENU_ROW);
             if (e.coords()) {
                 g.text(font, e.label(), menuX + 7, top + 4, GuiStyle.ACCENT);
                 Icons.draw(g, "copy", menuX + menuW - 17, top + 2);
                 g.fill(menuX + 4, top + MENU_ROW - 1, menuX + menuW - 4, top + MENU_ROW, 0xFF505050);
+                if (over) GuiStyle.tooltip(g, font, text("milos_map.menu.copy_hint"), menuX, menuY + h + 4, width, height);
                 continue;
             }
             if (e.danger() && (i == 0 || !menu.get(i - 1).danger())) g.fill(menuX + 4, top, menuX + menuW - 4, top + 1, 0xFF805050);
-            g.text(font, e.label(), menuX + 7, top + 4, e.danger() ? 0xFFFFA0A0 : GuiStyle.WHITE);
+            g.text(font, e.label(), menuX + 7, top + 4, e.danger() ? 0xFFFFA0A0 : e.team() ? GuiStyle.TEAM : GuiStyle.WHITE);
         }
     }
 
     /** A click while the menu is open: on an entry it does it, elsewhere it only closes. */
-    private void clickMenu(double x, double y) {
+    private void clickMenu(double x, double y, boolean doubleClick) {
         int index = inside(x, y, menuX, menuY + 1, menuW, menu.size() * MENU_ROW) ? (int) ((y - menuY - 1) / MENU_ROW) : -1;
         MapMenu.Entry entry = index >= 0 && index < menu.size() ? menu.get(index) : null;
+        // Die Koordinatenzeile kopiert erst der Doppelklick; sie lässt das Menü offen.
+        if (entry != null && entry.coords()) {
+            if (doubleClick) {
+                GuiStyle.clickSound();
+                entry.action().run();
+            }
+            return;
+        }
         closeMenu();
         if (entry == null) {
             // Neben das Menü eines gerade gezogenen Rechtecks geklickt: die Auswahl geht mit weg.
@@ -1862,7 +1918,7 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
     public boolean mouseClicked(MouseButtonEvent e, boolean doubleClick) {
         if (!menu.isEmpty()) {
             boolean left = e.button() == LEFT;
-            if (left) clickMenu(e.x(), e.y());
+            if (left) clickMenu(e.x(), e.y(), doubleClick);
             else closeMenu();
             if (left) return true;
         }

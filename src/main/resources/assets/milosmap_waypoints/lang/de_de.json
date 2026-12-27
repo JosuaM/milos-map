@@ -37,7 +37,7 @@
   "milosmap_waypoints.new_set": "Neues Set",
   "milosmap_waypoints.add_set": "Geteiltes Set anlegen",
   "milosmap_waypoints.delete_set": "Set samt Punkten löschen",
-  "milosmap_waypoints.add_here": "Punkt an meinem Standort",
+  "milosmap_waypoints.add_here": "Waypoint an meinem Standort",
   "milosmap_waypoints.visibility.oeffentlich": "Sichtbar: öffentlich",
   "milosmap_waypoints.visibility.geschuetzt": "Sichtbar: Mitglieder",
   "milosmap_waypoints.visibility.teamintern": "Sichtbar: nur Team",

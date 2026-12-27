@@ -350,13 +350,14 @@ public final class MapSearch {
             count[longest]--;
         }
         List<Line> list = new ArrayList<>();
-        if (count[0] > 0) list.add(new Line(Kind.HEADING, "players", null, null));
-        for (Row row : players.subList(0, count[0])) list.add(new Line(Kind.PLAYER, "", row, null));
-        if (unknown) list.add(new Line(Kind.UNKNOWN, "", null, null));
+        // Die Liste wächst nach oben: die Spieler stehen zuletzt, also direkt über dem Eingabefeld.
         if (count[1] > 0) list.add(new Line(Kind.HEADING, "points", null, null));
         for (Place place : places.subList(0, count[1])) list.add(new Line(Kind.PLACE, "", null, place));
         if (count[2] > 0) list.add(new Line(Kind.HEADING, "biomes", null, null));
         for (Place place : found.subList(0, count[2])) list.add(new Line(Kind.PLACE, "", null, place));
+        if (count[0] > 0) list.add(new Line(Kind.HEADING, "players", null, null));
+        for (Row row : players.subList(0, count[0])) list.add(new Line(Kind.PLAYER, "", row, null));
+        if (unknown) list.add(new Line(Kind.UNKNOWN, "", null, null));
         if (list.isEmpty()) list.add(new Line(Kind.NOTHING, "nothing", null, null));
         lines = list.size() > most ? List.copyOf(list.subList(0, most)) : list;
         linesFor = query;
@@ -487,11 +488,36 @@ public final class MapSearch {
         else if (unknownName()) lookup();
     }
 
-    /** Ein Spielertreffer führt auf seine Seite (vom Kartenserver vorgegeben); ohne eine solche zur Base. */
+    /** Der erste Klick auf einen Online-Spieler springt zu ihm; der zweite auf denselben öffnet seine Seite. */
+    private String lastJumped;
+
     private void choose(Row row) {
+        if (lastJumped != null && lastJumped.equalsIgnoreCase(row.name())) {
+            lastJumped = null;
+            profile(row);
+            return;
+        }
+        if (row.online() && jumpToPlayer(row.name())) {
+            lastJumped = row.name();
+            return;
+        }
+        lastJumped = null;
         Place base = base(row.name());
         if (base != null && source() == null && row.link().isEmpty()) jump(base);
         else profile(row);
+    }
+
+    /** Wo der Spieler auf dieser Karte gerade steht; {@code false}: nicht in dieser Dimension oder nicht geteilt. */
+    private boolean jumpToPlayer(String name) {
+        String layer = MilosMapClient.viewedLayer();
+        for (var other : MapBridge.others(layer)) {
+            if (!other.name().equalsIgnoreCase(name)) continue;
+            String dimension = Points.dimensionOf(layer);
+            if (dimension == null) return false;
+            map.jumpTo(dimension, (int) Math.floor(other.x()), (int) Math.floor(other.z()));
+            return true;
+        }
+        return false;
     }
 
     /** Für den Spieltest: {@code player0}, {@code profile0}, {@code point0}, {@code lookup}. */

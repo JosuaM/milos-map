@@ -89,7 +89,10 @@ public final class BoardPanel extends PanelTab {
         if (status != null) panel.note(status.getString(), 0xFFFF5555);
         panel.textBox(T + "board.name", name, 40, v -> name = v);
         panel.button("board_new", "add", T + "board.new", () -> {
-            if (name.isBlank()) return;
+            if (name.isBlank()) {
+                failed(panel, Component.translatable(T + "board.noname"));
+                return;
+            }
             JsonObject request = Requests.request("anlegen", "board");
             JsonObject data = new JsonObject();
             data.addProperty("name", name.strip());

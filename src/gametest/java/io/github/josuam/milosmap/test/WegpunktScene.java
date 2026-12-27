@@ -72,6 +72,8 @@ final class WegpunktScene {
         press(ctx, "wp_save");
         press(ctx, "panel_close");
         ctx.waitTicks(10);
+        // Erst der Doppelklick kopiert die Koordinaten.
+        click(ctx, InputConstants.MOUSE_BUTTON_LEFT, width / 2 - 60, height / 2 - 30);
         click(ctx, InputConstants.MOUSE_BUTTON_LEFT, width / 2 - 60, height / 2 - 30);
         String toast = ctx.computeOnClient(mc -> ((MapScreen) mc.gui.screen()).toasted());
         need(toast != null && toast.contains(":"), "no confirmation after copying: " + toast);

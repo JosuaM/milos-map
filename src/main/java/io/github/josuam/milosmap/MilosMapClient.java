@@ -207,9 +207,21 @@ public final class MilosMapClient implements ClientModInitializer {
         return seconds < 60 ? seconds + " s" : seconds < 3600 ? seconds / 60 + " min " + seconds % 60 + " s" : seconds / 3600 + " h " + seconds % 3600 / 60 + " min";
     }
 
+    /** Ab wann eine fertige Statusmeldung nicht mehr gezeigt wird, und welche zuletzt gezählt hat. */
+    private static long statusFade;
+    private static Component statusSeen = Component.empty();
+
     /** "Rendering: 40 % · about 2 min left" or the result of the last job. */
     public static Component renderLine() {
-        if (!rendering) return renderStatus;
+        if (!rendering) {
+            // Eine fertige Meldung bleibt nicht für immer stehen, auch wenn noch etwas im Hintergrund läuft.
+            if (renderStatus != statusSeen) {
+                statusSeen = renderStatus;
+                statusFade = System.currentTimeMillis() + 12_000;
+            }
+            return System.currentTimeMillis() > statusFade ? Component.empty() : renderStatus;
+        }
+        statusSeen = Component.empty();
         long left = remainingSeconds();
         int percent = (int) (renderProgress * 100);
         return left < 0 ? Component.translatable("milos_map.status.rendering", percent)
@@ -523,6 +535,11 @@ public final class MilosMapClient implements ClientModInitializer {
         }
         if (store == null || mc.level == null) {
             chat(Component.translatable(WorldGuard.looking() ? "milos_map.msg.checking_world" : "milos_map.msg.no_world"));
+            return;
+        }
+        if (!"done".equals(Settings.option("welcome", null)) && !Boolean.getBoolean("milosmap.test")) {
+            Settings.setOption("welcome", "done");
+            mc.setScreenAndShow(new OnboardingScreen());
             return;
         }
         mc.setScreenAndShow(section.equals("gallery") ? new GalleryScreen(null) : new MapScreen(section));

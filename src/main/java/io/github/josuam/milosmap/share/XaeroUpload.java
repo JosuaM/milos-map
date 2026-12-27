@@ -155,7 +155,12 @@ public final class XaeroUpload implements Sender.Bulk {
                     if (file == null || (under[i] = SharedFormat.base(file)) == null) throw new IOException("Die Grundkarte ist nicht erreichbar.");
                 }
                 Map<Long, XaeroImport.Column[]> found = XaeroImport.chunks(region.getValue(), rx, rz);
-                found.keySet().removeIf(key -> covered(under, rx, rz, (int) (key >> 32), key.intValue()));
+                // Auch weg, was die gemeinsame Karte längst hat: die Mod lädt ihre Kacheln dauernd herunter, sie liegen
+                // schon hier. Nur was wirklich fehlt, wird noch einmal gesendet.
+                io.github.josuam.milosmap.core.Region shared =
+                        store.readRegion(MapStore.sharedLayer("minecraft_overworld"), rx, rz);
+                found.keySet().removeIf(key -> covered(under, rx, rz, (int) (key >> 32), key.intValue())
+                        || shared != null && sharedChunk(shared, (int) (key >> 32), key.intValue()));
                 learn(found);
                 List<List<Outbox.Item>> ready = new ArrayList<>();
                 long now = System.currentTimeMillis();
@@ -282,6 +287,16 @@ public final class XaeroUpload implements Sender.Bulk {
             for (int dx = 0; dx < 16; dx++) {
                 int at = (z % SharedFormat.SIDE + dz) * SharedFormat.SIDE + x % SharedFormat.SIDE + dx;
                 for (int layer = 0; layer < Column.LAYERS; layer++) if (tile.id()[layer * SharedFormat.CELLS + at] != 0) return true;
+            }
+        }
+        return false;
+    }
+
+    /** Ob in der schon geladenen gemeinsamen Karte in diesem Chunk irgendeine Spalte bekannt ist. */
+    private static boolean sharedChunk(io.github.josuam.milosmap.core.Region shared, int cx, int cz) {
+        for (int dz = 0; dz < 16; dz++) {
+            for (int dx = 0; dx < 16; dx++) {
+                if (shared.isKnown(io.github.josuam.milosmap.core.Region.index(cx * 16 + dx, cz * 16 + dz))) return true;
             }
         }
         return false;

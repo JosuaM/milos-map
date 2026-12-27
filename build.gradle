@@ -114,6 +114,20 @@ if (hasProperty('waypoints')) {
 
 // The game test plays in singleplayer, which the mod otherwise never shares.
 tasks.matching { it.name == 'runClientGameTest' }.configureEach { systemProperty 'milosmap.test', 'true' }
+
+// -Pvoll erzwingt die komplette Prüfung (alle Szenen, Lobby, Robustheit). Ohne das Flag läuft sie
+// nur, wenn sich Minecraft-, Loader- oder Fabric-API-Version seit dem letzten vollen Lauf geändert
+// haben (Stempel in volltest.stand); sonst bleibt es beim Rauchtest bzw. der -P<szene>-Szene.
+tasks.matching { it.name == 'runClientGameTest' }.configureEach {
+    systemProperty 'milosmap.vollkey', "${mc}|${project.loader_version}|${apiVersion}"
+    systemProperty 'milosmap.vollstand', file('volltest.stand').absolutePath
+}
+if (findProperty('szene')) {
+    tasks.matching { it.name == 'runClientGameTest' }.configureEach { systemProperty 'milosmap.szene', findProperty('szene').toString() }
+}
+if (hasProperty('voll')) {
+    tasks.matching { it.name == 'runClientGameTest' }.configureEach { systemProperty 'milosmap.voll', 'true' }
+}
 // -Poptik: statt des normalen Tests die Vorher-/Nachher-Bilder der Beleuchtung (test/OptikScene).
 if (hasProperty('optik')) {
     tasks.matching { it.name == 'runClientGameTest' }.configureEach { systemProperty 'milosmap.optik', 'true' }

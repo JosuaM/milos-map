@@ -189,7 +189,7 @@ public final class SidePanel {
         Element e = content.removeLast();
         content.add(new Element(e.id(), e.x(), e.y(), e.w(), e.h(), (g, left, top, w, hovered) -> {
             e.painter().paint(g, left, top, w, hovered);
-            GuiStyle.teamMark(g, left, top, e.h());
+            GuiStyle.teamMark(g, left, top, w, e.h());
         }, e.press(), e.drag(), e.tip()));
     }
 
@@ -263,12 +263,17 @@ public final class SidePanel {
 
     /** One half-width button; the caller advances with {@link #gap} after a pair. */
     public void halfButton(String id, String symbol, String keyOrLabel, Runnable action, BooleanSupplier active, boolean right) {
+        halfButton(id, symbol, keyOrLabel, action, active, right, null);
+    }
+
+    /** One half-width button with a hover note that explains what it does. */
+    public void halfButton(String id, String symbol, String keyOrLabel, Runnable action, BooleanSupplier active, boolean right, String tip) {
         boolean translated = translated(keyOrLabel);
         content.add(new Element(id, x(right ? PAD + INNER / 2 + 2 : PAD), y, INNER / 2 - 2, ROW, (g, left, top, w, hovered) -> {
             boolean on = active == null || active.getAsBoolean();
             GuiStyle.button(g, left, top, w, ROW, hovered, on);
             label(g, symbol, translated ? text(keyOrLabel) : keyOrLabel, left, top, w, on ? WHITE : 0xFF606060);
-        }, at -> { if (active == null || active.getAsBoolean()) action.run(); }, false, null));
+        }, at -> { if (active == null || active.getAsBoolean()) action.run(); }, false, tip));
     }
 
     /** One of two buttons next to each other, the chosen one marked; the caller advances with {@link #gap} after the pair. */
@@ -311,13 +316,18 @@ public final class SidePanel {
 
     /** A button that asks for a second click before it does something you cannot take back with one. */
     public void confirmed(String id, String symbol, String key, Runnable action) {
+        confirmed(id, symbol, key, action, null);
+    }
+
+    /** Wie {@link #confirmed}, mit einem Hover-Text, der die Folge erklärt. */
+    public void confirmed(String id, String symbol, String key, Runnable action, String tip) {
         if (filtered(text(key))) return;
         content.add(new Element(id, x(PAD), y, INNER, ROW, (g, left, top, w, hovered) -> {
             boolean asked = asked(id);
             GuiStyle.button(g, left, top, w, ROW, hovered || asked, true);
             if (asked) g.outline(left, top, w, ROW, 0xFFFF6060);
             label(g, symbol, text(asked ? "milos_map.panel.sure" : key), left, top, w, WHITE);
-        }, at -> { if (secondClick(id)) action.run(); }, false, null));
+        }, at -> { if (secondClick(id)) action.run(); }, false, tip));
         y += ROW + GAP;
     }
 
@@ -331,9 +341,10 @@ public final class SidePanel {
             GuiStyle.button(g, left, top, w, ROW, hovered, true);
             g.text(font, font.plainSubstrByWidth(text(key), w - 38), left + 7, top + 6, WHITE);
             boolean is = on.getAsBoolean();
-            int sx = left + w - 27;
-            g.fill(sx, top + 6, sx + 18, top + 14, is ? 0xFF3FA43F : 0xFF303030);
-            g.outline(sx, top + 6, 18, 8, 0xFF101010);
+            int sx = left + w - 22;
+            g.fill(sx, top + 5, sx + 12, top + 17, 0xFF303030);
+            g.outline(sx, top + 5, 12, 12, is ? GuiStyle.GOOD : 0xFF101010);
+            if (is) Icons.draw(g, "check", sx, top + 5, GuiStyle.GOOD);
         }, at -> action.run(), false, tip));
         y += ROW + GAP;
     }
@@ -344,9 +355,10 @@ public final class SidePanel {
             GuiStyle.button(g, lx, top, ww, ROW, hovered, true);
             center(g, font.plainSubstrByWidth(text(key), ww - 28), lx, top + 6, ww - 24, WHITE);
             boolean is = on.getAsBoolean();
-            int sx = lx + ww - 22;
-            g.fill(sx, top + 6, sx + 14, top + 14, is ? 0xFF3FA43F : 0xFF303030);
-            g.outline(sx, top + 6, 14, 8, 0xFF101010);
+            int sx = lx + ww - 17;
+            g.fill(sx, top + 5, sx + 12, top + 17, 0xFF303030);
+            g.outline(sx, top + 5, 12, 12, is ? GuiStyle.GOOD : 0xFF101010);
+            if (is) Icons.draw(g, "check", sx, top + 5, GuiStyle.GOOD);
         }, at -> action.run(), false, null));
     }
 

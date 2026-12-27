@@ -452,8 +452,9 @@ public final class Waypoints implements Feature {
         int x = (int) Math.round(view.screenX(top.x() + 0.5)), y = (int) Math.round(view.screenZ(top.z() + 0.5));
         mark(g, x, y, top, true);
         Places.Info info = top.server() == null ? null : Places.of(top.server().id());
+        String below = info == null || info.members().isEmpty() ? words(top) : String.join(", ", info.members());
         Marker.label(g, view.font(), x, y + 8, top.name(),
-                info == null || info.members().isEmpty() ? words(top) : String.join(", ", info.members()));
+                below + "  ·  " + Component.translatable("milos_map.menu.copy_hint").getString());
     }
 
     private static void mark(GuiGraphicsExtractor g, int x, int y, Spot spot, boolean marked) {
@@ -461,7 +462,7 @@ public final class Waypoints implements Feature {
             Marker.dot(g, x, y, 6, 0xFF202020, marked ? GuiStyle.WHITE : spot.color());
             Icons.draw(g, "grave", x - 6, y - 6);
         } else {
-            Marker.draw(g, x, y, 3, spot.color(), spot.icon(), marked);
+            Marker.draw(g, x, y, 2, spot.color(), spot.icon(), marked);
         }
     }
 
@@ -507,7 +508,11 @@ public final class Waypoints implements Feature {
         return true;
     }
 
-    /** Ein Linksklick auf einen Marker kopiert seine Koordinaten. */
+    /** Der letzte angeklickte Marker und wann; erst der Doppelklick kopiert seine Koordinaten. */
+    private static Spot lastSpot;
+    private static long lastClick;
+
+    /** Ein Klick auf einen Marker zeigt nur ihn; der Doppelklick kopiert seine Koordinaten. */
     @Override
     public boolean clicked(MapView view, double x, double y) {
         Spot spot = at(view, x, y);
@@ -515,8 +520,12 @@ public final class Waypoints implements Feature {
         GuiStyle.clickSound();
         // Ein besonderer Ort öffnet seine Infotafel; dort stehen auch die Koordinaten.
         Places.Info info = spot.server() == null ? null : Places.of(spot.server().id());
-        if (info != null && info.special()) InfoBoard.open(view, info.id());
-        else copy(view, words(spot));
+        long now = System.currentTimeMillis();
+        boolean twice = same(spot, lastSpot) && now - lastClick < 500;
+        lastSpot = spot;
+        lastClick = now;
+        if (twice) copy(view, words(spot));
+        else if (info != null && info.special()) InfoBoard.open(view, info.id());
         return true;
     }
 

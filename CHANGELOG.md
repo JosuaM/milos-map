@@ -1,5 +1,23 @@
 # Änderungen
 
+## 0.49.0
+**Großes Update**
+
+- Die Karte lädt schneller: Gerade Sichtbares bekommt beim Zoomen und Öffnen Vorrang.
+- Karte ist von selbst an; beim ersten Öffnen fragt eine Willkommens-Ansicht nach der Mini-Map, zeigt die belegten Tasten und bietet den Xaero-Import an.
+- „Mit Insel-Webseite verbinden“ steht dauerhaft über dem Suchfeld, solange du nicht verbunden bist.
+- Dimension oben links als echte Blöcke (Gras-, Netherite-, Endblock) – Texture-Packs ändern sie mit; die Auswahl klappt nach rechts auf.
+- Höhenanzeige schlichter: nur noch das Symbol mit „Surface“ oder der Y-Zahl, schmaler Rahmen am Regler.
+- Marker und Custom-Icons sind kleiner und ohne störenden runden Rand; Spielerköpfe auf der Mini-Map kleiner.
+- Koordinaten von Wegpunkten und im Rechtsklick-Menü kopiert erst der Doppelklick – ein Hinweis erklärt es, das Menü bleibt offen.
+- Ein/Aus-Schalter zeigen jetzt einen Haken statt eines grünen Feldes.
+- Team-Funktionen sind am Symbol und am Text orange, nicht mehr als Strich am Rand; die Clan-Stats sind ins Drei-Punkte-Menü gewandert, das Tode-Icon ist weg.
+- Achievements verdecken die offene Karte nicht mehr.
+- Statuszeilen wie „Fertig“ verschwinden nach ein paar Sekunden von selbst; der Xaero-Abgleich zählt die fehlenden Chunks.
+- „Mini“ heißt „Sparmodus“, „My Own Map“ heißt „Eigene Karte dieser Welt“; Stats-Fragen und /playtime kommen erst nach dem Verbinden.
+- Eine neue Gruppe ohne Namen meldet einen Fehler; der Postfach-Hinweis nennt nur noch die Weiterleitung an Discord.
+- In der Verwaltung erklären Hover-Texte Helfer, Beiträge zurücknehmen und Team; die Übersicht zeigt Kopf und Block dazu.
+
 ## 0.48.0
 **Großes Update**
 

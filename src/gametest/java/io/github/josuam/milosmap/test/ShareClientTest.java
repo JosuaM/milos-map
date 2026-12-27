@@ -71,6 +71,9 @@ public class ShareClientTest implements FabricClientGameTest {
             else E2eScene.run(ctx, Path.of(file));
             return;
         }
+        // Ohne Testkarte (gut 2 Minuten gegen einen toten Anschluss) nur in der kompletten Prüfung oder mit -Pszene=Teilen.
+        String szenen = System.getProperty("milosmap.szene");
+        if (file == null && (szenen != null ? !szenen.contains("Teilen") : !Vollstand.noetig())) return;
         String line;
         try {
             line = file == null ? "http://127.0.0.1:9/probe/#nobody-listens-here" : Files.readString(Path.of(file)).trim();
@@ -119,6 +122,12 @@ public class ShareClientTest implements FabricClientGameTest {
             System.out.println("[MapShareTest] This world: " + id);
             ctx.runOnClient(mc -> ShareClient.useWorlds(worlds(id)));
 
+            // Saved values from an earlier run in the same folder must not fake a switch-on.
+            ctx.runOnClient(mc -> {
+                ShareConfig.enabled = false;
+                ShareConfig.line = "";
+                ShareConfig.save();
+            });
             ShareScreen[] screen = new ShareScreen[1];
             ctx.setScreen(() -> screen[0] = new ShareScreen());
             ctx.waitTicks(10);
@@ -326,6 +335,7 @@ public class ShareClientTest implements FabricClientGameTest {
             ctx.waitTicks(20);
             expect(ShareConfig.line.isEmpty() && ShareConfig.worlds.isEmpty() && !ShareConfig.enabled && ShareConfig.position, "/map reset left something behind, or the position stayed off");
             System.out.println("[MapShareTest] all good");
+            if (Vollstand.hauptteilBestanden) Vollstand.vermerken();
         } finally {
             // The line holds a key: it does not stay behind in the test's game folder.
             ShareConfig.line = "";

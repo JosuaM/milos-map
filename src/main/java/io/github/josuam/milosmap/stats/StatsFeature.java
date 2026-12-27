@@ -8,6 +8,7 @@ import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import io.github.josuam.milosmap.MilosMapClient;
 import io.github.josuam.milosmap.Settings;
+import io.github.josuam.milosmap.SharedMap;
 import io.github.josuam.milosmap.feature.Feature;
 import io.github.josuam.milosmap.feature.Features;
 import java.io.IOException;
@@ -220,7 +221,7 @@ public final class StatsFeature implements Feature {
                 refused = false;
                 if (server.equals("offen")) {
                     consent = "";
-                    ask();
+                    if (SharedMap.active()) ask();
                 } else {
                     store(server);
                     if (server.equals("ja")) {
@@ -265,7 +266,8 @@ public final class StatsFeature implements Feature {
     }
 
     private void remind() {
-        if (reminded) return;
+        // Ohne Verbindung zur Insel-Karte keine Aufforderungen im Chat: Erst verbinden, dann mitzählen.
+        if (reminded || !SharedMap.active()) return;
         reminded = true;
         if (api.totalsMissing() && old("totalsAt")) say(Component.translatable("milosmap_stats.remind_totals"));
         if (old("playtimeAt")) say(Component.translatable("milosmap_stats.remind_playtime"));

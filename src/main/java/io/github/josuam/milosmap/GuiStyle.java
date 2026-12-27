@@ -58,9 +58,15 @@ public final class GuiStyle {
         Icons.draw(g, symbol, x + 4, y + 4);
     }
 
-    /** Der schmale orange Streifen am linken Rand von allem, was nur das Team darf. */
-    public static void teamMark(GuiGraphicsExtractor g, int x, int y, int h) {
-        g.fill(x + 1, y + 3, x + 3, y + h - 3, TEAM);
+    /** Ein Knopf, dessen Symbol selbst orange ist: so sieht Team-Funktion aus, ohne Seitenstrich. */
+    public static void teamButton(GuiGraphicsExtractor g, int x, int y, String symbol, boolean hovered, boolean chosen) {
+        button(g, x, y, 20, 20, hovered || chosen, true);
+        Icons.draw(g, symbol, x + 4, y + 4, TEAM);
+    }
+
+    /** Der feine orangene Rahmen um etwas, das nur das Team darf (wenn es kein Symbol gibt). */
+    public static void teamMark(GuiGraphicsExtractor g, int x, int y, int w, int h) {
+        g.outline(x, y, w, h, TEAM);
     }
 
     /** Small black tooltip with a gray rim. */

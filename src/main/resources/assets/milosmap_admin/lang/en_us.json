@@ -148,5 +148,12 @@
   "milosmap_admin.search.profile_at": "%s: profile at %s",
   "milosmap_admin.search.online": "online",
   "milosmap_admin.search.yesterday": "yesterday",
-  "milosmap_admin.search.seen": "seen %s"
+  "milosmap_admin.search.seen": "seen %s",
+  "milosmap_admin.helper_add.tip": "May maintain areas, markers and tasks of others on the map.",
+  "milosmap_admin.helper_remove.tip": "Takes the helper right away again.",
+  "milosmap_admin.team_add.tip": "May manage everything: members, areas, settings.",
+  "milosmap_admin.team_remove.tip": "Takes the team right away again.",
+  "milosmap_admin.member_remove.tip": "Removes the player from this map.",
+  "milosmap_admin.ban.tip": "Bans the player: they still see the map, but nothing of theirs arrives.",
+  "milosmap_admin.revert.tip": "Reverts what the player gave the map (markers, areas)."
 }

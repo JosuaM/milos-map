@@ -293,22 +293,22 @@ public final class AdminPanel extends PanelTab {
             if (!discordName.isEmpty()) c.addProperty("discordName", discordName);
             run(c);
         }), null);
-        panel.halfButton("admin_helper_add", null, T + "helper_add", () -> withPlayer(id -> helper(id, true)), null, false);
-        panel.halfButton("admin_helper_remove", null, T + "helper_remove", () -> withPlayer(id -> helper(id, false)), null, true);
+        panel.halfButton("admin_helper_add", null, T + "helper_add", () -> withPlayer(id -> helper(id, true)), null, false, T + "helper_add.tip");
+        panel.halfButton("admin_helper_remove", null, T + "helper_remove", () -> withPlayer(id -> helper(id, false)), null, true, T + "helper_remove.tip");
         panel.gap(ROW + GAP);
         if (owner()) {
-            panel.halfButton("admin_team_add", null, T + "team_add", () -> withPlayer(id -> run(player("team", id))), null, false);
+            panel.halfButton("admin_team_add", null, T + "team_add", () -> withPlayer(id -> run(player("team", id))), null, false, T + "team_add.tip");
             panel.team();
-            panel.halfButton("admin_team_remove", null, T + "team_remove", () -> withPlayer(id -> run(player("team_weg", id))), null, true);
+            panel.halfButton("admin_team_remove", null, T + "team_remove", () -> withPlayer(id -> run(player("team_weg", id))), null, true, T + "team_remove.tip");
             panel.team();
             panel.gap(ROW + GAP);
         }
         panel.divider();
         panel.heading(T + "dangerous");
-        panel.confirmed("admin_member_remove", "clear", T + "member_remove", () -> withPlayer(id -> run(player("mitglied_weg", id))));
-        panel.confirmed("admin_ban", "lock", T + "ban", () -> withPlayer(id -> run(player("sperren", id))));
+        panel.confirmed("admin_member_remove", "clear", T + "member_remove", () -> withPlayer(id -> run(player("mitglied_weg", id))), T + "member_remove.tip");
+        panel.confirmed("admin_ban", "lock", T + "ban", () -> withPlayer(id -> run(player("sperren", id))), T + "ban.tip");
         panel.button("admin_unban", null, T + "unban", () -> withPlayer(id -> run(player("entsperren", id))), null);
-        panel.confirmed("admin_revert", "eraser", T + "revert", () -> withPlayer(id -> run(player("zuruecknehmen", id))));
+        panel.confirmed("admin_revert", "eraser", T + "revert", () -> withPlayer(id -> run(player("zuruecknehmen", id))), T + "revert.tip");
         secondColumn();
         people("team", T + "list.team");
         people("helfer", T + "list.helpers");

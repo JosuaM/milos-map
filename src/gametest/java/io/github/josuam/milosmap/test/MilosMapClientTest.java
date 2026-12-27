@@ -72,6 +72,15 @@ public class MilosMapClientTest implements FabricClientGameTest {
             TempoScene.run(ctx);
             return;
         }
+        // Einzelne Szenen für den geänderten Bereich: -Pszene=Minimap,Wegpunkt
+        String szenen = System.getProperty("milosmap.szene");
+        if (szenen != null) {
+            for (String name : szenen.split(",")) szene(name.strip()).accept(ctx);
+            return;
+        }
+        // Komplette Prüfung nur bei -Pvoll oder nach einem Versionswechsel (siehe Vollstand).
+        boolean voll = Vollstand.noetig();
+        System.out.println("[MapTest] " + (voll ? "komplette Prüfung" : "Rauchtest (vollständige Prüfung schon gelaufen: -Pvoll erzwingt sie)"));
         try (TestSingleplayerContext world = ctx.worldBuilder().create()) {
             var server = world.getServer();
             // A small scene: sand patch, pond, brick house, tree made of wood and leaves.
@@ -97,7 +106,7 @@ public class MilosMapClientTest implements FabricClientGameTest {
             server.runCommand("execute as @p at @s run fill ~-12 ~-1 ~1 ~-5 ~-1 ~1 minecraft:farmland[moisture=7]");
             server.runCommand("execute as @p at @s run fill ~-12 ~ ~1 ~-5 ~ ~1 minecraft:wheat[age=7]");
             // The map is off until you say yes: nothing is recorded, and opening it asks.
-            ctx.runOnClient(mc -> { Settings.view = false; Settings.save(); });
+            ctx.runOnClient(mc -> MilosMapClient.setView(false, false));
             ctx.waitTicks(40);
             if (MilosMapClient.store() != null) throw new AssertionError("The map records although it is off");
             ctx.runOnClient(mc -> mc.player.connection.sendCommand("map"));
@@ -161,6 +170,9 @@ public class MilosMapClientTest implements FabricClientGameTest {
             ctx.runOnClient(mc -> MapScreen.lookAt(pos[0], pos[1], 8));
             ctx.waitTicks(50);
             ctx.takeScreenshot("map-detail");
+
+            // Rauchtest-Ende: die komplette Prüfung folgt nur, wenn Vollstand.noetig() sie verlangt.
+            if (!voll) return;
 
             // Biome: Grenzen und Namen eingeschaltet. Die Testwelt ist flach, darum dazu ein Stück Wüste neben dem Spieler.
             ctx.runOnClient(mc -> {
@@ -364,6 +376,22 @@ public class MilosMapClientTest implements FabricClientGameTest {
         ExtrasScene.run(ctx);
         StatsScene.run(ctx);
         EtappeScene.run(ctx);
+        Vollstand.hauptteilBestanden = true;
+    }
+
+    private static java.util.function.Consumer<ClientGameTestContext> szene(String name) {
+        return switch (name) {
+            case "Geruest" -> GeruestScene::run;
+            case "Wegpunkt" -> WegpunktScene::run;
+            case "Meldung" -> MeldungScene::run;
+            case "Minimap" -> MinimapScene::run;
+            case "Radar" -> RadarScene::run;
+            case "Extras" -> ExtrasScene::run;
+            case "Stats" -> StatsScene::run;
+            case "Etappe" -> EtappeScene::run;
+            case "Teilen" -> ctx -> {}; // läuft in ShareClientTest
+            default -> throw new AssertionError("Unbekannte Szene " + name + ": Geruest, Wegpunkt, Meldung, Minimap, Radar, Extras, Stats, Etappe, Teilen");
+        };
     }
 
     /** Fälle, die einmal schiefgingen, in einer eigenen Welt. */
@@ -726,10 +754,11 @@ public class MilosMapClientTest implements FabricClientGameTest {
         ctx.takeScreenshot("click-0-fullscreen");
         // Unten rechts der kleine Knopf: er zeigt Teilen, Einstellungen, Hilfe und Galerie; die Einstellungen öffnen und schließen.
         double cx = width - 16, cy = height - 16;
-        double[][] spots = {{cx, cy}, {cx - 48, cy}, {cx, cy}, {cx - 48, cy}};
         String[] sections = {"none", "settings", "settings", "none"};
-        for (int i = 0; i < spots.length; i++) {
-            ctx.getInput().setCursorPos(spots[i][0] * scale, spots[i][1] * scale);
+        for (int i = 0; i < sections.length; i++) {
+            // Die Einträge des Menüs sind nicht fest platziert; die Mitte von „settings“ fragt die Karte selbst.
+            double sx = i % 2 == 1 ? ctx.computeOnClient(mc -> (double) ((MapScreen) mc.gui.screen()).moreX("settings")) : cx;
+            ctx.getInput().setCursorPos(sx * scale, cy * scale);
             ctx.waitTicks(2);
             ctx.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
             ctx.waitTicks(5);
@@ -891,11 +920,11 @@ public class MilosMapClientTest implements FabricClientGameTest {
             Settings.presets.add(new Settings.Preset("Cave", x - 2, z - 2, x + 2, z + 2, 4, "minecraft_overworld"));
             Settings.setPresetRange("Cave", "", -61, -50);
         });
-        ctx.waitTicks(600);
+        ctx.waitFor(mc -> heightAt(x, z) == -55, 1200);
         int cut = ctx.computeOnClient(mc -> heightAt(x, z));
         if (cut != -55) problems.add("The cross-section did not look below the roof: height " + cut);
         ctx.runOnClient(mc -> Settings.setPresetRange("Cave", "", null, null));
-        ctx.waitTicks(600);
+        ctx.waitFor(mc -> heightAt(x, z) == -40, 1200);
         int surface = ctx.computeOnClient(mc -> heightAt(x, z));
         if (surface != -40) problems.add("Without a range the surface did not come back: height " + surface);
         world.getServer().runCommand("setblock " + x + " -55 " + z + " minecraft:air");

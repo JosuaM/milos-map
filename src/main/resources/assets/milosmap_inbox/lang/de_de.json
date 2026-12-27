@@ -19,7 +19,7 @@
   "milosmap_inbox.muted": "Stummgeschaltet",
   "milosmap_inbox.unmute": "Wieder annehmen",
   "milosmap_inbox.remove": "Für alle löschen",
-  "milosmap_inbox.not_private": "Nicht privat: Das Team der Karte kann alle Nachrichten sehen. Nach 2 Tagen ungelesen gehen sie auf Discord weiter.",
+  "milosmap_inbox.not_private": "Nach 2 Tagen ungelesen gehen Nachrichten auf Discord weiter.",
   "milosmap_inbox.search": "Empfänger suchen",
   "milosmap_inbox.text": "Nachricht",
   "milosmap_inbox.change": "Anderer Empfänger",

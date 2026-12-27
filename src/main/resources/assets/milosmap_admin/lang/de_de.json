@@ -148,5 +148,12 @@
   "milosmap_admin.search.profile_at": "%s: Profil bei %s",
   "milosmap_admin.search.online": "online",
   "milosmap_admin.search.yesterday": "gestern",
-  "milosmap_admin.search.seen": "zuletzt %s"
+  "milosmap_admin.search.seen": "zuletzt %s",
+  "milosmap_admin.helper_add.tip": "Darf Gebiete, Marker und Aufgaben anderer auf der Karte pflegen.",
+  "milosmap_admin.helper_remove.tip": "Nimmt dem Spieler das Helferrecht wieder.",
+  "milosmap_admin.team_add.tip": "Darf alles verwalten: Mitglieder, Gebiete, Einstellungen.",
+  "milosmap_admin.team_remove.tip": "Nimmt dem Spieler das Teamrecht wieder.",
+  "milosmap_admin.member_remove.tip": "Entfernt den Spieler aus dieser Karte.",
+  "milosmap_admin.ban.tip": "Sperrt den Spieler: Er sieht die Karte weiter, aber nichts von ihm kommt mehr an.",
+  "milosmap_admin.revert.tip": "Macht rückgängig, was der Spieler der Karte gegeben hat (Marker, Gebiete)."
 }
