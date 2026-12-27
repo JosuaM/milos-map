@@ -252,22 +252,16 @@ public final class ImageRenderer {
             this.textures = textures;
         }
 
-        /** ARGB pixels, {@code blocks * px} wide and high, looking the same as an exported picture. */
-        public int[] draw(String layer, int x0, int z0, int blocks, int px, int shadow, int shadowLength) {
-            return draw(layer, x0, z0, blocks, px, shadow, shadowLength, false, () -> false);
-        }
-
-        /** Wie oben; {@code cancelled} wird zwischen den Blöcken gefragt und beendet das Stück dann ohne Bild ({@code null}). */
-        public int[] draw(String layer, int x0, int z0, int blocks, int px, int shadow, int shadowLength, boolean lit, BooleanSupplier cancelled) {
+        /** Die Kacheln unter einem Stück und so weit darüber hinaus nach Nordwesten bzw. Südosten. */
+        private Ground ground(String layer, int x0, int z0, int blocks, int before, int past) {
             Map<Long, Region> near = new HashMap<>();
-            int past = lit ? Light.margin(shadowLength) : 0; // die Beleuchtung schaut auch nach Osten und Süden
-            for (int rz = Math.floorDiv(z0 - MAX_SHADOW_REACH, Region.SIZE); rz <= Math.floorDiv(z0 + blocks + past, Region.SIZE); rz++) {
-                for (int rx = Math.floorDiv(x0 - MAX_SHADOW_REACH, Region.SIZE); rx <= Math.floorDiv(x0 + blocks + past, Region.SIZE); rx++) {
+            for (int rz = Math.floorDiv(z0 - before, Region.SIZE); rz <= Math.floorDiv(z0 + blocks + past, Region.SIZE); rz++) {
+                for (int rx = Math.floorDiv(x0 - before, Region.SIZE); rx <= Math.floorDiv(x0 + blocks + past, Region.SIZE); rx++) {
                     Region r = store.viewRegion(layer, rx, rz);
                     if (r != null) near.put(((long) rx << 32) ^ (rz & 0xFFFFFFFFL), r);
                 }
             }
-            Ground ground = new Ground() {
+            return new Ground() {
                 @Override
                 public Region full(int x, int z) {
                     return near.get(((long) Math.floorDiv(x, Region.SIZE) << 32) ^ (Math.floorDiv(z, Region.SIZE) & 0xFFFFFFFFL));
@@ -279,6 +273,97 @@ public final class ImageRenderer {
                     return r == null ? Short.MIN_VALUE : r.surfaceHeight(Region.index(x, z), store.palette);
                 }
             };
+        }
+
+        /**
+         * Ein Stück mit Netz ({@link Relief3d}). Das Bild ist {@code blocks * px} breit: oben die flache Karte, nach einer Reihe Abstand die
+         * Kacheln für Wände, Böden und Stämme, {@code blocks} je Reihe.
+         */
+        public record Raised(int[] argb, int width, int height, Relief3d.Mesh mesh) {}
+
+        /** Wie {@link #draw}, dazu das Netz; {@code null}: abgebrochen. */
+        public Raised raised(String layer, int x0, int z0, int blocks, int px, int shadow, int shadowLength, boolean lit, BooleanSupplier cancelled) {
+            int[] flat = draw(layer, x0, z0, blocks, px, shadow, shadowLength, lit, cancelled);
+            if (flat == null) return null;
+            int margin = Relief3d.MARGIN, wide = blocks + 2 * margin;
+            Ground ground = ground(layer, x0, z0, blocks, margin, margin);
+            float[] heights = new float[wide * wide];
+            byte[] kind = new byte[wide * wide];
+            for (int z = 0; z < wide; z++) {
+                for (int x = 0; x < wide; x++) {
+                    int bx = x0 - margin + x, bz = z0 - margin + z, h = ground.height(bx, bz), i = z * wide + x;
+                    heights[i] = h == Short.MIN_VALUE ? Float.NaN : h;
+                    if (h == Short.MIN_VALUE) continue;
+                    Region region = ground.full(bx, bz);
+                    int j = Region.index(bx, bz);
+                    Palette.Entry lowest = store.palette.get(region.paletteId[Region.LAYERS - 1][j]);
+                    kind[i] = region.waterLayer(j, store.palette) >= 0 ? Relief3d.WATER : lowest != null && lowest.isLeaves() ? Relief3d.LEAVES : Relief3d.SOLID;
+                }
+            }
+            if (cancelled.getAsBoolean()) return null;
+            Sheet sheet = new Sheet(ground, x0, z0, px);
+            Relief3d.Mesh mesh = Relief3d.mesh(heights, kind, blocks, sheet);
+            int side = blocks * px, rows = (sheet.tiles.size() + blocks - 1) / blocks;
+            int[] all = Arrays.copyOf(flat, side * (side + (rows + 1) * px));
+            for (int row = 0; row < px; row++) System.arraycopy(all, (side - 1) * side, all, (side + row) * side, side); // Abstand wie der Rand
+            for (int t = 0; t < sheet.tiles.size(); t++) {
+                int[] tile = sheet.tiles.get(t);
+                int at = (side + px + t / blocks * px) * side + t % blocks * px;
+                for (int row = 0; row < px; row++) System.arraycopy(tile, row * px, all, at + row * side, px);
+            }
+            return new Raised(all, side, side + (rows + 1) * px, mesh);
+        }
+
+        /** Sammelt die Kacheln eines Stücks, jede nur einmal. */
+        private final class Sheet implements Relief3d.Tiles {
+            final List<int[]> tiles = new ArrayList<>();
+            private final Map<Long, Integer> places = new HashMap<>();
+            private final Ground ground;
+            private final int x0, z0, px;
+
+            Sheet(Ground ground, int x0, int z0, int px) {
+                this.ground = ground;
+                this.x0 = x0;
+                this.z0 = z0;
+                this.px = px;
+            }
+
+            @Override
+            public int tile(int dx, int dz, Relief3d.Part part, float depth) {
+                int x = x0 + dx, z = z0 + dz, j = Region.index(x, z);
+                Region region = ground.full(x, z);
+                int layer = region.waterLayer(j, store.palette);
+                if (layer < 0) for (layer = Region.LAYERS - 1; layer > 0 && region.paletteId[layer][j] == 0; ) layer--;
+                int own = region.paletteId[layer][j], id = own, tint = 0xFFFFFF;
+                if (own == 0) return -1;
+                if (part == Relief3d.Part.TRUNK) {
+                    id = textures.trunk(own);
+                    if (id == 0) return -1;
+                } else {
+                    id = textures.below(own, depth);
+                    if (id == own) tint = Tints.blended(ground::full, region, x, z, layer);
+                }
+                boolean top = part == Relief3d.Part.FLOOR && depth == 0;
+                long key = ((long) id << 25) | (long) (tint & 0xFFFFFF) << 1 | (top ? 1 : 0);
+                Integer place = places.get(key);
+                if (place == null) {
+                    place = tiles.size();
+                    places.put(key, place);
+                    tiles.add(textures.wall(id, px, tint, top));
+                }
+                return place;
+            }
+        }
+
+        /** ARGB pixels, {@code blocks * px} wide and high, looking the same as an exported picture. */
+        public int[] draw(String layer, int x0, int z0, int blocks, int px, int shadow, int shadowLength) {
+            return draw(layer, x0, z0, blocks, px, shadow, shadowLength, false, () -> false);
+        }
+
+        /** Wie oben; {@code cancelled} wird zwischen den Blöcken gefragt und beendet das Stück dann ohne Bild ({@code null}). */
+        public int[] draw(String layer, int x0, int z0, int blocks, int px, int shadow, int shadowLength, boolean lit, BooleanSupplier cancelled) {
+            int past = lit ? Light.margin(shadowLength) : 0; // die Beleuchtung schaut auch nach Osten und Süden
+            Ground ground = ground(layer, x0, z0, blocks, MAX_SHADOW_REACH, past);
             int side = blocks * px;
             int[] out = new int[side * side];
             Scratch k = new Scratch(px);
@@ -391,7 +476,6 @@ public final class ImageRenderer {
 
     /** Work buffers of one worker for one block (s × s, premultiplied). */
     private static final class Scratch {
-        final Sides.Hit hit = new Sides.Hit();
         final float[] pr, pg, pb, pa;
         Scratch(int s) { pr = new float[s * s]; pg = new float[s * s]; pb = new float[s * s]; pa = new float[s * s]; }
     }
@@ -533,7 +617,6 @@ public final class ImageRenderer {
                     pb[p] = Light.lit(pb[p], Light.blue(l, d), white);
                 }
             }
-            if (s >= Sides.FROM) drawSides(palette, textures, terrain, bx, bz, h0, s, py0, py1, k);
             return true;
         }
         // Light from the north-west: higher edges get brighter, hollows and shadows darker.
@@ -562,54 +645,5 @@ public final class ImageRenderer {
             }
         }
         return true;
-    }
-
-    /**
-     * Die Süd- und Ostseiten höherer Nachbarn über dem Rand des Blocks ({@link Sides}). Gezeigt wird der unterste Block der
-     * Nachbarsäule (der feste); Bewuchs und Wasser darüber haben keine Seite.
-     */
-    private static void drawSides(Palette palette, Textures textures, Ground terrain, int bx, int bz, int h0, int s, int py0, int py1, Scratch k) {
-        float north = over(palette, terrain, bx, bz - 1, h0), west = over(palette, terrain, bx - 1, bz, h0), corner = over(palette, terrain, bx - 1, bz - 1, h0);
-        if (north <= 0 && west <= 0 && corner <= 0) return;
-        Sides.Hit hit = k.hit;
-        Textures.Side side = null;
-        int from = Integer.MIN_VALUE, tint = 0;
-        for (int py = py0; py < py1; py++) {
-            for (int q = 0; q < s; q++) {
-                if (!Sides.hit((q + 0.5f) / s, (py + 0.5f) / s, north, west, corner, hit)) continue;
-                int neighbour = hit.dx * 2 + hit.dz;
-                if (neighbour != from) {
-                    from = neighbour;
-                    int x = bx + hit.dx, z = bz + hit.dz, j = Region.index(x, z), layer = Region.LAYERS - 1;
-                    Region region = terrain.full(x, z);
-                    while (region.paletteId[layer][j] == 0) layer--;
-                    side = textures.side(region.paletteId[layer][j], s);
-                    tint = Tints.blended(terrain::full, region, x, z, layer);
-                }
-                int deep = (int) hit.depth;
-                float row = hit.depth - deep;
-                if (side.soil() && deep > 0) row = 0.5f + row / 2; // unter dem Grasrand nur noch Erde
-                // Die Ostseite läuft von Süden nach Norden, wie im Spiel.
-                int column = Math.min(s - 1, (int) ((hit.east ? 1 - hit.along : hit.along) * s));
-                int c = side.argb()[Math.min(s - 1, (int) (row * s)) * s + column];
-                float share = side.tinted()[Math.min(s - 1, (int) (row * s)) * s + column];
-                float light = (hit.east ? Sides.LIGHT_EAST : Sides.LIGHT_SOUTH) * (1 - Sides.DEEPER * hit.depth);
-                int p = py * s + q;
-                k.pr[p] = ((c >> 16) & 255) * light * (1 - share + share * ((tint >> 16) & 255) / 255f);
-                k.pg[p] = ((c >> 8) & 255) * light * (1 - share + share * ((tint >> 8) & 255) / 255f);
-                k.pb[p] = (c & 255) * light * (1 - share + share * (tint & 255) / 255f);
-                k.pa[p] = 1;
-            }
-        }
-    }
-
-    /** Um wie viel die feste Oberfläche dort höher liegt als {@code h0}; 0, wenn nicht, unbekannt oder unter Wasser. */
-    private static float over(Palette palette, Ground terrain, int x, int z, int h0) {
-        Region region = terrain.full(x, z);
-        if (region == null) return 0;
-        int i = Region.index(x, z);
-        if (!region.isKnown(i) || region.waterLayer(i, palette) >= 0) return 0;
-        int h = region.surfaceHeight(i, palette);
-        return h == Short.MIN_VALUE ? 0 : Math.max(0, h - h0);
     }
 }

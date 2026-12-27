@@ -46,7 +46,7 @@ public final class TopView {
     public static final int TINTED = 200;
 
     /**
-     * Die Südseite eines Blocks, quadratisch: Nur für die Blockseiten der Karte ({@link Sides}). Bildpunkte, die das Biom färbt,
+     * Die Südseite eines Blocks, quadratisch: Nur für die Blockseiten der Karte ({@link Relief3d}). Bildpunkte, die das Biom färbt,
      * haben die Deckkraft {@link #TINTED}. Was niedriger als ein Block ist (Stufen), rückt an die Oberkante; Lücken bekommen die
      * dunklere Durchschnittsfarbe. {@code null}: von der Seite ist nichts zu sehen.
      */

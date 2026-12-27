@@ -19,6 +19,7 @@ import io.github.josuam.milosmap.core.ImageRenderer;
 import io.github.josuam.milosmap.core.MapStore;
 import io.github.josuam.milosmap.core.Names;
 import io.github.josuam.milosmap.core.Region;
+import io.github.josuam.milosmap.core.Relief3d;
 import io.github.josuam.milosmap.feature.Feature;
 import io.github.josuam.milosmap.feature.Features;
 import io.github.josuam.milosmap.feature.MapMenu;
@@ -34,6 +35,7 @@ import io.github.josuam.milosmap.share.core.Worlds;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
@@ -884,7 +886,8 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
     private void drawInfo(GuiGraphicsExtractor g, int mx, int my) {
         Minecraft mc = Minecraft.getInstance();
         boolean onMap = !panel.contains(mx, my) && !search.contains(mx, my);
-        int blockX = (int) Math.floor(screenToBlockX(mx)), blockZ = (int) Math.floor(screenToBlockZ(my));
+        double[] at = pointed(mx, my);
+        int blockX = (int) Math.floor(at[0]), blockZ = (int) Math.floor(at[1]);
         if ((mx <= 0 && my <= 0 || !onMap) && mc.player != null) {
             blockX = mc.player.getBlockX();
             blockZ = mc.player.getBlockZ();
@@ -896,8 +899,8 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
         if (onMap && times != null && Settings.seenShown()) {
             // When you saw it is known for your own layer only, never for "with the shared map on top".
             int[] tile = loadedTimes(times, viewed, Math.floorDiv(blockX, Region.SIZE), Math.floorDiv(blockZ, Region.SIZE));
-            int at = tile == null ? 0 : tile[Math.floorMod(blockZ >> 4, ChunkTimes.SIDE) * ChunkTimes.SIDE + Math.floorMod(blockX >> 4, ChunkTimes.SIDE)];
-            if (at != 0) words = Component.translatable("milos_map.screen.seen", MilosMapClient.clock(at)).getString() + "  " + words;
+            int when = tile == null ? 0 : tile[Math.floorMod(blockZ >> 4, ChunkTimes.SIDE) * ChunkTimes.SIDE + Math.floorMod(blockX >> 4, ChunkTimes.SIDE)];
+            if (when != 0) words = Component.translatable("milos_map.screen.seen", MilosMapClient.clock(when)).getString() + "  " + words;
         }
         Long ticks = DayNightFeature.ticks(this);
         String word = ticks == null ? "" : text(DayNightFeature.shownNight(ticks) ? "milosmap_daynight.short.night" : "milosmap_daynight.short.day");
@@ -966,7 +969,11 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
      * Liefert, wie viele sichtbare Stücke noch fehlen.
      */
     private int drawPieces(GuiGraphicsExtractor g, MapStore store, String layer, double left, double right, double topEdge, double bottomEdge, double pixels) {
+        MESHES.clear();
+        tilt = 0;
         if (pixels <= COARSEST) return 0;
+        var window = Minecraft.getInstance().getWindow();
+        boolean raised = Relief3d.shown(pixels, window.getHeight());
         int px = MapBridge.detailPx(pixels), side = MapTextures.pieceBlocks(px);
         int x1 = Math.floorDiv((int) Math.floor(left), side), x2 = Math.floorDiv((int) Math.floor(right), side);
         int z1 = Math.floorDiv((int) Math.floor(topEdge), side), z2 = Math.floorDiv((int) Math.floor(bottomEdge), side);
@@ -981,6 +988,23 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
             return Double.compare(da, db);
         });
         int missing = 0;
+        if (raised) {
+            tilt = Relief3d.tilt(pixels, window.getWidth(), window.getHeight());
+            meshSide = side;
+            ReliefLayer.View view = new ReliefLayer.View((float) (centerX - anchorX), (float) (centerZ - anchorZ), tilt, (float) pixels,
+                    (float) (left - anchorX), (float) (topEdge - anchorZ), (float) (right - anchorX), (float) (bottomEdge - anchorZ));
+            List<MapTextures.Tex> images = new ArrayList<>();
+            for (int[] piece : pieces) { // angefordert von innen nach außen, gezeichnet umgekehrt
+                MapTextures.Tex tex = MapTextures.raised(store, layer, piece[0], piece[1], px);
+                images.add(tex);
+                if (tex == null) missing++;
+                else MESHES.put(meshKey(piece[0], piece[1]), tex.mesh());
+            }
+            for (int i = pieces.size() - 1; i >= 0; i--) {
+                if (images.get(i) != null) ReliefLayer.draw(g, images.get(i), pieces.get(i)[0] * side - anchorX, pieces.get(i)[1] * side - anchorZ, view);
+            }
+            return missing;
+        }
         for (int[] piece : pieces) {
             int bx = piece[0], bz = piece[1];
             Identifier id = MapTextures.detail(store, layer, bx, bz, px);
@@ -991,6 +1015,23 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
             Compat.blit(g, id, bx * side - anchorX, bz * side - anchorZ, side, side, side * px, side * px);
         }
         return missing;
+    }
+
+    /** Die Stücke, die gerade räumlich zu sehen sind, und wie stark sie kippen (0: flach). */
+    private static final Map<Long, Relief3d.Mesh> MESHES = new HashMap<>();
+    private static float tilt;
+    private static int meshSide = 1;
+
+    private static long meshKey(int bx, int bz) { return (long) bx << 32 | bz & 0xFFFFFFFFL; }
+
+    /** Auf welchen Block diese Stelle des Schirms zeigt; nah herangezoomt neigt sich, was hoch ist, über seine Nachbarn. */
+    private double[] pointed(double mouseX, double mouseY) {
+        float highest = 0;
+        for (Relief3d.Mesh mesh : MESHES.values()) highest = Math.max(highest, mesh.highest());
+        return Relief3d.pointed(screenToBlockX(mouseX), screenToBlockZ(mouseY), centerX, centerZ, tilt, highest, (x, z) -> {
+            Relief3d.Mesh mesh = MESHES.get(meshKey(Math.floorDiv(x, meshSide), Math.floorDiv(z, meshSide)));
+            return mesh == null ? 0 : mesh.over()[Math.floorMod(z, meshSide) * meshSide + Math.floorMod(x, meshSide)];
+        });
     }
 
     /** Ganzer Block, auf den sich die Kacheln beim Zeichnen beziehen. */
@@ -1043,6 +1084,7 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
         if (pixels < 1.5) return;
         int px = MapBridge.detailPx(pixels), side = MapTextures.pieceBlocks(px);
         if (px > 16) return;
+        boolean raised = Relief3d.shown(pixels, window.getHeight());
         double halfWidth = window.getGuiScaledWidth() / zoom / 2, halfHeight = window.getGuiScaledHeight() / zoom / 2;
         int x1 = Math.floorDiv((int) Math.floor(x - halfWidth), side), x2 = Math.floorDiv((int) Math.floor(x + halfWidth), side);
         int z1 = Math.floorDiv((int) Math.floor(z - halfHeight), side), z2 = Math.floorDiv((int) Math.floor(z + halfHeight), side);
@@ -1051,7 +1093,7 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
         while ((long) (x2 - x1 + 1) * (z2 - z1 + 1) > most) {
             if (x2 - x1 > z2 - z1) { x1++; x2--; } else { z1++; z2--; }
         }
-        for (int bz = z1; bz <= z2; bz++) for (int bx = x1; bx <= x2; bx++) MapTextures.warmPiece(store, layer, bx, bz, px);
+        for (int bz = z1; bz <= z2; bz++) for (int bx = x1; bx <= x2; bx++) MapTextures.warmPiece(store, layer, bx, bz, px, raised);
     }
 
     /** Die Rahmen der Gebiete („Insel Ozean“ …) sind aus, bis sie bei „Verbinden“ eingeschaltet werden. */
@@ -1825,7 +1867,8 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
     /** Opens the menu at this place of the screen. After dragging a rectangle only the parts of the mod add to it. */
     public void openMenu(double mouseX, double mouseY, boolean dragged) {
         menuOfDrag = dragged;
-        int blockX = (int) Math.floor(screenToBlockX(mouseX)), blockZ = (int) Math.floor(screenToBlockZ(mouseY));
+        double[] at = pointed(mouseX, mouseY);
+        int blockX = (int) Math.floor(at[0]), blockZ = (int) Math.floor(at[1]);
         MapPoint point = new MapPoint(blockX, blockZ, (int) mouseX, (int) mouseY, MilosMapClient.viewedLayer(),
                 dragged || inSelection(mouseX, mouseY) ? Settings.selection : null, dragged);
         MapMenu entries = new MapMenu();

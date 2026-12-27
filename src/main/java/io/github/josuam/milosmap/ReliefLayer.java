@@ -1,0 +1,125 @@
+package io.github.josuam.milosmap;
+
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import io.github.josuam.milosmap.core.Relief3d;
+import io.github.josuam.milosmap.core.Relief3d.Mesh;
+import io.github.josuam.milosmap.mixin.GuiGraphicsAccessor;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.GuiPipeline;
+import net.minecraft.client.gui.navigation.ScreenRectangle;
+import net.minecraft.client.gui.render.TextureSetup;
+import net.minecraft.client.renderer.state.gui.GuiElementRenderState;
+import org.joml.Matrix3x2f;
+
+/**
+ * Zeichnet die Stücke der Karte räumlich ({@link Relief3d}). Die Oberfläche des Spiels kennt keine Tiefe: Deshalb kommt zuerst, was
+ * weit von der Bildmitte weg ist, und was näher an ihr steht, deckt es zu. So auch die Reihenfolge der Stücke untereinander.
+ */
+final class ReliefLayer {
+    /** Wände, die auf dem Bildschirm schmaler sind, fallen weg (Bildpunkte). */
+    private static final float THINNEST = 0.3f;
+
+    private ReliefLayer() {}
+
+    /** {@code left} …: der sichtbare Ausschnitt; alles in Blöcken ab dem Anker der Karte, {@code tilt} aus {@link Relief3d#tilt}. */
+    record View(float middleX, float middleZ, float tilt, float pixels, float left, float top, float right, float bottom) {}
+
+    /** Legt ein Stück an seine Stelle (in Blöcken ab dem Anker; die Lage in {@code g.pose()}). */
+    static void draw(GuiGraphicsExtractor g, MapTextures.Tex tex, int x, int z, View view) {
+        Mesh mesh = tex.mesh();
+        float n = mesh.blocks(), left = Float.MAX_VALUE, top = Float.MAX_VALUE, right = -Float.MAX_VALUE, bottom = -Float.MAX_VALUE;
+        for (float over : new float[] {mesh.lowest(), mesh.highest()}) {
+            float k = over * view.tilt;
+            left = Math.min(left, x + (x - view.middleX) * k);
+            top = Math.min(top, z + (z - view.middleZ) * k);
+            right = Math.max(right, x + n + (x + n - view.middleX) * k);
+            bottom = Math.max(bottom, z + n + (z + n - view.middleZ) * k);
+        }
+        if (right < view.left || left > view.right || bottom < view.top || top > view.bottom) return;
+        Matrix3x2f pose = new Matrix3x2f(g.pose());
+        // Etwas größer: Auch Stücke, die sich nur berühren, bleiben in ihrer Reihenfolge.
+        int x0 = (int) Math.floor(pose.m00 * left + pose.m20) - 1, y0 = (int) Math.floor(pose.m11 * top + pose.m21) - 1;
+        int x1 = (int) Math.ceil(pose.m00 * right + pose.m20) + 1, y1 = (int) Math.ceil(pose.m11 * bottom + pose.m21) + 1;
+        var texture = Minecraft.getInstance().getTextureManager().getTexture(tex.id());
+        ((GuiGraphicsAccessor) g).milosmap$renderState().addGuiElement(new Piece(mesh, x, z, tex.size(), tex.height(), view,
+                TextureSetup.singleTexture(texture.textureView(), texture.sampler()), pose, new ScreenRectangle(x0, y0, x1 - x0, y1 - y0)));
+    }
+
+    /** {@code wide}, {@code high}: Größe des Bildes in Bildpunkten. */
+    private record Piece(Mesh mesh, int x, int z, int wide, int high, View view, TextureSetup textureSetup, Matrix3x2f pose, ScreenRectangle bounds)
+            implements GuiElementRenderState {
+        @Override
+        public void buildVertices(VertexConsumer out) {
+            int[] units = mesh.units();
+            float mx = view.middleX - x, mz = view.middleZ - z;
+            // Die Zeilen von beiden Rändern zur Mitte hin; in jeder ebenso die Oberseiten.
+            int from = 0, to = mesh.unitCount();
+            while (from < to) {
+                int first = units[from * 4 + 3], last = units[(to - 1) * 4 + 3];
+                boolean upper = mz - first - 0.5f >= last + 0.5f - mz;
+                int a = from, b = to;
+                if (upper) while (from < to && units[from * 4 + 3] == first) from++;
+                else while (to > from && units[(to - 1) * 4 + 3] == last) to--;
+                if (upper) b = from; else a = to;
+                while (a < b) {
+                    float west = mx - units[a * 4 + 2], east = units[(b - 1) * 4 + 1] - mx;
+                    unit(out, west >= east ? a++ : --b, mx, mz);
+                }
+            }
+        }
+
+        private void unit(VertexConsumer out, int unit, float mx, float mz) {
+            float[] q = mesh.quads();
+            int blocks = mesh.blocks(), px = wide / blocks;
+            float tilt = view.tilt, inset = 0.01f;
+            for (int i = mesh.units()[unit * 4] * Mesh.NUMBERS, end = mesh.units()[unit * 4 + 4] * Mesh.NUMBERS; i < end; i += Mesh.NUMBERS) {
+                float x0 = q[i], z0 = q[i + 1], x1 = q[i + 2], z1 = q[i + 3];
+                boolean flat = q[i + 10] > 0;
+                // Oben links, unten links, unten rechts, oben rechts; eine Wand hat unten dieselben Orte wie oben.
+                float ax = x0, az = z0, bx = x0, bz = flat ? z1 : z0, cx = x1, cz = z1, dx = x1, dz = flat ? z0 : z1;
+                if (!flat) {
+                    // Nur Wände, die zur Mitte zeigen, und nicht hauchdünne.
+                    float away = (x0 - mx) * (z1 - z0) - (z0 - mz) * (x1 - x0);
+                    if (away <= 0 || away * (q[i + 4] - q[i + 6]) * tilt * view.pixels < THINNEST) continue;
+                }
+                float ka = q[i + 4] * tilt, kd = q[i + 5] * tilt, kb = q[i + 6] * tilt, kc = q[i + 7] * tilt;
+                ax += (ax - mx) * ka;
+                az += (az - mz) * ka;
+                bx += (bx - mx) * kb;
+                bz += (bz - mz) * kb;
+                cx += (cx - mx) * kc;
+                cz += (cz - mz) * kc;
+                dx += (dx - mx) * kd;
+                dz += (dz - mz) * kd;
+                if (Math.max(Math.max(ax, bx), Math.max(cx, dx)) + x < view.left || Math.min(Math.min(ax, bx), Math.min(cx, dx)) + x > view.right
+                        || Math.max(Math.max(az, bz), Math.max(cz, dz)) + z < view.top || Math.min(Math.min(az, bz), Math.min(cz, dz)) + z > view.bottom) continue;
+                int tile = (int) q[i + 8];
+                float u0, v0, u1, v1;
+                if (tile < 0) {
+                    u0 = x0 * px;
+                    v0 = z0 * px;
+                    u1 = x1 * px;
+                    v1 = z1 * px;
+                } else {
+                    u0 = tile % blocks * px;
+                    v0 = (blocks + 1 + tile / blocks) * px;
+                    u1 = u0 + px;
+                    v1 = v0 + px;
+                }
+                u0 = (u0 + inset) / wide;
+                u1 = (u1 - inset) / wide;
+                v0 = (v0 + inset) / high;
+                v1 = (v1 - inset) / high;
+                int color = 0xFF000000 | Math.round(q[i + 9] * 255) * 0x010101;
+                out.addVertexWith2DPose(pose, ax + x, az + z).setUv(u0, v0).setColor(color);
+                out.addVertexWith2DPose(pose, bx + x, bz + z).setUv(u0, v1).setColor(color);
+                out.addVertexWith2DPose(pose, cx + x, cz + z).setUv(u1, v1).setColor(color);
+                out.addVertexWith2DPose(pose, dx + x, dz + z).setUv(u1, v0).setColor(color);
+            }
+        }
+
+        @Override public GuiPipeline pipeline() { return GuiPipeline.TEXTURED; }
+        @Override public ScreenRectangle scissorArea() { return null; }
+    }
+}

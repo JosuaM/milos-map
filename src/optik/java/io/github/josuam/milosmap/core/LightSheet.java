@@ -7,7 +7,7 @@ import java.util.Locale;
 import java.util.Random;
 
 /**
- * Rechnet Licht, Schatten, Blockseiten und Nachtlicht über einem erfundenen Gelände und schreibt alle Zahlen auf. Das Skript
+ * Rechnet Licht, Schatten, das Netz der räumlichen Ansicht und Nachtlicht über einem erfundenen Gelände und schreibt alle Zahlen auf. Das Skript
  * {@code tools/karte/licht-abgleich.mjs} rechnet dasselbe mit {@code s26map/licht.js} der Webseite nach und meldet jede Abweichung.
  */
 public final class LightSheet {
@@ -44,17 +44,9 @@ public final class LightSheet {
                 }
             }
         }
-        out.append("],\"sides\":[");
-        Sides.Hit hit = new Sides.Hit();
-        for (int i = 0; i < 4000; i++) {
-            float u = random.nextFloat() * 0.5f, v = random.nextFloat() * 0.6f;
-            int north = random.nextInt(5), west = random.nextInt(5), corner = random.nextInt(5);
-            boolean seen = Sides.hit(u, v, north, west, corner, hit);
-            out.append(i == 0 ? "" : ",").append(String.format(Locale.ROOT, "[%.6f,%.6f,%d,%d,%d", u, v, north, west, corner));
-            if (seen) out.append(String.format(Locale.ROOT, ",%d,%d,%d,%.4f,%.4f", hit.dx, hit.dz, hit.east ? 1 : 0, hit.depth, hit.along));
-            out.append("]");
-        }
-        out.append("],\"veil\":[");
+        out.append("],\"mesh\":");
+        mesh(out, random);
+        out.append(",\"veil\":[");
         for (int l = 0; l <= Glow.MOST; l++) out.append(l == 0 ? "" : ",").append(0xFFFFFF - (Glow.veil(l) & 0xFFFFFF));
         out.append("],\"levels\":");
         float[] levels = Glow.levels(new Glow.Columns() {
@@ -69,5 +61,36 @@ public final class LightSheet {
         Files.createDirectories(file.getParent());
         Files.writeString(file, out);
         System.out.println(file);
+    }
+
+    /** Das Netz eines erfundenen Stücks: Hügel, ein Haus, ein paar Bäume, Wasser und unbekannte Säulen. */
+    private static void mesh(StringBuilder out, Random random) {
+        int blocks = 16, wide = blocks + 2 * Relief3d.MARGIN;
+        float[] heights = new float[wide * wide];
+        byte[] kind = new byte[wide * wide];
+        for (int z = 0; z < wide; z++) {
+            for (int x = 0; x < wide; x++) {
+                int i = z * wide + x, dx = x - Relief3d.MARGIN, dz = z - Relief3d.MARGIN;
+                heights[i] = (float) Math.floor(66 + 5 * Math.sin(x * 0.09) + 4 * Math.cos(z * 0.07));
+                if (heights[i] < 60) { heights[i] = 59; kind[i] = Relief3d.WATER; }
+                if (dx >= 1 && dx < 7 && dz >= 2 && dz < 8) heights[i] = 76 - Math.abs(dx - 4);
+                for (int[] tree : new int[][] {{11, 11}, {14, 4}, {4, 15}}) {
+                    int far = Math.abs(dx - tree[0]) + Math.abs(dz - tree[1]);
+                    if (far < 4) { heights[i] = 75 - far / 2; kind[i] = Relief3d.LEAVES; }
+                }
+                if (random.nextInt(200) == 0) heights[i] = Float.NaN;
+            }
+        }
+        Relief3d.Mesh mesh = Relief3d.mesh(heights, kind, blocks, (x, z, part, depth) -> part == Relief3d.Part.TRUNK ? 1 : part == Relief3d.Part.FLOOR ? 2 : 3 + (int) depth);
+        out.append("{\"blocks\":").append(blocks).append(",\"margin\":").append(Relief3d.MARGIN).append(",\"heights\":[");
+        for (int i = 0; i < heights.length; i++) out.append(i == 0 ? "" : ",").append(Float.isNaN(heights[i]) ? "null" : String.valueOf((int) heights[i]));
+        out.append("],\"kind\":").append(java.util.Arrays.toString(kind)).append(",\"quads\":").append(java.util.Arrays.toString(mesh.quads()));
+        out.append(",\"tilt\":[");
+        double[][] views = {{8, 1920, 1080}, {10, 1920, 1080}, {16, 1920, 1080}, {40, 1280, 720}, {24, 3840, 2160}};
+        for (int i = 0; i < views.length; i++) {
+            double[] v = views[i];
+            out.append(i == 0 ? "" : ",").append(String.format(Locale.ROOT, "[%s,%s,%s,%.8f]", v[0], v[1], v[2], Relief3d.tilt(v[0], v[1], v[2])));
+        }
+        out.append("]}");
     }
 }

@@ -47,6 +47,7 @@ public final class SelfTest {
         farColours();
         lighting();
         softLightAndSun();
+        relief();
         waterAndFields();
         movement();
         changelog();
@@ -490,6 +491,38 @@ public final class SelfTest {
     }
 
     /** Seerosen und geflutete Pflanzen haben die Höhe der Wasseroberfläche; Felder werden nicht glattgezogen und lassen keine Streifen. */
+    /** Ein Haus und ein Baum auf flachem Boden: alle Wände da, Oberseiten lückenlos, die Maus trifft das Dach. */
+    private static void relief() {
+        int n = 32, wide = n + 2 * Relief3d.MARGIN;
+        float[] heights = new float[wide * wide];
+        byte[] kind = new byte[wide * wide];
+        Arrays.fill(heights, 64);
+        for (int z = 10; z < 20; z++) for (int x = 8; x < 20; x++) heights[(z + Relief3d.MARGIN) * wide + x + Relief3d.MARGIN] = 70;
+        Relief3d.Mesh house = Relief3d.mesh(heights, kind, n, (x, z, part, depth) -> 5);
+        int blocks = 0, walls = 0;
+        for (int i = 0; i < house.quads().length; i += Relief3d.Mesh.NUMBERS) {
+            if (house.quads()[i + 8] < 0) blocks += (int) house.quads()[i + 10];
+            else walls++;
+        }
+        require(blocks == n * n && walls == 2 * (10 + 12) * 6, "house walls down to the ground");
+        require(house.lowest() == 0 && house.highest() == 6 && house.over()[12 * n + 10] == 6 && house.over()[0] == 0, "heights above the ground");
+        for (int z = 24; z < 29; z++) for (int x = 24; x < 29; x++) {
+            heights[(z + Relief3d.MARGIN) * wide + x + Relief3d.MARGIN] = 70;
+            kind[(z + Relief3d.MARGIN) * wide + x + Relief3d.MARGIN] = Relief3d.LEAVES;
+        }
+        int[] seen = new int[Relief3d.Part.values().length];
+        Relief3d.mesh(heights, kind, n, (x, z, part, depth) -> { seen[part.ordinal()]++; return 0; });
+        require(seen[Relief3d.Part.FLOOR.ordinal()] == 25 && seen[Relief3d.Part.TRUNK.ordinal()] == 4 * 5, "floor and one trunk under a tree");
+        require(Relief3d.tilt(8, 1920, 1080) == 0 && Relief3d.tilt(12, 1920, 1080) > 0 && Relief3d.tilt(32, 3840, 2160) == Relief3d.tilt(16, 1920, 1080), "tilt by zoom");
+        // Von einer Mitte weit im Osten aus kippt das Dach nach Westen über den Boden daneben.
+        double[] at = Relief3d.pointed(7.5, 15, 60, 15, 0.01f, 6, (x, z) -> x < 0 || z < 0 || x >= n || z >= n ? 0 : house.over()[z * n + x]);
+        require(at[0] >= 8 && at[0] < 20, "the pointer hits the leaning roof");
+        at = Relief3d.pointed(2, 15, 60, 15, 0.01f, 6, (x, z) -> x < 0 || z < 0 || x >= n || z >= n ? 0 : house.over()[z * n + x]);
+        require(at[0] == 2, "the pointer hits the ground");
+        require(Relief3d.below("minecraft:oak_stairs", 1).contains("minecraft:oak_planks") && Relief3d.below("minecraft:grass_block", 2).contains("minecraft:dirt")
+                && Relief3d.below("minecraft:stone", 3).isEmpty() && Relief3d.trunk("minecraft:birch_leaves").equals("minecraft:birch_log"), "what walls are made of");
+    }
+
     private static void waterAndFields() throws Exception {
         MapStore store = new MapStore(Files.createTempDirectory("milosmap-water"), 8);
         short water = (short) store.palette.idFor("t/water", Palette.WATER, 0x3F76E4, "minecraft:water");

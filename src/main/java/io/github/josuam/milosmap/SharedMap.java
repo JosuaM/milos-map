@@ -631,7 +631,7 @@ public final class SharedMap {
             return number < names.size() && !names.get(number).isJsonNull() ? names.get(number).getAsString() : null;
         }
 
-        /** Legt die Seitenansicht dieses Blocks neben seine Textur, wenn die Webseite eine hat ({@link io.github.josuam.milosmap.core.Sides}). */
+        /** Legt die Seitenansicht dieses Blocks neben seine Textur, wenn die Webseite eine hat ({@link io.github.josuam.milosmap.core.Relief3d}). */
         private void side(String name, String texture) throws IOException {
             if (sides == null || !sides.getAsJsonObject("seiten").has(name)) return;
             int place = sides.getAsJsonObject("seiten").get(name).getAsInt(), cell = sides.get("cell").getAsInt(), cols = sides.get("cols").getAsInt();

@@ -186,6 +186,53 @@ public final class Textures {
         return side;
     }
 
+    /** Eine Kachel für Wand, Stamm oder ({@code top}) Boden: {@code s × s} deckende Bildpunkte, schon in der Biomfarbe. */
+    int[] wall(int paletteId, int s, int tint, boolean top) {
+        Side side = top ? top(paletteId, s, null) : side(paletteId, s);
+        int[] out = new int[s * s];
+        int r = 255 - ((tint >> 16) & 255), g = 255 - ((tint >> 8) & 255), b = 255 - (tint & 255);
+        for (int i = 0; i < out.length; i++) {
+            int c = side.argb[i];
+            float share = side.tinted[i] / 255f;
+            out[i] = 0xFF000000 | (int) (((c >> 16) & 255) * (1 - share * r) + 0.5f) << 16 | (int) (((c >> 8) & 255) * (1 - share * g) + 0.5f) << 8
+                    | (int) ((c & 255) * (1 - share * b) + 0.5f);
+        }
+        return out;
+    }
+
+    /** Welcher Palettenblock unter diesem liegt ({@link Relief3d#below}), je Block und Tiefe gemerkt, solange die Palette nicht wächst. */
+    private record Under(int paletteSize, Map<String, Integer> names, Map<Integer, Integer> known) {}
+
+    private volatile Under under = new Under(-1, Map.of(), Map.of());
+
+    private Under under() {
+        Under u = under;
+        int size = store.palette.size();
+        if (u.paletteSize == size) return u;
+        Map<String, Integer> names = new ConcurrentHashMap<>();
+        for (int id = 1; id < size; id++) {
+            Palette.Entry entry = store.palette.get(id);
+            if (entry != null && entry.blockName() != null) names.putIfAbsent(entry.blockName(), id);
+        }
+        return under = new Under(size, names, new ConcurrentHashMap<>());
+    }
+
+    int below(int paletteId, float depth) {
+        if (depth < 1) return paletteId;
+        Under u = under();
+        return u.known.computeIfAbsent(paletteId * 8 + (int) Math.min(depth, 4), key -> {
+            Palette.Entry entry = store.palette.get(paletteId);
+            if (entry != null) for (String name : Relief3d.below(entry.blockName(), depth)) if (u.names.containsKey(name)) return u.names.get(name);
+            return paletteId;
+        });
+    }
+
+    /** Der Stamm unter diesem Laub, 0: Die Palette kennt keinen. */
+    int trunk(int paletteId) {
+        Palette.Entry entry = store.palette.get(paletteId);
+        return entry == null ? 0 : under().names.getOrDefault(Relief3d.trunk(entry.blockName()), 0);
+    }
+
     private Side top(int paletteId, int s, Palette.Entry entry) {
         float[] tinted = new float[s * s];
         Arrays.fill(tinted, 1);

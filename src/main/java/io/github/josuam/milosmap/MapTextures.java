@@ -7,6 +7,7 @@ import io.github.josuam.milosmap.core.Textures;
 import io.github.josuam.milosmap.core.MapStore;
 import io.github.josuam.milosmap.core.Overview;
 import io.github.josuam.milosmap.core.Region;
+import io.github.josuam.milosmap.core.Relief3d;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
@@ -79,11 +80,15 @@ final class MapTextures {
     /** Side of an overview image in pixels (the website's picture has 1024; it is shown far out only). */
     static final int OVERVIEW = 256;
 
-    /** {@code px} 0: a whole map tile; otherwise the piece {@code rx, rz} with {@code px} pixels per block. */
-    private record Key(String dimension, int rx, int rz, int lod, int px) {}
+    /** {@code px} 0: a whole map tile; otherwise the piece {@code rx, rz} with {@code px} pixels per block, {@code raised} mit Netz. */
+    private record Key(String dimension, int rx, int rz, int lod, int px, boolean raised) {
+        Key(String dimension, int rx, int rz, int lod, int px) { this(dimension, rx, rz, lod, px, false); }
+    }
 
     /** A texture that can be drawn: its id and its real side length in pixels (for the texture coordinates). */
-    record Tex(Identifier id, int size) {}
+    record Tex(Identifier id, int size, int height, Relief3d.Mesh mesh) {
+        Tex(Identifier id, int size) { this(id, size, size, null); }
+    }
 
     private static final class Entry {
         Identifier id;
@@ -102,7 +107,9 @@ final class MapTextures {
         boolean stale;
         /** Wann das Zeichnen zuletzt begann. */
         long computedAt;
-        int size;
+        int size, height;
+        /** Nur bei räumlichen Stücken. */
+        Relief3d.Mesh mesh;
         /** The shadow settings a detailed piece was drawn with. */
         int shadows;
         /** Reads that failed although the file is there (a file in the moment of being replaced); after a few the tile counts as empty. */
@@ -286,6 +293,7 @@ final class MapTextures {
         if (e.texture != null) e.texture.close();
         e.id = null;
         e.texture = null;
+        e.mesh = null;
     }
 
     /**
@@ -747,7 +755,25 @@ final class MapTextures {
 
     /** The piece {@code bx, bz} (in pieces of {@link #PIECE} blocks) with real block textures; {@code null} until it is drawn. */
     static Identifier detail(MapStore store, String dimension, int bx, int bz, int px) {
-        Key key = new Key(dimension, bx, bz, 1, px);
+        return detail(store, new Key(dimension, bx, bz, 1, px)).id;
+    }
+
+    /**
+     * Dasselbe Stück mit Netz ({@link ReliefLayer}). Solange es in dieser Auflösung noch fehlt, das gleiche Stück in einer anderen: Es soll
+     * beim Zoomen nicht erst flach werden.
+     */
+    static Tex raised(MapStore store, String dimension, int bx, int bz, int px) {
+        Entry e = detail(store, new Key(dimension, bx, bz, 1, px, true));
+        for (int other = 8; e.id == null && other <= 128; other *= 2) {
+            Entry held = pieceBlocks(other) == pieceBlocks(px) ? ENTRIES.get(new Key(dimension, bx, bz, 1, other, true)) : null;
+            if (held == null || held.id == null) continue;
+            held.lastUsed = ++clock;
+            e = held;
+        }
+        return e.id == null ? null : new Tex(e.id, e.size, e.height, e.mesh);
+    }
+
+    private static Entry detail(MapStore store, Key key) {
         seen(key);
         Entry e = ENTRIES.computeIfAbsent(key, k -> new Entry());
         e.lastUsed = ++clock;
@@ -759,15 +785,15 @@ final class MapTextures {
         }
         piece(store, key, e, false);
         if (refresh) e.requestedAt = 0; // es ist schon zu sehen: zählt nicht als Wartezeit
-        return e.id;
+        return e;
     }
 
     /**
      * Zeichnet ein Stück rund um dich schon während des Spielens (nur, was es noch gar nicht gibt): die Karte ist beim Öffnen
      * sofort scharf. Game thread.
      */
-    static void warmPiece(MapStore store, String dimension, int bx, int bz, int px) {
-        Key key = new Key(dimension, bx, bz, 1, px);
+    static void warmPiece(MapStore store, String dimension, int bx, int bz, int px, boolean raised) {
+        Key key = new Key(dimension, bx, bz, 1, px, raised);
         Entry e = ENTRIES.computeIfAbsent(key, k -> new Entry());
         e.lastUsed = ++clock;
         if (e.id == null) piece(store, key, e, true);
@@ -817,14 +843,20 @@ final class MapTextures {
                     cancelCompute(mc, e);
                     return;
                 }
-                int[] image = holder.piece.draw(dimension, bx * side, bz * side, side, px, shadow, shadowLength, lit, gone);
+                ImageRenderer.Piece.Raised image;
+                if (key.raised()) {
+                    image = holder.piece.raised(dimension, bx * side, bz * side, side, px, shadow, shadowLength, lit, gone);
+                } else {
+                    int[] flat = holder.piece.draw(dimension, bx * side, bz * side, side, px, shadow, shadowLength, lit, gone);
+                    image = flat == null ? null : new ImageRenderer.Piece.Raised(flat, side * px, side * px, null);
+                }
                 if (image == null) {
                     cancelCompute(mc, e);
                     return;
                 }
                 (warm ? UPLOADS_WARM : UPLOADS).add(() -> {
                     try {
-                        upload(mc, key, e, image, side * px, state, gen, warm);
+                        upload(mc, key, e, image, state, gen, warm);
                     } finally {
                         e.loading = false;
                     }
@@ -847,6 +879,10 @@ final class MapTextures {
     }
 
     private static void upload(Minecraft mc, Key key, Entry e, int[] argb, int size, long state, int gen, boolean warm) {
+        upload(mc, key, e, new ImageRenderer.Piece.Raised(argb, size, size, null), state, gen, warm);
+    }
+
+    private static void upload(Minecraft mc, Key key, Entry e, ImageRenderer.Piece.Raised image, long state, int gen, boolean warm) {
         if (gen != generation || !warm && !visible(key)) {
             e.stale = true; // verworfen: die nächste Anforderung rechnet es neu
             e.requestedAt = 0;
@@ -858,16 +894,20 @@ final class MapTextures {
             Messung.stueck(key.px() == 0 ? Messung.KACHEL : Messung.DETAIL, System.nanoTime() - e.requestedAt);
             e.requestedAt = 0;
         }
+        // Kommen Wandkacheln dazu, wird das Bild höher.
+        if (e.texture != null && (e.size != image.width() || e.height != image.height())) release(mc, e);
         if (e.texture != null) {
-            e.texture.update(argb);
+            e.texture.update(image.argb());
         } else {
-            String name = (key.px() == 0 ? "region/" : "piece" + key.px() + "/")
+            String name = (key.px() == 0 ? "region/" : (key.raised() ? "raised" : "piece") + key.px() + "/")
                     + MapStore.folderName(key.dimension()).toLowerCase(Locale.ROOT) + "_" + key.rx() + "_" + key.rz() + "_" + key.lod();
             Identifier id = Identifier.fromNamespaceAndPath(MilosMapClient.MOD_ID, name);
-            e.texture = new GpuImage(id, MilosMapClient.MOD_ID + " " + name, size, size, argb);
+            e.texture = new GpuImage(id, MilosMapClient.MOD_ID + " " + name, image.width(), image.height(), image.argb());
             e.id = id;
-            e.size = size;
+            e.size = image.width();
+            e.height = image.height();
         }
+        e.mesh = image.mesh();
         e.state = state;
         e.failedReads = 0;
         e.early = warm && key.px() != 0;
@@ -875,7 +915,7 @@ final class MapTextures {
 
     private static void trim(Minecraft mc) {
         long pixels = 0;
-        for (Entry e : ENTRIES.values()) pixels += (long) e.size * e.size;
+        for (Entry e : ENTRIES.values()) pixels += (long) e.size * Math.max(e.size, e.height);
         Messung.texturen(pixels, ENTRIES.size());
         long most = viewOpen ? MAX_PIXELS_OPEN : MAX_PIXELS;
         if (pixels <= most && ENTRIES.size() <= 2048) return;
@@ -887,7 +927,7 @@ final class MapTextures {
         for (var entry : list) {
             if (pixels <= most * 3 / 4 && ENTRIES.size() <= 2048) break;
             if (entry.getValue().loading || entry.getValue().lastUsed > kept) continue;
-            pixels -= (long) entry.getValue().size * entry.getValue().size;
+            pixels -= (long) entry.getValue().size * Math.max(entry.getValue().size, entry.getValue().height);
             release(mc, entry.getValue());
             ENTRIES.remove(entry.getKey());
         }

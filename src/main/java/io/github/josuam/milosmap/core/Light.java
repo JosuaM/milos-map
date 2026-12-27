@@ -12,7 +12,7 @@ import java.util.Map;
  * <li><b>Schlagschatten</b> der Sonne, in wenigen Stufen nach der Tageszeit ({@link #sun}).</li>
  * </ol>
  * Weit herausgezoomt ist das eine Landkarte mit Relief. Nah herangezoomt ({@link #detail}) sind wie im Spiel alle Oberseiten
- * gleich hell; die Tiefe kommt dort aus den Ecken neben höheren Blöcken und den sichtbaren Blockseiten ({@link Sides}).
+ * gleich hell; die Tiefe kommt dort aus den Ecken neben höheren Blöcken und den sichtbaren Blockseiten ({@link Relief3d}).
  * Alle Zahlen stehen hier, damit die Webkarte dasselbe rechnen kann ({@code s26map/licht.js} im Webseiten-Repo;
  * Beschreibung: {@code docs/insel-minecraft-karte.md}, „Beleuchtung“).
  * Ein Objekt rechnet immer nur für einen Faden: {@link #at} stellt es auf einen Block, dann liefern {@link #light} und
@@ -202,7 +202,7 @@ public final class Light {
     private final float[] base9 = new float[9];
     private float near;
     /** Licht an den vier Ecken neben höheren Blöcken, und die Breite der Seiten, die im Norden und Westen in den Block ragen. */
-    private float a00 = 1, a10 = 1, a01 = 1, a11 = 1, sideNorth, sideWest;
+    private float a00 = 1, a10 = 1, a01 = 1, a11 = 1;
     private boolean corner;
 
     /** Stellt die Ansicht auf so viele Bildpunkte je Block ein ({@link #near}). Ohne Aufruf gilt die Landkarte. */
@@ -360,9 +360,6 @@ public final class Light {
         a10 = open(n, e, ne);
         a01 = open(s, w, sw);
         a11 = open(s, e, se);
-        boolean sides = Sides.shown(near);
-        sideNorth = sides ? Sides.reachSouth(north - h0) : 0;
-        sideWest = sides ? Sides.reachEast(west - h0) : 0;
     }
 
     private boolean above(int x, int z) { return height(x, z) > h0; }
@@ -423,10 +420,8 @@ public final class Light {
             if (h0 > east + 1 && u > 1 - rim || h0 > south + 1 && v > 1 - rim) f *= 1 + far * (RIM_AWAY - 1);
         }
         if (corner) {
-            // Der Boden beginnt erst hinter den Blockseiten, die in den Block ragen.
-            float a = Math.max(0, (u - sideWest) / (1 - sideWest)), b = Math.max(0, (v - sideNorth) / (1 - sideNorth));
-            float top = a00 + (a10 - a00) * a, bottom = a01 + (a11 - a01) * a;
-            f *= 1 - near * NEAR_CORNER * (1 - (top + (bottom - top) * b));
+            float top = a00 + (a10 - a00) * u, bottom = a01 + (a11 - a01) * u;
+            f *= 1 - near * NEAR_CORNER * (1 - (top + (bottom - top) * v));
         }
         return f;
     }

@@ -1,5 +1,14 @@
 # Änderungen
 
+## 0.51.0
+**Großes Update**
+
+- Nah herangezoomt ist die Karte jetzt räumlich: Du schaust in der Bildmitte gerade nach unten, und Blöcke gehen von dort in alle Richtungen nach außen.
+- Bäume haben Kronen mit Seiten, einen Stamm und Boden darunter.
+- Gebäude und Klippen zeigen ihre Wände bis zum Boden statt langgezogener Dächer.
+- Koordinaten und Rechtsklick treffen den Block, den du unter der Maus siehst.
+- Auf der Webseite sieht es genauso aus.
+
 ## 0.50.0
 **Großes Update**
 
