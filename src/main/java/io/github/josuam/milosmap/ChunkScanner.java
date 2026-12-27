@@ -23,12 +23,15 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.block.BlockAndTintGetter;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.level.material.Fluids;
 
 /**
  * Remembers what you see from above while you play. Newly loaded chunks are read right away; chunks near the player are read
@@ -537,6 +540,19 @@ final class ChunkScanner {
                         return false;
                     }
                     PaletteBuilder.Info info = palette.info(mc, blockState);
+                    // Geflutet (Seegras, Tang, Blasen): über der Pflanze steht Wasser, das auch aufgenommen werden muss. Sonst
+                    // zählte an der Oberfläche der Meeresgrund als Höhe (schwarze Punkte im Meer).
+                    if ((info == null || !info.opaque()) && work.seeThrough == 0 && !(blockState.getBlock() instanceof LiquidBlock)
+                            && blockState.getFluidState().is(Fluids.WATER)) {
+                        BlockState water = Blocks.WATER.defaultBlockState();
+                        PaletteBuilder.Info wet = palette.info(mc, water);
+                        if (wet != null) {
+                            work.ids[0] = (short) wet.paletteId();
+                            work.heights[0] = (short) y;
+                            work.tints[0] = wet.tint() == null ? 0xFFFFFF : wet.tint().colorInWorld(water, work.biomeColors, pos) & 0xFFFFFF;
+                            work.seeThrough = 1;
+                        }
+                    }
                     if (info != null) {
                         int layer;
                         if (info.opaque()) {

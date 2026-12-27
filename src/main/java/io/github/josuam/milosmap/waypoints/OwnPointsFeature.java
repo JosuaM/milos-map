@@ -71,7 +71,7 @@ public final class OwnPointsFeature implements Feature {
 
     @Override
     public void init() {
-        add = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.milosmap_waypoints.add", InputConstants.KEY_J, MilosMapClient.keyCategory));
+        add = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.milosmap_waypoints.add", InputConstants.UNKNOWN.getValue(), MilosMapClient.keyCategory));
     }
 
     @Override

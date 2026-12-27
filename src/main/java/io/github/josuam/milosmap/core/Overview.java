@@ -3,7 +3,7 @@ package io.github.josuam.milosmap.core;
 /** The overview map shown in the game: one pixel per block (or coarser), colours only, with simple relief. */
 public final class Overview {
     /** Steigt, wenn sich die Farben der Übersicht ändern: abgelegte Bilder werden dann neu gezeichnet (und bis dahin noch gezeigt). */
-    public static final int LOOK = 2;
+    public static final int LOOK = 3;
 
     private Overview() {}
 
@@ -93,7 +93,7 @@ public final class Overview {
             for (int x = 0; x < n; x++) {
                 int c = out[z * n + x], h = grid[(z + margin) * side + x + margin];
                 if (c == 0 || h == Short.MIN_VALUE) continue;
-                boolean water = water(region, palette, (z * scale + scale / 2) * Region.SIZE + x * scale + scale / 2);
+                boolean water = region.waterLayer((z * scale + scale / 2) * Region.SIZE + x * scale + scale / 2, palette) >= 0;
                 light.at(x, z, h, water, false);
                 float l = light.light(0.5f, 0.5f, 0), s = light.shade(0.5f, 0.5f);
                 out[z * n + x] = 0xFF000000 | (clamp(((c >> 16) & 255) * Light.red(l, s)) << 16)
@@ -107,11 +107,6 @@ public final class Overview {
         short[] out = new short[Region.CELLS];
         for (int i = 0; i < Region.CELLS; i++) out[i] = (short) region.surfaceHeight(i, palette);
         return out;
-    }
-
-    private static boolean water(Region region, Palette palette, int i) {
-        Palette.Entry top = region.paletteId[0][i] == 0 ? null : palette.get(region.paletteId[0][i]);
-        return top != null && top.isWater();
     }
 
     /**
@@ -137,7 +132,7 @@ public final class Overview {
             float alpha = (avg >>> 24) / 255f, darkness = 1f;
             if (entry.isWater()) {
                 int depth = 6;
-                for (int below = layer + 1; below < Region.LAYERS; below++) {
+                for (int below = Region.LAYERS - 1; below > layer; below--) {
                     if (region.paletteId[below][i] != 0) { depth = Math.max(1, region.height[layer][i] - region.height[below][i]); break; }
                 }
                 alpha *= 0.55f + 0.37f * Math.min(depth, 16) / 16f;
@@ -152,8 +147,7 @@ public final class Overview {
         if (ca <= 0f) return 0;
         cr /= ca; cg /= ca; cb /= ca;
         int h0 = region.surfaceHeight(i, palette);
-        boolean flat = false;
-        if (region.paletteId[0][i] != 0) { Palette.Entry top = palette.get(region.paletteId[0][i]); flat = top != null && top.isWater(); }
+        boolean flat = region.waterLayer(i, palette) >= 0;
         float light = 1f;
         if (relief && !flat && h0 != Short.MIN_VALUE) {
             int hNorth = z > 0 ? region.surfaceHeight(i - Region.SIZE, palette) : h0;

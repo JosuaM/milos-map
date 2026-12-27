@@ -17,6 +17,7 @@ import io.github.josuam.milosmap.feature.Feature;
 import io.github.josuam.milosmap.feature.Features;
 import io.github.josuam.milosmap.share.Activity;
 import io.github.josuam.milosmap.share.Diagnostics;
+import io.github.josuam.milosmap.search.SearchScreen;
 import io.github.josuam.milosmap.share.ShareClient;
 import java.io.IOException;
 import java.nio.channels.FileChannel;
@@ -103,14 +104,17 @@ public final class MilosMapClient implements ClientModInitializer {
         ServerRules.init();
         KeyMapping.Category category = keyCategory = KeyMapping.Category.register(Identifier.fromNamespaceAndPath(MOD_ID, "map"));
         openKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.milos_map.open", InputConstants.KEY_K, category));
-        searchKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.milos_map.search", InputConstants.KEY_J, category));
+        searchKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.milos_map.search", InputConstants.UNKNOWN.getValue(), category));
 
         ClientChunkEvents.CHUNK_LOAD.register((level, chunk) -> {
             if (!prepare(Minecraft.getInstance(), level) || Settings.mini) return;
             scanner.chunkLoaded(chunk.getPos());
         });
         Biomes.init();
-        ClientLifecycleEvents.CLIENT_STARTED.register(mc -> KeyMemory.restore(mc, openKey));
+        ClientLifecycleEvents.CLIENT_STARTED.register(mc -> {
+            KeyMemory.restore(mc, openKey);
+            KeyMemory.unbindOldDefaults(mc);
+        });
         ClientTickEvents.END_CLIENT_TICK.register(MilosMapClient::tick);
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> { leaveWorld(); WorldGuard.reset(); });
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
@@ -176,6 +180,7 @@ public final class MilosMapClient implements ClientModInitializer {
         Settings.enabled = true;
         Settings.save();
         Settings.load();
+        MinimapSettings.on(false);
         chat(prefixed(Component.translatable("milos_map.msg.restarted")));
     }
 
@@ -375,7 +380,7 @@ public final class MilosMapClient implements ClientModInitializer {
             if (mc.level != null && mc.gui.screen() == null) openMap("menu");
         }
         while (searchKey.consumeClick()) {
-            if (mc.level != null && mc.gui.screen() == null) openMap("search");
+            if (mc.level != null && mc.gui.screen() == null && Settings.enabled) mc.setScreenAndShow(new SearchScreen());
         }
         // The chat closes itself after sending a command and would close a screen opened right away.
         if (openRequested != null) {

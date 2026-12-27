@@ -98,12 +98,12 @@ final class BedienungScene {
             int[] corner = screen.rail("waypoints"), top = screen.rail("inbox");
             need(corner[1] > top[1] && corner[1] < screen.height - 30, "waypoints at the bottom, above the corner");
         });
-        cursor(ctx, 40, 16);
+        cursor(ctx, 16, 16);
         ctx.waitTicks(5);
         ctx.takeScreenshot("bedienung-2-dropdown-maus");
-        click(ctx, 40, 16);
+        click(ctx, 16, 16);
         ctx.takeScreenshot("bedienung-3-dropdown-offen");
-        click(ctx, 40, 16);
+        click(ctx, 16, 16);
         press(ctx, "more");
         ctx.takeScreenshot("bedienung-4-mehr");
         press(ctx, "rail_settings");
@@ -112,8 +112,17 @@ final class BedienungScene {
     }
 
     private static void search(ClientGameTestContext ctx, int[] pos) {
-        // Die eigene Taste öffnet die Karte mit dem Feld im Fokus; sie selbst landet nicht darin.
+        // Die Such-Taste ist von Haus aus frei: hier belegt. Sie öffnet die Suche ohne Karte und landet selbst nicht im Feld.
+        ctx.runOnClient(mc -> {
+            for (var mapping : mc.options.keyMappings) {
+                if (mapping.getName().equals("key.milos_map.search")) mapping.setKey(InputConstants.getKey("key.keyboard.j"));
+            }
+            net.minecraft.client.KeyMapping.resetMapping();
+        });
         ctx.getInput().pressKey(InputConstants.KEY_J);
+        ctx.waitFor(mc -> mc.gui.screen() instanceof io.github.josuam.milosmap.search.SearchScreen, 100);
+        ctx.takeScreenshot("bedienung-suche-ohne-karte");
+        ctx.setScreen(() -> new MapScreen("search"));
         ctx.waitFor(mc -> mc.gui.screen() instanceof MapScreen, 100);
         ctx.waitTicks(5);
         ctx.getInput().typeChars("alex");

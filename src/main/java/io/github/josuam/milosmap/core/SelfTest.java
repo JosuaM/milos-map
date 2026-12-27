@@ -46,6 +46,8 @@ public final class SelfTest {
         migration(folder.resolve("umzug-" + System.nanoTime()));
         farColours();
         lighting();
+        softLightAndSun();
+        waterAndFields();
         movement();
         changelog();
         autoJoin();
@@ -427,6 +429,85 @@ public final class SelfTest {
         if (new MapStore(folder, 8).surroundingStamp("minecraft_overworld", 0, 0) == before) {
             throw new IllegalStateException("A changed neighbour keeps the old lit image");
         }
+    }
+
+    /** Hänge verlaufen weich, um Plattformen liegt kein Saum, und die Morgensonne wirft die Schatten nach Westen. */
+    private static void softLightAndSun() {
+        java.util.Random rough = new java.util.Random(3);
+        int[] hill = new int[40];
+        for (int i = 1; i < hill.length; i++) hill[i] = hill[i - 1] + rough.nextInt(2); // Stufen von höchstens einem Block
+        Light slope = new Light((x, z) -> 64 + hill[Math.floorMod(x + z / 2, 40)], 0, 100);
+        for (int x = 8; x < 30; x++) {
+            slope.at(x, 0, 64 + hill[x], false, true);
+            float east = slope.light(1, 0.5f, 0.1f);
+            slope.at(x + 1, 0, 64 + hill[x + 1], false, true);
+            float west = slope.light(0, 0.5f, 0.1f);
+            require(Math.abs(east - west) < 0.02f, "no hard edge on a slope at " + x + ": " + east + " / " + west);
+        }
+        Light platform = new Light((x, z) -> x < 0 ? 72 : 64, 0, 100);
+        for (int x = 2; x < 8; x++) { // direkt an der Wand darf es dunkler sein
+            platform.at(x, 0, 64, false, true);
+            require(platform.light(0.5f, 0.5f, 0.1f) == 1, "no rim of shade beside a platform at " + x);
+        }
+        require(Light.sunStep(0) == Light.SUN_MORNING && Light.sunStep(23500) == Light.SUN_MORNING && Light.sunStep(6000) == Light.SUN_NOON
+                && Light.sunStep(10000) == Light.SUN_EVENING && Light.sunStep(18000) == Light.SUN_FIXED, "sun steps");
+        Light.Heights tower = (x, z) -> x == 0 && z == 0 ? 72 : 64;
+        Light morning = new Light(tower, 40, 100, Light.SUN_MORNING), evening = new Light(tower, 40, 100, Light.SUN_EVENING);
+        morning.at(-3, 2, 64, false, true);
+        evening.at(-3, 2, 64, false, true);
+        require(morning.shade(0.5f, 0.5f) > 0.05f && evening.shade(0.5f, 0.5f) == 0, "the morning shadow falls to the west");
+        // Zeitmaß: ein Detailstück bei 8 Bildpunkten je Block über rauem Gelände.
+        int side = 32 + 2 * Light.margin(100), margin = Light.margin(100);
+        short[] ground = new short[side * side];
+        for (int i = 0; i < ground.length; i++) ground[i] = (short) (60 + rough.nextInt(4));
+        float sum = 0;
+        long best = Long.MAX_VALUE;
+        for (int run = 0; run < 20; run++) {
+            long start = System.nanoTime();
+            Light light = new Light(ground, side, margin, 40, 100);
+            for (int z = 0; z < 32; z++) for (int x = 0; x < 32; x++) {
+                light.at(x, z, ground[(z + margin) * side + x + margin], false, true);
+                for (int p = 0; p < 64; p++) sum += light.light((p % 8 + 0.5f) / 8, (p / 8 + 0.5f) / 8, 0.125f) + light.shade((p % 8 + 0.5f) / 8, (p / 8 + 0.5f) / 8);
+            }
+            best = Math.min(best, System.nanoTime() - start);
+        }
+        require(sum > 0, "light computed");
+        System.out.println("  light  piece of 32 blocks at 8 px: " + best / 1000 + " µs");
+    }
+
+    /** Seerosen und geflutete Pflanzen haben die Höhe der Wasseroberfläche; Felder werden nicht glattgezogen und lassen keine Streifen. */
+    private static void waterAndFields() throws Exception {
+        MapStore store = new MapStore(Files.createTempDirectory("milosmap-water"), 8);
+        short water = (short) store.palette.idFor("t/water", Palette.WATER, 0x3F76E4, "minecraft:water");
+        short lily = (short) store.palette.idFor("t/lily", 0, 0x20801F, "minecraft:lily_pad");
+        short kelp = (short) store.palette.idFor("t/kelp", 0, 0x508030, "minecraft:kelp");
+        short sand = (short) store.palette.idFor("t/sand", Palette.OPAQUE, 0xDBD3A0, "minecraft:sand");
+        Region region = new Region(0, 0);
+        region.set(0, new short[] {lily, water, sand}, new short[] {63, 62, 50}, new int[] {0, 0, 0});
+        region.set(1, new short[] {kelp, 0, sand}, new short[] {62, 0, 50}, new int[] {0, 0, 0});
+        region.set(2, new short[] {water, kelp, sand}, new short[] {62, 62, 50}, new int[] {0, 0, 0});
+        for (int i = 0; i < 3; i++) require(region.surfaceHeight(i, store.palette) == 62, "water surface in column " + i);
+        // Feld: ein dichtes Gewächs behält nah gezeichnet sein Muster.
+        writeNoiseTexture(store, "t/soil", 0x6B3A20, 20);
+        writePlantTexture(store, "t/wheat");
+        short soil = (short) store.palette.idFor("t/soil", Palette.OPAQUE, 0x6B3A20, "minecraft:farmland");
+        short wheat = (short) store.palette.idFor("t/wheat", 0, 0xB0A030, "minecraft:wheat");
+        Region field = new Region(0, 0);
+        for (int z = 0; z < 16; z++) for (int x = 0; x < 16; x++) {
+            field.set(Region.index(x, z), new short[] {wheat, 0, soil}, new short[] {64, 0, 63}, new int[] {0xFFFFFF, 0, 0xFFFFFF});
+        }
+        store.keep("minecraft_overworld", field);
+        int[] near = new ImageRenderer.Piece(store).draw("minecraft_overworld", 4, 4, 4, 8, 0, 100);
+        require(Arrays.stream(near).distinct().count() > 2, "a field is not drawn in one colour");
+        // Gewächs aus zwei quer stehenden Flächen: kein durchsichtiger Streifen am Blockrand.
+        int[] yellow = new int[256];
+        Arrays.fill(yellow, 0xFFC0A030);
+        float[][] uv = {{0, 0}, {0, 1}, {1, 1}, {1, 0}};
+        java.util.List<TopView.Face> crop = new java.util.ArrayList<>();
+        for (float z : new float[] {0.25f, 0.75f}) crop.add(new TopView.Face(new float[][] {{0, 1, z}, {0, 0, z}, {1, 0, z}, {1, 1, z}}, uv, yellow, 16, false));
+        TopView.View grown = TopView.draw(crop);
+        for (int x = 0; x < 16; x++) require((grown.argb()[x] >>> 24) > 0 && (grown.argb()[15 * 16 + x] >>> 24) > 0, "no stripe at the edge of a crop");
+        require(Arrays.stream(grown.argb()).anyMatch(c -> (c >>> 24) < 255), "a crop stays see-through for the map");
     }
 
     /** Abgelegte Kartenbilder gelten nur für genau den Stand der Dateien; zum Zeichnen gelesene Kacheln werden geteilt. */

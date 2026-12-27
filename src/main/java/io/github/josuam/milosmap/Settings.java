@@ -1,5 +1,6 @@
 package io.github.josuam.milosmap;
 
+import io.github.josuam.milosmap.core.Light;
 import io.github.josuam.milosmap.core.MapStore;
 import io.github.josuam.milosmap.core.Worlds;
 import io.github.josuam.milosmap.core.XaeroImport;
@@ -61,7 +62,12 @@ public final class Settings {
     public static boolean lightingOn() { return lighting && !mini; }
 
     /** Kennzeichen für alles, was das Aussehen eines Kartenbilds bestimmt: ändert es sich, wird neu gezeichnet. */
-    static int look() { return (lightingOn() ? 1_000_000 : 0) + shadowStrength * 1000 + shadowLength; }
+    static int look() { return (lightingOn() ? 1_000_000 + Light.sun() * 10_000_000 : 0) + shadowStrength * 1000 + shadowLength; }
+
+    /** Schlagschatten nach der Tageszeit; von Haus aus an, abgeschaltet steht die Sonne fest im Westnordwesten. */
+    public static boolean sunShadows() { return !"off".equals(option("light.sun", "on")); }
+
+    public static void sunShadows(boolean on) { setOption("light.sun", on ? null : "off"); }
     /** Below a ceiling (Nether): the ground is recorded from this height downwards. */
     public static volatile int netherY = DEFAULT_NETHER_Y;
     /** Lower height of the layer below a ceiling; 0 = down to the bottom. */

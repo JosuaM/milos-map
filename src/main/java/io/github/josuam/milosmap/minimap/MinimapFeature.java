@@ -26,14 +26,15 @@ public final class MinimapFeature implements Feature {
 
     @Override
     public void init() {
-        toggle = key("toggle", InputConstants.KEY_N);
-        closer = key("zoom_in", InputConstants.KEY_UP);
-        farther = key("zoom_out", InputConstants.KEY_DOWN);
-        enlarge = key("enlarge", InputConstants.KEY_H);
+        toggle = key("toggle");
+        closer = key("zoom_in");
+        farther = key("zoom_out");
+        enlarge = key("enlarge");
     }
 
-    private static KeyMapping key(String name, int code) {
-        return KeyMappingHelper.registerKeyMapping(new KeyMapping("key.milosmap_minimap." + name, code, MilosMapClient.keyCategory));
+    private static KeyMapping key(String name) {
+        return KeyMappingHelper.registerKeyMapping(new KeyMapping("key.milosmap_minimap." + name, InputConstants.UNKNOWN.getValue(),
+                MilosMapClient.keyCategory));
     }
 
     @Override

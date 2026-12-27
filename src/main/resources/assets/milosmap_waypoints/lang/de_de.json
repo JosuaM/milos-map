@@ -63,7 +63,7 @@
   "milosmap_waypoints.own.removed": "„%s“ gelöscht.",
   "milosmap_waypoints.own.failed": "Der Wegpunkt ließ sich nicht speichern.",
   "milosmap_waypoints.own.forbidden": "Dieser Server erlaubt keine Wegpunkte.",
-  "milosmap_waypoints.own.none": "Noch keine eigenen Punkte. Taste J setzt einen.",
+  "milosmap_waypoints.own.none": "Noch keine eigenen Punkte. Rechtsklick auf die Karte setzt einen.",
   "milosmap_waypoints.own.delete": "Löschen",
   "milosmap_waypoints.own.menu_add": "Eigener Wegpunkt hier",
   "milosmap_waypoints.own.menu_delete": "„%s“ löschen",

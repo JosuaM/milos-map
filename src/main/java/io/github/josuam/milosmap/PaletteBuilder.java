@@ -68,7 +68,7 @@ final class PaletteBuilder {
 
     /** {@code null} if the block cannot be seen from above (air, invisible blocks). */
     Info info(Minecraft mc, BlockState state) {
-        if (!upgraded) { upgraded = true; upgradeOldPictures(mc); upgradeGrayColors(mc); }
+        if (!upgraded) { upgraded = true; upgradeOldPictures(mc); upgradeGrayColors(mc); upgradeCrops(); }
         Info info = cache.get(state);
         if (info == null) {
             long start = System.nanoTime();
@@ -280,6 +280,34 @@ final class PaletteBuilder {
             Files.createFile(done);
         } catch (IOException e) {
             MilosMapClient.LOG.warn("Could not note the map update", e);
+        }
+    }
+
+    private static final java.util.Set<String> CROPS = java.util.Set.of("minecraft:wheat", "minecraft:carrots", "minecraft:potatoes",
+            "minecraft:beetroots", "minecraft:nether_wart");
+
+    /** Einmal je Welt: die abgelegten Bilder der Feldgewächse bekommen ihre Lücken geschlossen ({@link TopView#closeCrop}). */
+    private void upgradeCrops() {
+        Path done = store.root().resolve("palette.v4");
+        if (Files.exists(done)) return;
+        for (int id = 1; id < store.palette.size(); id++) {
+            Palette.Entry entry = store.palette.get(id);
+            if (entry == null || !CROPS.contains(entry.blockName()) || !entry.texture().startsWith("generated/")) continue;
+            try {
+                int[] size = new int[1];
+                int[] pixels = Textures.readSquare(store.textureFile(entry.texture()), size);
+                if (pixels == null) continue;
+                int[] closed = TopView.closeCrop(pixels, size[0]);
+                String texture = saveGenerated(closed, size[0]);
+                if (texture != null) store.palette.replace(id, texture, entry.flags(), Textures.averageColor(closed));
+            } catch (IOException | RuntimeException e) {
+                MilosMapClient.LOG.warn("Could not update map picture of {}", entry.blockName(), e);
+            }
+        }
+        try {
+            Files.createFile(done);
+        } catch (IOException e) {
+            MilosMapClient.LOG.warn("Could not note the crop update", e);
         }
     }
 

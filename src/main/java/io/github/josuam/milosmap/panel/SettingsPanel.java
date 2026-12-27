@@ -75,6 +75,7 @@ public final class SettingsPanel extends PanelTab {
                 panel.rebuild();
             }, null);
         }
+        panel.toggle("sun_shadows", "milos_map.panel.sun_shadows", Settings::sunShadows, () -> Settings.sunShadows(!Settings.sunShadows()));
         panel.toggle("light", "milos_map.panel.light", () -> Settings.lighting, () -> { Settings.lighting = !Settings.lighting; Settings.save(); },
                 "milos_map.panel.light_tip");
         panel.toggle("biome_names", "milos_map.panel.biome_names", BiomeLayer::names,

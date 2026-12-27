@@ -11,15 +11,12 @@ import io.github.josuam.milosmap.feature.Feature;
 import io.github.josuam.milosmap.share.XaeroUpload;
 import java.util.concurrent.CompletableFuture;
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
-import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
-import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
-import net.minecraft.network.chat.MutableComponent;
 
 /**
- * Beim ersten Mal auf einem Server: Gibt es von ihm schon eine Karte von Xaero, fragt die Mod im Chat, ob sie sie
- * übernehmen soll. Gefragt wird je Server nur einmal; übernommen wird erst auf Klick.
+ * Beim ersten Mal auf einem Server: Gibt es von ihm schon eine Karte von Xaero, übernimmt die Mod sie von selbst.
+ * Je Server nur einmal; später geht es mit {@code /map xaeroimport} oder dem Knopf in den Einstellungen.
  */
 public final class XaeroOffer implements Feature {
     /** So lange nach dem Betreten warten, damit die Frage nicht in der Begrüßung des Servers untergeht. */
@@ -56,16 +53,10 @@ public final class XaeroOffer implements Feature {
         boolean found = !search.isCompletedExceptionally() && search.join();
         search = null;
         if (!found) return;
-        Settings.setOption(key(store), "asked");
-        MutableComponent line = Component.translatable("milos_map.xaero.offer").append(" ")
-                .append(button("milos_map.xaero.offer.yes", "/map xaeroimport", ChatFormatting.GREEN)).append(" ")
-                .append(button("milos_map.xaero.offer.no", "/map xaeroimport no", ChatFormatting.GRAY));
-        MilosMapClient.chat(MilosMapClient.prefixed(line));
-    }
-
-    private static MutableComponent button(String label, String command, ChatFormatting color) {
-        return Component.literal("[").append(Component.translatable(label)).append("]")
-                .withStyle(style -> style.withColor(color).withUnderlined(true).withClickEvent(new ClickEvent.RunCommand(command)));
+        if (MilosMapClient.rendering) return;
+        Settings.setOption(key(store), "started");
+        MilosMapClient.chat(MilosMapClient.prefixed(Component.translatable("milos_map.xaero.auto")));
+        MilosMapClient.startXaeroImport();
     }
 
     @Override
@@ -73,9 +64,6 @@ public final class XaeroOffer implements Feature {
         map.then(literal("xaeroimport").executes(ctx -> {
             MilosMapClient.startXaeroImport();
             return 1;
-        }).then(literal("no").executes(ctx -> {
-            MilosMapClient.chat(MilosMapClient.prefixed(Component.translatable("milos_map.xaero.offer.later")));
-            return 1;
-        })));
+        }));
     }
 }

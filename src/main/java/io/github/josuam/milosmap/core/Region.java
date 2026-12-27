@@ -94,14 +94,30 @@ public final class Region {
     public boolean isKnown(int i) { return paletteId[0][i] != 0 || paletteId[1][i] != 0 || paletteId[2][i] != 0; }
 
     /**
+     * Die Schicht, deren Höhe die Wasseroberfläche ist, oder -1. Auch unter einer Seerose (Wasser in Schicht 1) und bei
+     * Seegras oder Tang, die früher ohne Wasserschicht aufgenommen wurden (sonst zählte der Meeresgrund: schwarze Punkte).
+     */
+    public int waterLayer(int i, Palette palette) {
+        for (int layer = 0; layer < LAYERS - 1; layer++) {
+            if (paletteId[layer][i] == 0) continue;
+            Palette.Entry entry = palette.get(paletteId[layer][i]);
+            if (entry == null) continue;
+            if (entry.isWater() || layer == 0 && growsInWater(entry.blockName())) return layer;
+        }
+        return -1;
+    }
+
+    private static boolean growsInWater(String block) {
+        return block.endsWith("seagrass") || block.endsWith(":kelp") || block.endsWith(":kelp_plant");
+    }
+
+    /**
      * The height that counts for relief and shadows: the water surface for water (flat), otherwise the top of the lowest block
      * (plants on top do not count). {@link Short#MIN_VALUE} without data.
      */
     public int surfaceHeight(int i, Palette palette) {
-        if (paletteId[0][i] != 0) {
-            Palette.Entry top = palette.get(paletteId[0][i]);
-            if (top != null && top.isWater()) return height[0][i];
-        }
+        int water = waterLayer(i, palette);
+        if (water >= 0) return height[water][i];
         for (int layer = LAYERS - 1; layer >= 0; layer--) if (paletteId[layer][i] != 0) return height[layer][i];
         return Short.MIN_VALUE;
     }

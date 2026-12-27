@@ -5,6 +5,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Map;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
@@ -43,6 +44,29 @@ public final class KeyMemory {
             MilosMapClient.LOG.warn("Could not restore the map key", e);
         }
         known = key.saveString();
+    }
+
+    /**
+     * Seit 0.46.0 ist nur noch „Karte öffnen“ vorbelegt. Wer noch die alten Vorgaben gespeichert hat, bekommt sie einmal
+     * freigeräumt; selbst gewählte Tasten bleiben.
+     */
+    static void unbindOldDefaults(Minecraft mc) {
+        if ("done".equals(Settings.option("keys.unbound", ""))) return;
+        Map<String, String> old = Map.of("key.milos_map.search", "key.keyboard.j", "key.milosmap_waypoints.add", "key.keyboard.j",
+                "key.milosmap_minimap.toggle", "key.keyboard.n", "key.milosmap_minimap.zoom_in", "key.keyboard.up",
+                "key.milosmap_minimap.zoom_out", "key.keyboard.down", "key.milosmap_minimap.enlarge", "key.keyboard.h");
+        boolean changed = false;
+        for (KeyMapping mapping : mc.options.keyMappings) {
+            if (mapping.saveString().equals(old.get(mapping.getName()))) {
+                mapping.setKey(InputConstants.UNKNOWN);
+                changed = true;
+            }
+        }
+        if (changed) {
+            KeyMapping.resetMapping();
+            mc.options.save();
+        }
+        Settings.setOption("keys.unbound", "done");
     }
 
     /** Called every tick: a changed key is noted right away. */

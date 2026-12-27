@@ -14,7 +14,7 @@
   "milosmap_minimap.marks.edge": "also at edge",
   "milosmap_minimap.coords": "Coordinates: %s",
   "milosmap_minimap.reset": "Reset",
-  "milosmap_minimap.help": "/map minimap – set up the minimap (N on/off, arrow up/down zoom)",
+  "milosmap_minimap.help": "/map minimap – set up the minimap (assign keys under Options → Controls)",
   "key.milosmap_minimap.toggle": "Minimap on/off",
   "key.milosmap_minimap.zoom_in": "Minimap zoom in",
   "key.milosmap_minimap.zoom_out": "Minimap zoom out",

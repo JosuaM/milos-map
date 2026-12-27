@@ -1,7 +1,8 @@
 package io.github.josuam.milosmap.core;
 
 /**
- * Die Beleuchtung der Karte, allein aus den Höhen der Säulen; die Sonne steht im Westnordwesten. Alle Zahlen stehen hier,
+ * Die Beleuchtung der Karte, allein aus den Höhen der Säulen. Die Schlagschatten folgen in wenigen Stufen der Tageszeit
+ * ({@link #sun}), Relief und Kanten bleiben von Westnordwesten beleuchtet. Alle Zahlen stehen hier,
  * damit die Webkarte dasselbe rechnen kann (Beschreibung: {@code docs/insel-minecraft-karte.md}, „Beleuchtung“).
  * Ein Objekt rechnet immer nur für einen Faden: {@link #at} stellt es auf einen Block, dann liefern {@link #light} und
  * {@link #shade} die Werte für jeden Punkt darin.
@@ -13,10 +14,28 @@ public final class Light {
     }
 
     /** Abstand der acht Vergleichspunkte für das Gelände ringsum. */
-    public static final int RING = 6;
+    public static final int RING = 4;
     /** Weitester Schlagschatten in Blöcken. */
     public static final int MAX_REACH = 48;
-    private static final float SUN_X = 0.8f, SUN_Z = 0.6f;
+    /** Sonnenstufen: fest (Nacht, abgeschaltet, ohne Himmel), Morgen, Mittag, Abend. */
+    public static final int SUN_FIXED = 0, SUN_MORNING = 1, SUN_NOON = 2, SUN_EVENING = 3;
+    /** Richtung, in die das Licht läuft (x, z), und wie steil die Sonne dabei steht. */
+    private static final float[][] SUNS = {{0.8f, 0.6f, 1}, {-0.8f, 0.6f, 0.75f}, {0.45f, 0.89f, 1.8f}, {0.95f, 0.31f, 0.75f}};
+    private static volatile int currentSun = SUN_FIXED;
+
+    /** Die Stufe, mit der neue {@link Light}-Objekte rechnen. */
+    public static int sun() { return currentSun; }
+
+    public static void sun(int step) { currentSun = step >= 0 && step < SUNS.length ? step : SUN_FIXED; }
+
+    /** Die Stufe zur Tageszeit der Welt (Takt 0 ist 6 Uhr). */
+    public static int sunStep(long ticks) {
+        long t = Math.floorMod(ticks, 24000L);
+        if (t >= 23000 || t < 3500) return SUN_MORNING;
+        if (t < 8500) return SUN_NOON;
+        return t < 13000 ? SUN_EVENING : SUN_FIXED;
+    }
+
     private static final int[][] AROUND = {{-1, -1}, {0, -1}, {1, -1}, {-1, 0}, {1, 0}, {-1, 1}, {0, 1}, {1, 1}};
 
     private final Heights heights;
@@ -33,11 +52,24 @@ public final class Light {
     private final float rise, darkest;
     private int h0, west, east, north, south;
     private float base = 1, s00, s10, s01, s11;
-    private boolean water;
+    /** Grundhelligkeit an den vier Ecken des Blocks: dazwischen verläuft sie weich. */
+    private float c00 = 1, c10 = 1, c01 = 1, c11 = 1;
+    private boolean water, even = true;
+    /** Gemerktes Gelände je Feld ({@code NaN}: noch nicht gerechnet), nur über einem Höhenfeld. */
+    private float[] ringKept, tightKept;
+    /** Das Gelände der neun Blöcke um den eingestellten: Höhenunterschied, Umgebung, Enge. */
+    private final int[] step9 = new int[9];
+    private final int[] ringSeen = new int[8];
+    private final float[] ring9 = new float[9], tight9 = new float[9];
 
     /** {@code strength} und {@code length}: die Schatten-Regler (Prozent, wie bei {@link ImageRenderer.Request}). */
     public Light(Heights heights, int strength, int length) {
-        this(heights, null, 0, 0, strength, length);
+        this(heights, null, 0, 0, strength, length, currentSun);
+    }
+
+    /** Mit fester Sonnenstufe, etwa für ein großes Bild, das sich nicht mittendrin ändern darf. */
+    public Light(Heights heights, int strength, int length, int sun) {
+        this(heights, null, 0, 0, strength, length, sun);
     }
 
     /**
@@ -45,10 +77,10 @@ public final class Light {
      * alles unbekannt.
      */
     public Light(short[] grid, int side, int margin, int strength, int length) {
-        this(null, grid, side, margin, strength, length);
+        this(null, grid, side, margin, strength, length, currentSun);
     }
 
-    private Light(Heights heights, short[] grid, int side, int margin, int strength, int length) {
+    private Light(Heights heights, short[] grid, int side, int margin, int strength, int length, int sun) {
         this.heights = heights;
         this.grid = grid;
         this.side = side;
@@ -57,7 +89,8 @@ public final class Light {
         if (grid != null) for (short h : grid) if (h > top) top = h;
         this.highest = top;
         this.reach = reach(length);
-        this.rise = 70f / Math.max(10, length); // Höhengewinn je Block Abstand; 100 % entspricht etwa 45 Grad
+        float[] from = SUNS[sun >= 0 && sun < SUNS.length ? sun : SUN_FIXED];
+        this.rise = 70f / Math.max(10, length) * from[2]; // Höhengewinn je Block Abstand; 100 % entspricht etwa 45 Grad
         this.darkest = 0.65f * Math.max(0, Math.min(100, strength)) / 100f;
         for (int k = 0; k < 8; k++) {
             around[k] = AROUND[k][1] * side + AROUND[k][0];
@@ -67,8 +100,8 @@ public final class Light {
         stepZ = new int[3][reach + 1];
         for (int at = 0; at < 3; at++) {
             for (int t = 1; t <= reach; t++) {
-                stepX[at][t] = (int) Math.floor(0.25f * (at + 1) - SUN_X * t);
-                stepZ[at][t] = (int) Math.floor(0.25f * (at + 1) - SUN_Z * t);
+                stepX[at][t] = (int) Math.floor(0.25f * (at + 1) - from[0] * t);
+                stepZ[at][t] = (int) Math.floor(0.25f * (at + 1) - from[1] * t);
             }
         }
     }
@@ -97,26 +130,13 @@ public final class Light {
         if (!water) {
             // Stufe nach Nordwesten: höher als die Nachbarn = heller.
             base += clamp((h0 - west + h0 - north) * 0.045f, -0.2f, 0.2f);
-            // Gelände ringsum: Gruben und Höhlenböden dunkler, Kuppen und Baumkronen heller.
-            // Enge: höhere direkte Nachbarn nehmen Himmelslicht.
-            int sum = 0, tight = 0;
-            int gx = x + margin, gz = z + margin;
-            if (grid != null && gx >= RING && gz >= RING && gx < side - RING && gz < side - RING) {
-                // Der Regelfall im Kartenbild: alle Stellen liegen im Feld.
-                int i = gz * side + gx;
-                for (int k = 0; k < 8; k++) {
-                    int far = grid[i + ring[k]], near = grid[i + around[k]];
-                    sum += far == Short.MIN_VALUE ? h0 : far;
-                    if (near > h0) tight += Math.min(4, near - h0);
-                }
+            if (soft) {
+                keep(x, z, h0, 4);
+                base = (base + ring9[4]) * tight9[4];
+                corners(x, z);
             } else {
-                for (int[] d : AROUND) {
-                    sum += known(x + d[0] * RING, z + d[1] * RING);
-                    tight += Math.min(4, Math.max(0, known(x + d[0], z + d[1]) - h0));
-                }
+                base = (base + surround(x, z, h0)) * tight(x, z, h0);
             }
-            base += clamp((h0 - sum / 8f) * 0.035f, -0.28f, 0.12f);
-            base *= 1 - 0.35f * tight / 32f;
         }
         if (darkest <= 0) {
             s00 = s10 = s01 = s11 = 0;
@@ -131,20 +151,145 @@ public final class Light {
     }
 
     /**
+     * Gelände ringsum: Gruben und Höhlenböden dunkler, Kuppen und Baumkronen heller. Abgedunkelt wird nur, was von mehreren
+     * Seiten umschlossen ist: die drei höchsten Vergleichspunkte zählen nicht, sonst liegt um jede Plattform ein breiter Saum.
+     */
+    private float surround(int x, int z, int h) {
+        int gx = x + margin, gz = z + margin;
+        boolean inside = grid != null && gx >= RING && gz >= RING && gx < side - RING && gz < side - RING;
+        int sum = 0;
+        if (inside) { // der Regelfall im Kartenbild: alle Stellen liegen im Feld
+            int i = gz * side + gx;
+            for (int k = 0; k < 8; k++) {
+                int far = grid[i + ring[k]];
+                if (far == Short.MIN_VALUE) far = h;
+                ringSeen[k] = far;
+                sum += far;
+            }
+        } else {
+            for (int k = 0; k < 8; k++) {
+                int far = height(x + AROUND[k][0] * RING, z + AROUND[k][1] * RING);
+                if (far == Short.MIN_VALUE) far = h;
+                ringSeen[k] = far;
+                sum += far;
+            }
+        }
+        float above = h - sum / 8f;
+        if (above >= 0) return Math.min(0.12f, above * 0.035f);
+        int first = 0, second = 0, third = 0;
+        for (int far : ringSeen) {
+            int over = far - h;
+            if (over > first) { third = second; second = first; first = over; }
+            else if (over > second) { third = second; second = over; }
+            else if (over > third) third = over;
+        }
+        float enclosed = h - (sum - first - second - third) / 8f;
+        return clamp(enclosed * 0.05f, -0.22f, 0);
+    }
+
+    /** Enge: höhere direkte Nachbarn nehmen Himmelslicht (Faktor 0,65 bis 1). */
+    private float tight(int x, int z, int h) {
+        int gx = x + margin, gz = z + margin;
+        boolean inside = grid != null && gx >= 1 && gz >= 1 && gx < side - 1 && gz < side - 1;
+        int tight = 0;
+        if (inside) {
+            int i = gz * side + gx;
+            for (int k = 0; k < 8; k++) {
+                int near = grid[i + around[k]];
+                if (near > h) tight += Math.min(4, near - h);
+            }
+        } else {
+            for (int k = 0; k < 8; k++) {
+                int near = height(x + AROUND[k][0], z + AROUND[k][1]);
+                if (near > h) tight += Math.min(4, near - h);
+            }
+        }
+        return 1 - 0.35f * tight / 32f;
+    }
+
+    /**
+     * Grundhelligkeit an den Blockecken aus den jeweils vier angrenzenden Säulen: Nachbarblöcke teilen sich ihre Ecken,
+     * an Hängen gibt es darum keine harten Kästchen. Säulen, die mehr als zwei Blöcke höher oder tiefer liegen, sind eine
+     * Wand oder ein Abgrund und zählen wie der Block selbst.
+     */
+    private void corners(int x, int z) {
+        float surround = ring9[4], tight = tight9[4];
+        for (int dz = -1; dz <= 1; dz++) {
+            for (int dx = -1; dx <= 1; dx++) {
+                if (dx == 0 && dz == 0) {
+                    step9[4] = 0;
+                    continue;
+                }
+                int n = (dz + 1) * 3 + dx + 1;
+                int h = height(x + dx, z + dz);
+                int d = h == Short.MIN_VALUE ? 0 : h - h0;
+                if (d == 0 && h != h0 || Math.abs(d) > 2) {
+                    step9[n] = 0;
+                    ring9[n] = surround;
+                    tight9[n] = tight;
+                } else {
+                    step9[n] = d;
+                    keep(x + dx, z + dz, h, n);
+                }
+            }
+        }
+        c00 = corner(0, 1, 3, 4);
+        c10 = corner(1, 2, 4, 5);
+        c01 = corner(3, 4, 6, 7);
+        c11 = corner(4, 5, 7, 8);
+        even = c00 == c10 && c00 == c01 && c00 == c11; // ebener Boden: nichts zu verlaufen
+    }
+
+    /** Vier Säulen um eine Ecke: Nordwest, Nordost, Südwest, Südost. */
+    private float corner(int nw, int ne, int sw, int se) {
+        float slope = clamp((step9[se] - step9[nw]) * 0.045f, -0.2f, 0.2f);
+        float surround = (ring9[nw] + ring9[ne] + ring9[sw] + ring9[se]) / 4;
+        float tight = (tight9[nw] + tight9[ne] + tight9[sw] + tight9[se]) / 4;
+        return (1 + slope + surround) * tight;
+    }
+
+    /** Umgebung und Enge eines Nachbarblocks; über einem Höhenfeld nur einmal gerechnet. */
+    private void keep(int x, int z, int h, int n) {
+        int gx = x + margin, gz = z + margin;
+        if (grid == null || gx < 0 || gz < 0 || gx >= side || gz >= side || grid[gz * side + gx] != h) {
+            ring9[n] = surround(x, z, h);
+            tight9[n] = tight(x, z, h);
+            return;
+        }
+        if (ringKept == null) {
+            ringKept = new float[side * side];
+            tightKept = new float[side * side];
+            java.util.Arrays.fill(ringKept, Float.NaN);
+        }
+        int i = gz * side + gx;
+        if (Float.isNaN(ringKept[i])) {
+            ringKept[i] = surround(x, z, h);
+            tightKept[i] = tight(x, z, h);
+        }
+        ring9[n] = ringKept[i];
+        tight9[n] = tightKept[i];
+    }
+
+    /**
      * Helligkeit am Punkt {@code u, v} (0 bis 1) des Blocks, ohne Schlagschatten. {@code rim}: Breite der Kantenstriche in
      * Blöcken, {@code 0}: keine Kanten (bei einem Bildpunkt je Block).
      */
     public float light(float u, float v, float rim) {
         if (water || rim <= 0) return base;
-        float f = base;
+        float f = c00;
+        if (!even) {
+            float top = c00 + (c10 - c00) * u, bottom = c01 + (c11 - c01) * u;
+            f = top + (bottom - top) * v;
+        }
         // Weicher Kontaktschatten am Fuß höherer Nachbarn, im Westen und Norden stärker (Sonnenseite).
-        if (west > h0) f *= 1 - 0.30f * step(west) * square(1 - u / 0.6f);
-        if (north > h0) f *= 1 - 0.30f * step(north) * square(1 - v / 0.6f);
-        if (east > h0) f *= 1 - 0.18f * step(east) * square(1 - (1 - u) / 0.45f);
-        if (south > h0) f *= 1 - 0.18f * step(south) * square(1 - (1 - v) / 0.45f);
+        // Erst ab zwei Blöcken: einzelne Stufen am Hang verlaufen weich.
+        if (west > h0 + 1) f *= 1 - 0.30f * step(west) * square(1 - u / 0.6f);
+        if (north > h0 + 1) f *= 1 - 0.30f * step(north) * square(1 - v / 0.6f);
+        if (east > h0 + 1) f *= 1 - 0.18f * step(east) * square(1 - (1 - u) / 0.45f);
+        if (south > h0 + 1) f *= 1 - 0.18f * step(south) * square(1 - (1 - v) / 0.45f);
         // Kanten erhöhter Blöcke: zur Sonne hell, abgewandt dunkel. So setzen sich Dächer und Baumkronen ab.
-        if (h0 > west && u < rim || h0 > north && v < rim) f *= 1.14f;
-        if (h0 > east && u > 1 - rim || h0 > south && v > 1 - rim) f *= 0.82f;
+        if (h0 > west + 1 && u < rim || h0 > north + 1 && v < rim) f *= 1.14f;
+        if (h0 > east + 1 && u > 1 - rim || h0 > south + 1 && v > 1 - rim) f *= 0.82f;
         return f;
     }
 

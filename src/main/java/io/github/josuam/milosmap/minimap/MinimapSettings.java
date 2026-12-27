@@ -13,10 +13,10 @@ public final class MinimapSettings {
     public static final int SIZE_LEAST = 48, SIZE_MOST = 256, THICK_MOST = 10;
 
     private static boolean loaded;
-    private static boolean on = true, border = true, coords = true, rotate, grid, slime, biome, light, clock;
+    private static boolean on = true, border, coords = true, rotate, grid, slime, biome, light, clock;
     private static boolean caves = true;
-    private static int size = 100, roundness = 20, thickness = 3, zoom = 4;
-    private static double x = 1, y = 0;
+    private static int size = 76, roundness = 20, thickness = 3, zoom = 4;
+    private static double x = 0, y = 0;
     private static Marks players = Marks.EDGE, points = Marks.EDGE;
 
     private MinimapSettings() {}
@@ -25,7 +25,7 @@ public final class MinimapSettings {
         if (loaded) return;
         loaded = true;
         on = !"off".equals(Settings.option("minimap.on", "on"));
-        border = !"off".equals(Settings.option("minimap.border", "on"));
+        border = "on".equals(Settings.option("minimap.border", "off"));
         coords = !"off".equals(Settings.option("minimap.coords", "on"));
         rotate = "on".equals(Settings.option("minimap.rotate", "off"));
         grid = "on".equals(Settings.option("minimap.grid", "off"));
@@ -126,7 +126,7 @@ public final class MinimapSettings {
     public static void reset() {
         load();
         on(true);
-        border(true);
+        border(false);
         coords(true);
         rotate(false);
         grid(false);
@@ -134,13 +134,13 @@ public final class MinimapSettings {
         biome(false);
         light(false);
         clock(false);
-        size(100);
+        size(76);
         roundness(20);
         thickness(3);
         zoomStep(4);
         players(Marks.EDGE);
         points(Marks.EDGE);
-        place(1, 0);
+        place(0, 0);
         savePlace();
     }
 }

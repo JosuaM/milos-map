@@ -133,8 +133,9 @@ public final class ImageRenderer {
         final ThreadLocal<Scratch> scratch = ThreadLocal.withInitial(() -> new Scratch(s));
         final LongAdder known = new LongAdder();
         final Terrain terrain = new Terrain(store, dimension, pool, Math.floorDiv(r.x1() - MAX_SHADOW_REACH, Region.SIZE),
-                Math.floorDiv(r.x2() + Light.RING + 1, Region.SIZE), r.light());
-        final ThreadLocal<Light> lights = ThreadLocal.withInitial(() -> r.light() ? new Light(terrain::height, r.shadow(), r.shadowLength()) : null);
+                Math.floorDiv(r.x2() + Light.margin(r.shadowLength()), Region.SIZE), r.light()); // die Morgensonne wirft von Osten
+        final int sun = Light.sun(); // einmal je Bild
+        final ThreadLocal<Light> lights = ThreadLocal.withInitial(() -> r.light() ? new Light(terrain::height, r.shadow(), r.shadowLength(), sun) : null);
         Files.createDirectories(target.getParent());
         Path temp = target.resolveSibling(target.getFileName() + ".tmp");
         try (OutputStream fileOut = Files.newOutputStream(temp, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
@@ -256,7 +257,7 @@ public final class ImageRenderer {
         /** Wie oben; {@code cancelled} wird zwischen den Blöcken gefragt und beendet das Stück dann ohne Bild ({@code null}). */
         public int[] draw(String layer, int x0, int z0, int blocks, int px, int shadow, int shadowLength, boolean lit, BooleanSupplier cancelled) {
             Map<Long, Region> near = new HashMap<>();
-            int past = lit ? Light.RING + 1 : 0; // die Beleuchtung schaut auch nach Osten und Süden
+            int past = lit ? Light.margin(shadowLength) : 0; // die Beleuchtung schaut auch nach Osten und Süden
             for (int rz = Math.floorDiv(z0 - MAX_SHADOW_REACH, Region.SIZE); rz <= Math.floorDiv(z0 + blocks + past, Region.SIZE); rz++) {
                 for (int rx = Math.floorDiv(x0 - MAX_SHADOW_REACH, Region.SIZE); rx <= Math.floorDiv(x0 + blocks + past, Region.SIZE); rx++) {
                     Region r = store.viewRegion(layer, rx, rz);
@@ -295,7 +296,7 @@ public final class ImageRenderer {
                     Region region = ground.full(x0 + bx, z0 + bz);
                     if (!drawBlock(store.palette, textures, ground, region, x0 + bx, z0 + bz, px, 0, px, shadow, shadowLength, light, x0, z0, k)) continue;
                     // Weit herausgezoomt ergäbe das wiederholte Muster auf großen gleichen Flächen ein Raster: dort eine Farbe.
-                    if (px <= FLAT_UP_TO && uniform(ground, x0 + bx, z0 + bz)) flatten(k, px * px);
+                    if (px <= FLAT_UP_TO && uniform(store.palette, ground, x0 + bx, z0 + bz)) flatten(k, px * px);
                     for (int py = 0; py < px; py++) {
                         for (int q = 0; q < px; q++) out[(bz * px + py) * side + bx * px + q] = argb(k, py * px + q);
                     }
@@ -308,11 +309,24 @@ public final class ImageRenderer {
     /** Bis zu so vielen Bildpunkten je Block werden große gleichförmige Flächen ohne Blockmuster gezeichnet. */
     private static final int FLAT_UP_TO = 8;
 
-    /** Ob der Block samt seinen acht Nachbarn aus denselben Schichten in derselben Höhe besteht. */
-    private static boolean uniform(Ground ground, int x, int z) {
+    /** Bewuchs (Felder, Gras, Blumen): etwas Durchsichtiges über dem Boden, das kein Wasser ist. */
+    private static boolean overgrown(Palette palette, Region region, int i) {
+        for (int layer = 0; layer < Region.LAYERS - 1; layer++) {
+            Palette.Entry entry = region.paletteId[layer][i] == 0 ? null : palette.get(region.paletteId[layer][i]);
+            if (entry != null && !entry.isWater() && !entry.isOpaque() && !entry.isLeaves()) return true;
+        }
+        return false;
+    }
+
+    /**
+     * Ob der Block samt seinen acht Nachbarn aus denselben Schichten in derselben Höhe besteht. Bewuchs zählt nie dazu: ein
+     * dichtes Weizenfeld bliebe sonst eine einzige Farbe.
+     */
+    private static boolean uniform(Palette palette, Ground ground, int x, int z) {
         Region middle = ground.full(x, z);
         if (middle == null) return false;
         int i = Region.index(x, z);
+        if (overgrown(palette, middle, i)) return false;
         for (int dz = -1; dz <= 1; dz++) {
             for (int dx = -1; dx <= 1; dx++) {
                 Region other = ground.full(x + dx, z + dz);
@@ -479,7 +493,8 @@ public final class ImageRenderer {
             float darkness = 1f;
             if (entry.isWater()) {
                 int depth = 6;
-                for (int below = layer + 1; below < Region.LAYERS; below++) {
+                // Bis zum Grund, nicht nur bis zur Pflanze im Wasser: sonst wäre das Wasser dort heller als ringsum.
+                for (int below = Region.LAYERS - 1; below > layer; below--) {
                     if (region.paletteId[below][i] != 0) { depth = Math.max(1, region.height[layer][i] - region.height[below][i]); break; }
                 }
                 alphaFactor = 0.55f + 0.37f * Math.min(depth, 16) / 16f;
@@ -501,9 +516,7 @@ public final class ImageRenderer {
 
         int h0 = terrain.height(bx, bz);
         if (light != null && h0 != Short.MIN_VALUE) {
-            int above = region.paletteId[0][i];
-            Palette.Entry aboveEntry = above == 0 ? null : palette.get(above);
-            light.at(bx - fromX, bz - fromZ, h0, aboveEntry != null && aboveEntry.isWater(), s > 1);
+            light.at(bx - fromX, bz - fromZ, h0, region.waterLayer(i, palette) >= 0, s > 1);
             float rim = s > 1 ? Math.max(1f / s, 0.09f) : 0;
             for (int py = py0; py < py1; py++) {
                 float v = (py + 0.5f) / s;
@@ -519,9 +532,7 @@ public final class ImageRenderer {
         }
         // Light from the north-west: higher edges get brighter, hollows and shadows darker.
         if (h0 != Short.MIN_VALUE) {
-            boolean flat = false;
-            int top = region.paletteId[0][i];
-            if (top != 0) { Palette.Entry topEntry = palette.get(top); flat = topEntry != null && topEntry.isWater(); }
+            boolean flat = region.waterLayer(i, palette) >= 0;
             float factor = 1f;
             if (!flat) {
                 int hNorth = terrain.height(bx, bz - 1), hWest = terrain.height(bx - 1, bz);

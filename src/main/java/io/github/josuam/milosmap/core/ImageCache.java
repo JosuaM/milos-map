@@ -20,7 +20,7 @@ import java.util.zip.InflaterInputStream;
 public final class ImageCache {
     private static final int MAGIC = 0x48494D31; // "HIM1"
     /** Steigt, wenn sich das Aussehen der Kartenbilder ändert: alte Bilder werden dann neu gezeichnet. */
-    public static final int LOOK = 1;
+    public static final int LOOK = 2;
 
     private ImageCache() {}
 

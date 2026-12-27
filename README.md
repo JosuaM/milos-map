@@ -72,7 +72,7 @@ Everything with rectangles, pictures, heights, gaps, layers and the network disp
 
 ## Minimap extras, own waypoints, Xaero import
 
-- **Minimap** (`/map minimap`, then “More …”): rotate with your view, chunk grid, slime chunks (on servers enter the seed with `/map seed <number>`), biome, light level and time below it. Hold **H** to enlarge it.
+- **Minimap** (`/map minimap`, then “More …”): rotate with your view, chunk grid, slime chunks (on servers enter the seed with `/map seed <number>`), biome, light level and time below it. Give the “enlarge” key a button under Options → Controls and hold it to enlarge the minimap.
 - **Own waypoints and death points** work without a map server and stay on your computer: key **J**, right click on the map, or `/map point`.
 - **Xaero:** the first time you join a server for which Xaero's World Map already has a map, the mod asks in chat whether to import it (overworld surface; only fills what your map has never seen).
 

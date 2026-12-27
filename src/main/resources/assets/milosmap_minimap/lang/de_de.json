@@ -14,7 +14,7 @@
   "milosmap_minimap.marks.edge": "auch am Rand",
   "milosmap_minimap.coords": "Koordinaten: %s",
   "milosmap_minimap.reset": "Zurücksetzen",
-  "milosmap_minimap.help": "/map minimap – Minimap einstellen (N an/aus, Pfeil hoch/runter Zoom)",
+  "milosmap_minimap.help": "/map minimap – Minimap einstellen (Tasten belegst du unter Optionen → Steuerung)",
   "key.milosmap_minimap.toggle": "Minimap an/aus",
   "key.milosmap_minimap.zoom_in": "Minimap näher",
   "key.milosmap_minimap.zoom_out": "Minimap weiter",

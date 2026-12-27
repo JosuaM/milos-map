@@ -106,6 +106,62 @@ public final class TopView {
             covered++;
             if (tinted[i]) coloured++;
         }
-        return covered == 0 ? null : new View(out, size, coloured * 2 > covered, true);
+        if (covered == 0) return null;
+        return new View(crop(faces) ? closeCrop(out, size) : out, size, coloured * 2 > covered, true);
+    }
+
+    /** Ob das Modell ein Feldgewächs ist: mehrere gleichlaufende Flächen quer durch den ganzen Block. */
+    private static boolean crop(List<Face> faces) {
+        float first = Float.NaN;
+        for (Face f : faces) {
+            float[][] p = f.pos();
+            float z = p[0][2], low = p[0][0], high = p[0][0];
+            boolean flat = true;
+            for (float[] corner : p) {
+                flat &= Math.abs(corner[2] - z) < 1e-3f;
+                low = Math.min(low, corner[0]);
+                high = Math.max(high, corner[0]);
+            }
+            if (!flat || high - low < 0.9f) continue;
+            if (Float.isNaN(first)) first = z;
+            else if (Math.abs(first - z) > 0.2f) return true;
+        }
+        return false;
+    }
+
+    /**
+     * Schließt die Lücken eines hochgewachsenen Feldgewächses: Von oben gesehen stünde sonst zwischen den Blöcken ein Streifen
+     * Ackerboden (rotbraune Striche im Feld). Junge Saat bleibt, wie sie ist.
+     */
+    public static int[] closeCrop(int[] argb, int size) {
+        int top = -1, bottom = -1;
+        for (int y = 0; y < size; y++) {
+            for (int x = 0; x < size; x++) {
+                if ((argb[y * size + x] >>> 24) < 16) continue;
+                if (top < 0) top = y;
+                bottom = y;
+                break;
+            }
+        }
+        if (top < 0 || (bottom - top + 1) * 16 < size * 7) return argb;
+        int rows = bottom - top + 1;
+        int[] out = new int[size * size];
+        for (int y = 0; y < size; y++) System.arraycopy(argb, (top + y * rows / size) * size, out, y * size, size);
+        long r = 0, g = 0, b = 0;
+        int covered = 0;
+        for (int c : out) {
+            if ((c >>> 24) < 16) continue;
+            r += (c >> 16) & 255;
+            g += (c >> 8) & 255;
+            b += c & 255;
+            covered++;
+        }
+        // Nie ganz deckend: sonst gälte der Block als fest, der Acker darunter fehlte und das Feld läge einen Block höher.
+        for (int i = 0; i < out.length; i++) if ((out[i] >>> 24) == 255) out[i] = out[i] & 0xFFFFFF | 0xFE000000;
+        if (covered * 2 < out.length) return out;
+        // In den Lücken der dunklere Schatten der Halme, nicht ganz deckend: der Block gilt so weiter als durchsichtig.
+        int gap = 0xE0000000 | (int) (r / covered * 3 / 4) << 16 | (int) (g / covered * 3 / 4) << 8 | (int) (b / covered * 3 / 4);
+        for (int i = 0; i < out.length; i++) if ((out[i] >>> 24) < 16) out[i] = gap;
+        return out;
     }
 }

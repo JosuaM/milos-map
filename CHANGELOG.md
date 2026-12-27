@@ -1,5 +1,18 @@
 # Änderungen
 
+## 0.46.0
+**Großes Update**
+
+- Dimension oben links als Symbol (Overworld, Nether, End), darunter ein Höhenregler; er geht jetzt auch ohne Kartenserver.
+- Koordinaten oben rechts anklicken, neue eintippen, Enter: die Karte springt hin.
+- Die Such-Taste öffnet nur das Suchfeld, ohne Karte. Ein Spielertreffer führt auf die Spieler-Seite, das Zeichen rechts zur Base.
+- Nur noch „Karte öffnen“ ist mit einer Taste belegt; alte Vorgaben (J, N, H, Pfeile) werden einmal freigeräumt.
+- Minimap kleiner, oben links, ohne Rand, mit kleinerem Pfeil; nach /map reset ist sie aus.
+- Eine Xaero-Karte wird beim ersten Betreten von selbst übernommen. Schaden schließt die Karte.
+- Weizenfelder werden herausgezoomt nicht mehr einfarbig, ungleiche Felder haben keine roten Streifen mehr, das Meer keine schwarzen Punkte.
+- Weichere Berge, schmalere Schatten um hohe Bauten, Schatten folgen der Tageszeit (abschaltbar in den Einstellungen).
+- Tier-Köpfe ohne Rahmen; Papagei, Gürteltier und Fische von der Seite.
+
 ## 0.45.0
 **Großes Update**
 

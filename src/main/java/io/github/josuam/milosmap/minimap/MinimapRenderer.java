@@ -292,8 +292,8 @@ public final class MinimapRenderer {
         float dx = (float) -Math.sin(angle), dy = (float) Math.cos(angle);
         float[] here = view.at(blockX, blockZ);
         float x = here[0], y = here[1];
-        triangle(g, x, y, dx, dy, 6, 4.2f, 0xFF101010, bounds);
-        triangle(g, x, y, dx, dy, 4.6f, 2.8f, 0xFFFFFFFF, bounds);
+        triangle(g, x, y, dx, dy, 4.5f, 3.2f, 0xFF101010, bounds);
+        triangle(g, x, y, dx, dy, 3.4f, 2.1f, 0xFFFFFFFF, bounds);
     }
 
     private static void triangle(GuiGraphicsExtractor g, float x, float y, float dx, float dy, float length, float wide, int color,

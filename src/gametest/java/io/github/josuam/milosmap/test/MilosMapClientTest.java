@@ -730,7 +730,7 @@ public class MilosMapClientTest implements FabricClientGameTest {
             if (!sections[i].equals(shown)) throw new AssertionError("Left click " + (i + 1) + " in the corner: " + shown + " instead of " + sections[i]);
         }
         // The layer dropdown is the dark menu at the top left.
-        ctx.getInput().setCursorPos(30 * scale, 16 * scale);
+        ctx.getInput().setCursorPos(16 * scale, 16 * scale);
         ctx.waitTicks(2);
         ctx.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
         ctx.waitTicks(5);

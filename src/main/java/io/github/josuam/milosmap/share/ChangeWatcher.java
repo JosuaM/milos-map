@@ -12,6 +12,9 @@ import java.util.Set;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.LiquidBlock;
+import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
@@ -219,6 +222,18 @@ public final class ChangeWatcher {
             BlockState state = chunk.getBlockState(pos);
             BlockLooks.Look look = looks.of(mc, state);
             if (look == null) continue;
+            // Geflutet (Seegras, Tang, Blasen): über der Pflanze steht Wasser, das mitgeteilt werden muss.
+            if (!look.opaque() && seeThrough == 0 && !(state.getBlock() instanceof LiquidBlock) && state.getFluidState().is(Fluids.WATER)) {
+                BlockState water = Blocks.WATER.defaultBlockState();
+                BlockLooks.Look wet = looks.of(mc, water);
+                if (wet != null) {
+                    column.textures()[0] = wet.texture();
+                    column.heights()[0] = (short) y;
+                    if (colors) column.colors()[0] = wet.tint() == null ? 0xFFFFFF : wet.tint().colorInWorld(water, level, pos) & 0xFFFFFF;
+                    seeThrough = 1;
+                    if (seeThrough >= Column.LAYERS - 1) continue;
+                }
+            }
             int layer;
             if (look.opaque()) {
                 layer = Column.LAYERS - 1;

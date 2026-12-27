@@ -38,9 +38,9 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 
 /**
- * Die Suche unten links auf der Karte, wie auf karte.cc-insel.de: Spieler, Orte, Wegpunkte und Biome. Spieler mit einer Base (ein
- * Wegpunkt mit ihrem Namen im öffentlichen Set „S26“) führen direkt dorthin, ihr Profil bleibt daneben. Bei Spielern steht
- * immer, wann sie zuletzt da waren.
+ * Die Suche unten links auf der Karte (und ohne Karte im {@link SearchScreen}): Spieler, Orte, Wegpunkte und Biome. Ein Spieler
+ * führt auf seine Seite, die der Kartenserver vorgibt; hat er eine Base (ein Wegpunkt mit seinem Namen im öffentlichen Set
+ * „S26“), führt das Zeichen rechts dorthin. Bei Spielern steht immer, wann sie zuletzt da waren.
  */
 public final class MapSearch {
     /** Das Eingabefeld, sein Kasten und die Trefferliste. */
@@ -65,6 +65,9 @@ public final class MapSearch {
 
         /** Der Block in der Mitte der Karte. */
         int[] middle();
+
+        /** Ob ein genau getippter Name mit Base schon beim Tippen dorthin führt. */
+        default boolean autoJump() { return true; }
     }
 
     public record Row(String name, String uuid, String tag, int color, boolean online, boolean ours, boolean map, String link) {}
@@ -166,7 +169,7 @@ public final class MapSearch {
             if (!row.online() && LastSeen.of(row.name()) == null) LastSeen.find(row.name());
         }
         // Genau der Name getippt und eine Base: die Kamera springt gleich dorthin (einmal je Suchwort).
-        if (!q.equals(jumped)) {
+        if (map.autoJump() && !q.equals(jumped)) {
             Place base = base(q);
             if (base != null) {
                 jumped = q;
@@ -400,9 +403,7 @@ public final class MapSearch {
         if (row.online()) g.fill(LEFT + 15, y + 13, LEFT + 19, y + 17, 0xFF40E060);
         int right = LEFT + LIST - 6;
         if (base(row.name()) != null) {
-            // Zwei Zeichen: die Zeile führt zur Base, dieses öffnet das Profil.
-            Icons.draw(g, "account", right - 12, y + 4);
-            right -= 16;
+            // Dieses Zeichen führt zur Base, die übrige Zeile auf die Spieler-Seite.
             Icons.draw(g, "waypoint", right - 12, y + 4);
             right -= 16;
         }
@@ -444,8 +445,9 @@ public final class MapSearch {
         GuiStyle.clickSound();
         switch (line.kind()) {
             case PLAYER -> {
-                // Rechts das Profil-Zeichen, wenn es eine Base gibt.
-                if (base(line.player().name()) != null && x >= LEFT + LIST - 20) profile(line.player());
+                // Rechts das Zeichen zur Base, sonst führt die Zeile auf die Spieler-Seite.
+                Place base = base(line.player().name());
+                if (base != null && x >= LEFT + LIST - 20) jump(base);
                 else choose(line.player());
             }
             case UNKNOWN -> lookup();
@@ -463,9 +465,10 @@ public final class MapSearch {
         else if (unknownName()) lookup();
     }
 
+    /** Ein Spielertreffer führt auf seine Seite (vom Kartenserver vorgegeben); ohne eine solche zur Base. */
     private void choose(Row row) {
         Place base = base(row.name());
-        if (base != null) jump(base);
+        if (base != null && source() == null && row.link().isEmpty()) jump(base);
         else profile(row);
     }
 

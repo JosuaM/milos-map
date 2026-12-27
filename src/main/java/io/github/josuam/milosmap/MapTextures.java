@@ -31,6 +31,7 @@ import java.util.function.BooleanSupplier;
 import javax.imageio.ImageIO;
 import net.minecraft.client.Minecraft;
 import net.minecraft.resources.Identifier;
+import net.minecraft.world.level.Level;
 
 /**
  * The images of the map: one texture per map tile (one pixel per block, or coarser when zoomed out) and, zoomed in, small
@@ -216,7 +217,7 @@ final class MapTextures {
         int before = 0, after = 0;
         if (!tile || key.lod() == 1 && lit) {
             before = lit ? Light.margin(Settings.shadowLength) : ImageRenderer.MAX_SHADOW_REACH;
-            after = Light.RING + 1;
+            after = lit ? Light.margin(Settings.shadowLength) : Light.RING + 1; // die Morgensonne wirft von Osten
         }
         return store.changes(key.dimension(), x - before, z - before, x + side - 1 + after, z + side - 1 + after);
     }
@@ -354,7 +355,17 @@ final class MapTextures {
                 MilosMapClient.LOG.warn("Could not upload map image", e);
             }
         }
+        followSun(Minecraft.getInstance());
         trim(Minecraft.getInstance());
+    }
+
+    /**
+     * Die Schlagschatten folgen der Tageszeit der Oberwelt. Wechselt die Stufe, ändert sich {@link Settings#look} und die
+     * Bilder werden nach und nach neu gezeichnet. Game thread.
+     */
+    private static void followSun(Minecraft mc) {
+        boolean follow = Settings.sunShadows() && mc.level != null && mc.level.dimension() == Level.OVERWORLD;
+        Light.sun(follow ? Light.sunStep(mc.level.getOverworldClockTime()) : Light.SUN_FIXED);
     }
 
     /** The texture of a map tile, or one of the same tile in another resolution while this one is still being computed. Call on the game thread only. */
@@ -625,7 +636,7 @@ final class MapTextures {
     private static long imageStamp(MapStore store, Key key, boolean lit, int strength, int length) {
         long stamp = key.lod() > 1 || !lit ? store.fileStamp(key.dimension(), key.rx(), key.rz()) : store.surroundingStamp(key.dimension(), key.rx(), key.rz());
         if (stamp == 0) return 0;
-        if (lit) stamp = stamp * 1_000_003 + strength * 1000L + length;
+        if (lit) stamp = stamp * 1_000_003 + Light.sun() * 1_000_000L + strength * 1000L + length;
         return stamp * 31 + Overview.LOOK;
     }
 

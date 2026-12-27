@@ -63,7 +63,7 @@
   "milosmap_waypoints.own.removed": "“%s” deleted.",
   "milosmap_waypoints.own.failed": "The waypoint could not be saved.",
   "milosmap_waypoints.own.forbidden": "This server does not allow waypoints.",
-  "milosmap_waypoints.own.none": "No own points yet. Key J sets one.",
+  "milosmap_waypoints.own.none": "No own points yet. Right-click the map to set one.",
   "milosmap_waypoints.own.delete": "Delete",
   "milosmap_waypoints.own.menu_add": "Own waypoint here",
   "milosmap_waypoints.own.menu_delete": "Delete “%s”",
