@@ -1,5 +1,8 @@
 package io.github.josuam.milosmap.tasks;
 
+import io.github.josuam.milosmap.Keep;
+import com.google.gson.JsonParseException;
+import com.google.gson.Gson;
 import java.util.function.Consumer;
 import net.minecraft.network.chat.MutableComponent;
 import io.github.josuam.milosmap.feature.Text;
@@ -51,6 +54,8 @@ public final class TaskFeature implements Feature {
 
     /** Die Aufgabe, die der Reiter aufgeklappt zeigt. */
     static String selected = "";
+    /** So heißt die Zusatzfunktion des Kartenservers für Kategorie, Bauart, Notiz und Personen. */
+    static final String FIELDS = "aufgabenfelder";
     /** Die Stelle für eine neue Aufgabe; {@code null}: beim Spieler. */
     static Place newPlace;
     static boolean wantsForm;
@@ -127,9 +132,49 @@ public final class TaskFeature implements Feature {
                 Members.objects().revision());
     }
 
-    /** Übernehmen, oder freigeben, was schon jemand hat. */
+    /** Ob die Zusatzfelder dieser Aufgabe nur auf diesem Rechner liegen. */
+    static boolean local(Tasks.Task task) {
+        return task.extra().empty() && !Keep.get("task.extra." + task.id()).isEmpty();
+    }
+
+    /** Die Zusatzfelder vom Server, sonst die eigenen. */
+    static Tasks.Extra extra(Tasks.Task task) {
+        if (!local(task)) return task.extra();
+        try {
+            return Tasks.extra(toData(new Gson().fromJson(Keep.get("task.extra." + task.id()), Tasks.Extra.class)));
+        } catch (JsonParseException e) {
+            return task.extra();
+        }
+    }
+
+    private static JsonObject toData(Tasks.Extra extra) {
+        JsonObject data = new JsonObject();
+        if (extra != null && extra.category() != null && extra.build() != null && extra.template() != null && extra.notes() != null) {
+            Tasks.putExtra(data, extra, false);
+        }
+        return data;
+    }
+
+    /** Die offenen und übernommenen Aufgaben eines Bereichs ({@code dorf}, {@code schloss}). */
+    public static List<Tasks.Task> inArea(String area) {
+        if (Members.role() == null) return List.of();
+        return tasks().stream().filter(t -> t.area().equals(area) && !t.status().equals(Tasks.DONE)).toList();
+    }
+
+    /** Öffnet den Reiter mit dieser Aufgabe. */
+    public static void show(MapView view, String id) {
+        selected = id;
+        view.open("tasks");
+        view.rebuild();
+    }
+
+    static int color(Tasks.Task task) {
+        return task.status().equals(Tasks.TAKEN) ? 0xFF3FA43F : task.status().equals(Tasks.DONE) ? 0xFF707070 : 0xFFFFE060;
+    }
+
+    /** Übernehmen, oder freigeben, was man selbst hat bzw. was voll ist. */
     static void claim(Tasks.Task task, Runnable done, Consumer<Component> failed) {
-        String action = task.status().equals(Tasks.TAKEN) ? "freigeben" : "uebernehmen";
+        String action = task.mine(me()) || !task.free() ? "freigeben" : "uebernehmen";
         Requests.send(Requests.request(action, "task", task.object()), answer -> done.run(), failed);
     }
 
@@ -260,6 +305,9 @@ public final class TaskFeature implements Feature {
     }
 
     @Override
+    public String settingsSection() { return "tasks"; }
+
+    @Override
     public void settings(SidePanel panel) {
         if (Members.role() == null) return;
         panel.toggle("tasks_layer", T + "set.layer", () -> option("taskLayer", true), () -> flip("taskLayer", true));
@@ -288,10 +336,29 @@ public final class TaskFeature implements Feature {
     private Tasks.Task taskAt(MapView view, double x, double y) {
         if (Members.role() == null || !option("taskLayer", true)) return null;
         for (Tasks.Task t : tasks()) {
-            if (t.status().equals(Tasks.DONE) || t.place() == null || !shownHere(t.dimension(), t.world(), view)) continue;
+            if (!onMap(t, view)) continue;
             if (near(view, t.place()[0], t.place()[1], x, y)) return t;
         }
         return null;
+    }
+
+    /** Erledigte stehen nur auf der Karte, solange sie gewählt sind. */
+    private static boolean onMap(Tasks.Task t, MapView view) {
+        return (!t.status().equals(Tasks.DONE) || t.id().equals(selected)) && t.place() != null && shownHere(t.dimension(), t.world(), view);
+    }
+
+    /** Wer daran arbeitet, als kleine Köpfe unter dem Zeichen der Aufgabe. */
+    private static void workers(GuiGraphicsExtractor g, MapView view, Tasks.Task t) {
+        int count = Math.min(3, t.claimers().size());
+        if (count == 0) return;
+        int x = (int) Math.round(view.screenX(t.place()[0] + 0.5)), y = (int) Math.round(view.screenZ(t.place()[1] + 0.5));
+        if (x < -10 || y < -10 || x > view.width() + 10 || y > view.height() + 10) return;
+        int left = x - count * 9 / 2;
+        for (int i = 0; i < count; i++) {
+            g.fill(left + i * 9 - 1, y + 5, left + i * 9 + 9, y + 15, 0xFF3FA43F);
+            head(g, t.claimers().get(i).name(), left + i * 9, y + 6, 8);
+        }
+        if (t.claimers().size() > count) g.text(view.font(), "+" + (t.claimers().size() - count), left + count * 9 + 2, y + 6, GuiStyle.WHITE);
     }
 
     private Tasks.Death deathAt(MapView view, double x, double y) {
@@ -328,12 +395,13 @@ public final class TaskFeature implements Feature {
         Tasks.Task hovered = taskAt(view, mouseX, mouseY);
         if (option("taskLayer", true)) {
             for (Tasks.Task t : tasks()) {
-                if (t.status().equals(Tasks.DONE) || t.place() == null || !shownHere(t.dimension(), t.world(), view)) continue;
-                marker(g, view, t.place()[0], t.place()[1], "tasks", hovered != null && hovered.id().equals(t.id()) || selected.equals(t.id()),
-                        t.status().equals(Tasks.TAKEN) ? 0xFF3FA43F : 0xFFE0A030);
+                if (!onMap(t, view)) continue;
+                marker(g, view, t.place()[0], t.place()[1], t.status().equals(Tasks.DONE) ? "check" : "tasks",
+                        hovered != null && hovered.id().equals(t.id()) || selected.equals(t.id()), color(t));
+                workers(g, view, t);
             }
         }
-        String words = hovered != null ? hovered.title()
+        String words = hovered != null ? hovered.claimers().isEmpty() ? hovered.title() : hovered.title() + " · " + hovered.names()
                 : death != null ? death.name() + " · " + death.x() + " " + death.y() + " " + death.z() : null;
         if (words != null) GuiStyle.tooltip(g, view.font(), words, mouseX + 10, mouseY + 6, view.width(), view.height());
     }

@@ -23,6 +23,13 @@ public final class Mail {
         return uuid == null ? "" : uuid.replace("-", "").toLowerCase(Locale.ROOT);
     }
 
+    /** Ob jedes Wort der Suche irgendwo vorkommt (wie das Postfach der Webseite). */
+    static boolean matches(String search, String... parts) {
+        String all = String.join(" ", parts).toLowerCase(Locale.ROOT);
+        for (String word : search.toLowerCase(Locale.ROOT).split("\\s+")) if (!all.contains(word)) return false;
+        return true;
+    }
+
     /** {@code null} für alles, was keine lesbare Nachricht ist (etwa global gelöscht). */
     public static Message of(JsonObject object) {
         try {

@@ -106,6 +106,27 @@ public final class Members {
         return more != null && more.helper();
     }
 
+    /** Ob der Kartenserver eine Zusatzfunktion kennt (siehe {@code funktionen} in seiner Begrüßung). */
+    public static boolean has(String function) {
+        Sender.Welcome more = welcome;
+        return more != null && more.functions().contains(function);
+    }
+
+    /** Ob die Stelle in einer Sperrzone liegt (die Höhe zählt dabei nicht: im Zweifel gesperrt). */
+    public static boolean locked(String dimension, int x, int z) {
+        for (Worlds.Area area : OBJECTS.locked(world())) {
+            if (area.dimension().equals(dimension) && x >= Math.min(area.x1(), area.x2()) && x <= Math.max(area.x1(), area.x2())
+                    && z >= Math.min(area.z1(), area.z2()) && z <= Math.max(area.z1(), area.z2())) return true;
+        }
+        return here != null && here.locked(dimension, x, z);
+    }
+
+    /** Nur für den Spieltest ohne Kartenserver: so tun, als hätte einer die Verbindung angenommen; {@code null} räumt auf. */
+    public static void welcomeForTest(Sender.Welcome more) {
+        welcome = more;
+        if (more == null) OBJECTS.clear();
+    }
+
     /** The number of this world on the map server, {@code null} without protocol 4 or if the map has none. */
     public static Integer world() {
         Sender.Welcome more = welcome;

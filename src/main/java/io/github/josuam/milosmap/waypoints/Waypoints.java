@@ -123,12 +123,18 @@ public final class Waypoints implements Feature {
 
     static List<Points.Group> groups() {
         if (!connected()) return List.of();
-        return GROUPS.get(() -> Points.groups(Members.objects().of("waypoint_set"), Members.world()), Members.objects().revision(), Members.world());
+        List<Points.Group> groups = GROUPS.get(() -> Points.groups(Members.objects().of("waypoint_set"), Members.world()), Members.objects().revision(), Members.world());
+        // Abgelaufene verschwinden sofort, auch bevor der Server sie entfernt.
+        long now = System.currentTimeMillis();
+        return groups.stream().anyMatch(g -> g.expired(now)) ? groups.stream().filter(g -> !g.expired(now)).toList() : groups;
     }
 
     static List<Points.Point> points() {
         if (!connected()) return List.of();
-        return POINTS.get(() -> Points.points(Members.objects().of("waypoint"), groups()), Members.objects().revision(), Members.world());
+        List<Points.Group> groups = groups();
+        List<Points.Point> points = POINTS.get(() -> Points.points(Members.objects().of("waypoint"), groups), Members.objects().revision(), Members.world());
+        return points.stream().allMatch(p -> groups.stream().anyMatch(g -> g.id().equals(p.group()))) ? points
+                : points.stream().filter(p -> groups.stream().anyMatch(g -> g.id().equals(p.group()))).toList();
     }
 
     /** Alle Punkte dieser Dimension: die privaten samt Todespunkten und die des Kartenservers. */
@@ -329,6 +335,9 @@ public final class Waypoints implements Feature {
     }
 
     @Override
+    public String settingsSection() { return "map"; }
+
+    @Override
     public void settings(SidePanel panel) {
         panel.toggle("wp_world", "milosmap_waypoints.in_world", Waypoints::inWorld,
                 () -> Settings.setOption("waypoints.world", inWorld() ? "off" : null), "milosmap_waypoints.in_world_tip");
@@ -442,7 +451,9 @@ public final class Waypoints implements Feature {
         if (top == null) return;
         int x = (int) Math.round(view.screenX(top.x() + 0.5)), y = (int) Math.round(view.screenZ(top.z() + 0.5));
         mark(g, x, y, top, true);
-        Marker.label(g, view.font(), x, y + 8, top.name(), words(top));
+        Places.Info info = top.server() == null ? null : Places.of(top.server().id());
+        Marker.label(g, view.font(), x, y + 8, top.name(),
+                info == null || info.members().isEmpty() ? words(top) : String.join(", ", info.members()));
     }
 
     private static void mark(GuiGraphicsExtractor g, int x, int y, Spot spot, boolean marked) {
@@ -502,8 +513,33 @@ public final class Waypoints implements Feature {
         Spot spot = at(view, x, y);
         if (spot == null) return false;
         GuiStyle.clickSound();
-        copy(view, words(spot));
+        // Ein besonderer Ort öffnet seine Infotafel; dort stehen auch die Koordinaten.
+        Places.Info info = spot.server() == null ? null : Places.of(spot.server().id());
+        if (info != null && info.special()) InfoBoard.open(view, info.id());
+        else copy(view, words(spot));
         return true;
+    }
+
+    /** Ein Marker unter der Maus, soweit andere Teile ihn kennen müssen. {@code server}: seine Kennung beim Kartenserver. */
+    public record Target(String key, String name, String server) {}
+
+    public static Target target(MapView view, double x, double y) {
+        Spot spot = shown() ? at(view, x, y) : null;
+        if (spot == null || spot.death()) return null;
+        String key = spot.server() != null ? spot.server().id() : key(Points.dimensionOf(view.layer()), spot.x(), spot.z());
+        return new Target(key, spot.name(), spot.server() == null ? "" : spot.server().id());
+    }
+
+    private static String key(String dimension, int x, int z) {
+        return "own:" + dimension + ":" + x + ":" + z;
+    }
+
+    /** Die Kennungen aller Marker dieser Dimension, an denen Bilder hängen können. */
+    public static Set<String> keys(String dimension) {
+        Set<String> keys = new java.util.HashSet<>();
+        if (dimension == null || !shown()) return keys;
+        for (Spot spot : spots(dimension)) keys.add(spot.server() != null ? spot.server().id() : key(dimension, spot.x(), spot.z()));
+        return keys;
     }
 
     static void copy(MapView view, String words) {
@@ -541,6 +577,10 @@ public final class Waypoints implements Feature {
         }
         menu.kind(MapMenu.Kind.POINT);
         menu.coords(words(spot), clipboard -> copy(view, clipboard));
+        Places.Info info = spot.server() == null ? null : Places.of(spot.server().id());
+        if (info != null && info.worthShowing()) {
+            menu.add("wp_info", Component.translatable("milosmap_waypoints.menu.info"), () -> InfoBoard.open(view, info.id()));
+        }
         boolean editable = spot.own() != null || Members.team();
         if (editable && !spot.death()) {
             menu.add("wp_edit", Component.translatable("milosmap_waypoints.menu.edit"), () -> {

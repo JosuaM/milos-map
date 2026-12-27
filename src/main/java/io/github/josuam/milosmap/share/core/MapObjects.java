@@ -41,7 +41,14 @@ public final class MapObjects {
     public synchronized void event(JsonObject event) {
         String id = text(event, "objektId");
         if (id == null) return;
-        if (event.has("geloescht")) all.remove(id);
+        if (event.has("geloescht")) {
+            JsonObject gone = all.remove(id);
+            // Ausgeladen oder aufgelöst: die Zeichnungen der Gruppe gehören dann nicht mehr hierher.
+            if (gone != null && "board".equals(text(gone, "typ"))) {
+                all.values().removeIf(o -> "drawing".equals(text(o, "typ")) && o.get("daten") instanceof JsonObject data
+                        && id.equals(text(data, "board")));
+            }
+        }
         else if (event.has("objekt")) all.put(id, event.getAsJsonObject("objekt"));
         else if (event.has("anhang") && grow(id, event)) { /* ein Strich, der gerade gezogen wird, wächst */ }
         else return;

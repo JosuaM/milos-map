@@ -990,14 +990,6 @@ public final class ShareClient {
         Members.forget();
     }
 
-    private static void positionNotice() {
-        // Einmal deutlich sagen, wenn der Standort öffentlich ist; danach ist es eine bewusste, gespeicherte Wahl.
-        if (!ShareConfig.position || ShareConfig.positionTold || sender == null || sender.placing() == 0) return;
-        ShareConfig.positionTold = true;
-        ShareConfig.save();
-        say(Component.translatable("milos_map.share.chat.position_notice"));
-    }
-
     private static void changed(Sender.State now, String detail) {
         state = now;
         Diagnostics.note(now.name());
@@ -1005,7 +997,7 @@ public final class ShareClient {
         switch (now) {
             case CONNECTED -> {
                 io.github.josuam.milosmap.Messung.connected();
-                positionNotice();
+                io.github.josuam.milosmap.update.Updater.connected();
             }
             case CONNECTING, UNREACHABLE, MAP_FULL, REFUSED_DATA, NO_CERTIFICATE, CERTIFICATE_EXPIRED, TOO_MANY -> {}
             case AREAS_CHANGED -> {
@@ -1036,8 +1028,13 @@ public final class ShareClient {
         return s == null ? null : s.playerSource();
     }
 
+    /** Nur für den Spieltest: Recht und Antworten der Verwaltung ohne Verbindung. */
+    public static String rightsForTest;
+    public static java.util.function.Function<JsonObject, CompletableFuture<JsonObject>> manageForTest;
+
     /** The right this player has on the shared map: "besitzer", "team" or {@code null}. */
     public static String rights() {
+        if (rightsForTest != null) return rightsForTest;
         return sender == null ? null : sender.rights();
     }
 
@@ -1068,8 +1065,15 @@ public final class ShareClient {
      * {@code null} while there is no connection or this player may not manage the map.
      */
     public static CompletableFuture<JsonObject> manage(JsonObject command) {
+        if (manageForTest != null) return manageForTest.apply(command);
         Sender s = sender;
         return s == null || s.rights() == null ? null : s.manage(command);
+    }
+
+    /** Die neueste Version, die der Besitzer der Karte nennt, falls sie neuer ist als diese; sonst {@code null}. */
+    public static String announcedVersion() {
+        Release newest = release;
+        return newest != null && newest.newerThan(Diagnostics.version(MilosMapClient.MOD_ID)) ? newest.version() : null;
     }
 
     public static void versionCommand() {

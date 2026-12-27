@@ -17,6 +17,8 @@ public final class GuiStyle {
     public static final int GOOD = 0xFF80E090;
     public static final int BAD = 0xFFE0A0A0;
     public static final int ACCENT = 0xFF55FFFF;
+    /** Was nur das Team sieht und darf, dezent markiert. */
+    public static final int TEAM = 0xFFE0A030;
 
     private GuiStyle() {}
 
@@ -38,6 +40,12 @@ public final class GuiStyle {
         if (w > 2 && h > 2) g.outline(x + 1, y + 1, w - 2, h - 2, 0xFF303030);
     }
 
+    /** Wie {@link #panel}, aber durchscheinend: die Karte bleibt dahinter zu sehen. */
+    public static void glass(GuiGraphicsExtractor g, int x, int y, int w, int h) {
+        g.fill(x, y, x + w, y + h, 0xA0101010);
+        g.outline(x, y, w, h, 0xFF8A8A8A);
+    }
+
     /** A dark clickable row, as Minecraft's small selection menus use it. */
     public static void inset(GuiGraphicsExtractor g, int x, int y, int w, int h, boolean hovered, boolean chosen) {
         g.fill(x, y, x + w, y + h, chosen ? 0xFF203040 : hovered ? 0xFF252525 : 0xFF101010);
@@ -48,6 +56,11 @@ public final class GuiStyle {
     public static void iconButton(GuiGraphicsExtractor g, int x, int y, String symbol, boolean hovered, boolean chosen) {
         button(g, x, y, 20, 20, hovered || chosen, true);
         Icons.draw(g, symbol, x + 4, y + 4);
+    }
+
+    /** Der schmale orange Streifen am linken Rand von allem, was nur das Team darf. */
+    public static void teamMark(GuiGraphicsExtractor g, int x, int y, int h) {
+        g.fill(x + 1, y + 3, x + 3, y + h - 3, TEAM);
     }
 
     /** Small black tooltip with a gray rim. */

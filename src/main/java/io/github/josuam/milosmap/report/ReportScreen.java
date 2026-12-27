@@ -1,5 +1,6 @@
 package io.github.josuam.milosmap.report;
 
+import io.github.josuam.milosmap.Keep;
 import com.google.gson.JsonObject;
 import io.github.josuam.milosmap.CompatScreen;
 import io.github.josuam.milosmap.share.Diagnostics;
@@ -58,8 +59,12 @@ public final class ReportScreen extends CompatScreen {
         EditBox box = new EditBox(font, x, 36, w, 20, Component.translatable("milosmap_report.note"));
         box.setMaxLength(Report.NOTE_CHARS);
         box.setHint(Component.translatable("milosmap_report.note"));
+        if (note.isEmpty() && !sent) note = Keep.get("report.note");
         box.setValue(note);
-        box.setResponder(value -> note = value);
+        box.setResponder(value -> {
+            note = value;
+            Keep.put("report.note", value);
+        });
         addRenderableWidget(box);
         setInitialFocus(box);
         int half = Math.min(150, w / 2 - 4);
@@ -102,6 +107,7 @@ public final class ReportScreen extends CompatScreen {
         send.active = false;
         Diagnostics.send(whole, message -> status = message, () -> {
             sent = true;
+            Keep.put("report.note", "");
             back.setMessage(Component.translatable("gui.done"));
         });
     }

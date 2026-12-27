@@ -60,6 +60,9 @@ public final class DayNightFeature implements Feature {
     }
 
     @Override
+    public String settingsSection() { return "map"; }
+
+    @Override
     public void settings(SidePanel panel) {
         panel.toggle("day_night", "milosmap_daynight.show", DayNightFeature::shown,
                 () -> Settings.setOption(OPTION, shown() ? "off" : null));

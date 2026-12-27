@@ -1,4 +1,5 @@
 {
+  "milosmap_waypoints.lifetime.left": "Noch %s h",
   "milosmap_waypoints.title": "Wegpunkte",
   "milosmap_waypoints.shown": "Auf der Karte zeigen",
   "milosmap_waypoints.not_connected": "Wegpunkte gibt es, sobald du mit dem Kartenserver verbunden bist (Teilen an).",
@@ -97,5 +98,13 @@
   "milosmap_waypoints.symbol": "Symbol: %s",
   "key.milosmap_waypoints.open": "Wegpunkte öffnen",
   "key.milosmap_waypoints.open_set": "Gewähltes Wegpunkt-Set öffnen",
-  "milosmap_waypoints.empty": "Noch keine Wegpunkte."
+  "milosmap_waypoints.empty": "Noch keine Wegpunkte.",
+  "milosmap_waypoints.members": "Mitglieder (mit Komma)",
+  "milosmap_waypoints.people": "Mitglieder",
+  "milosmap_waypoints.menu.info": "Info",
+  "milosmap_waypoints.pictures": "Bilder (%s)",
+  "milosmap_waypoints.details": "Mehr",
+  "milosmap_waypoints.less": "Weniger",
+  "milosmap_waypoints.plan": "Plan",
+  "milosmap_waypoints.no_tasks": "Keine Aufgaben"
 }

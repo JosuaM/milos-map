@@ -73,6 +73,7 @@ public final class TeamCommands implements Feature {
             AdminPanel.deleteZone(rect);
             view.open("admin");
         });
+        for (String id : new String[] {"zone_lock", "area_public", "zone_delete"}) menu.team(id);
     }
 
     @Override

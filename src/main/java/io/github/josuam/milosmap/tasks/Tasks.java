@@ -60,9 +60,44 @@ public final class Tasks {
         return list;
     }
 
-    /** {@code place}: {x, z} oder {@code null}. */
+    /** Wer eine Aufgabe macht. */
+    public record Claimer(String id, String name) {}
+
+    /** Kategorien und Bauarten, wie der Kartenserver sie nennt; {@code ""}: keine. */
+    public static final List<String> CATEGORIES = List.of("", "ressourcen", "bauen");
+    public static final List<String> BUILDS = List.of("frei", "vorlage", "schematic");
+    /** Höchstens so viele Personen lassen sich einstellen; darüber steht „unbegrenzt“ (0). */
+    public static final int SLOTS = 10, TEMPLATE = 80, NOTES = 500;
+
+    /**
+     * Was eine Aufgabe außer Titel und Material trägt. Ein Kartenserver ohne diese Felder kennt sie nicht; dann bleiben sie
+     * auf diesem Rechner.
+     */
+    public record Extra(String category, String build, String template, String notes) {
+        public static final Extra NONE = new Extra("", "", "", "");
+
+        public boolean empty() {
+            return category.isEmpty() && notes.isEmpty();
+        }
+    }
+
+    /** {@code place}: {x, z} oder {@code null}. {@code slots}: so viele Personen können mitmachen, 0 = unbegrenzt. */
     public record Task(String id, String title, String description, String status, String claimer, String claimerId, String area, String event,
-            List<Item> material, int[] place, String dimension, Integer world, String created, JsonObject object) {}
+            List<Item> material, int[] place, String dimension, Integer world, String created, JsonObject object, Extra extra, int slots,
+            List<Claimer> claimers) {
+        public boolean mine(String me) {
+            return claimers.stream().anyMatch(c -> c.id().equals(me));
+        }
+
+        /** Ob noch jemand dazukommen kann. */
+        public boolean free() {
+            return !status.equals(DONE) && (slots == 0 || claimers.size() < slots);
+        }
+
+        public String names() {
+            return String.join(", ", claimers.stream().map(Claimer::name).toList());
+        }
+    }
 
     public record Event(String id, String name, boolean active, Integer world, String started, JsonObject object) {}
 
@@ -88,13 +123,43 @@ public final class Tasks {
                 JsonObject at = object.getAsJsonObject("ort");
                 place = new int[] {at.get("x").getAsInt(), at.get("z").getAsInt()};
             }
+            List<Claimer> claimers = new ArrayList<>();
+            if (data.has("uebernommen") && data.get("uebernommen").isJsonArray()) {
+                for (JsonElement e : data.getAsJsonArray("uebernommen")) claimers.add(claimer(e.getAsJsonObject()));
+            } else if (claimer != null && !DONE.equals(string(data, "status"))) claimers.add(claimer(claimer));
+            Integer slots = number(data, "plaetze");
             return new Task(string(object, "id"), Text.plain(string(data, "titel"), TITLE), Text.plain(string(data, "beschreibung"), 2000),
                     string(data, "status"), claimer == null ? "" : Text.plain(string(claimer, "name"), 32), claimer == null ? "" : key(string(claimer, "id")),
                     string(data, "bereich"), string(data, "event"), material, place, string(object, "dimension"), number(object, "welt"),
-                    string(object, "erstelltAm"), object);
+                    string(object, "erstelltAm"), object, extra(data), slots == null ? 1 : Math.max(0, slots), List.copyOf(claimers));
         } catch (RuntimeException e) {
             return null;
         }
+    }
+
+    private static Claimer claimer(JsonObject object) {
+        return new Claimer(key(string(object, "id")), Text.plain(string(object, "name"), 32));
+    }
+
+    /** Die Zusatzfelder, wie sie in {@code daten} bzw. in der eigenen Ablage stehen. */
+    public static Extra extra(JsonObject data) {
+        String category = string(data, "kategorie"), build = string(data, "bauart");
+        return new Extra(CATEGORIES.contains(category) ? category : "", BUILDS.contains(build) ? build : "",
+                Text.plain(string(data, "vorlage"), TEMPLATE), Text.plain(string(data, "notizen"), 2000));
+    }
+
+    /** Die Zusatzfelder zum Speichern; Leeres als {@code null}, damit der Server es wegnimmt. */
+    public static void putExtra(JsonObject data, Extra extra, boolean change) {
+        boolean building = extra.category().equals("bauen");
+        put(data, "kategorie", extra.category(), change);
+        put(data, "bauart", building ? extra.build() : "", change);
+        put(data, "vorlage", building && !extra.build().equals("frei") ? extra.template().strip() : "", change);
+        put(data, "notizen", extra.notes().strip(), change);
+    }
+
+    private static void put(JsonObject data, String field, String value, boolean change) {
+        if (!value.isEmpty()) data.addProperty(field, value);
+        else if (change) data.add(field, com.google.gson.JsonNull.INSTANCE);
     }
 
     public static Event event(JsonObject object) {

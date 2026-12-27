@@ -41,6 +41,9 @@ public final class RadarFeature implements Feature {
     }
 
     @Override
+    public String settingsSection() { return "game"; }
+
+    @Override
     public void settings(SidePanel panel) {
         panel.button("radar", "target", "milosmap_radar.settings",
                 () -> Minecraft.getInstance().setScreenAndShow(new RadarScreen(panel.screen())));

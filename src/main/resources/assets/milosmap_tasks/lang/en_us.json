@@ -48,5 +48,19 @@
   "milosmap_tasks.deaths.title": "Deaths",
   "milosmap_tasks.deaths.map": "On the map",
   "milosmap_tasks.deaths.world": "In the world",
-  "milosmap_tasks.deaths.none": "No deaths yet"
+  "milosmap_tasks.deaths.none": "No deaths yet",
+  "milosmap_tasks.done.count": "Done (%s)",
+  "milosmap_tasks.category.none": "none",
+  "milosmap_tasks.category.ressourcen": "Resources",
+  "milosmap_tasks.category.bauen": "Building",
+  "milosmap_tasks.form.category": "Kind: %s",
+  "milosmap_tasks.build.frei": "Build freely",
+  "milosmap_tasks.build.vorlage": "From a template",
+  "milosmap_tasks.build.schematic": "Schematic",
+  "milosmap_tasks.form.template": "Name of the template",
+  "milosmap_tasks.form.notes": "Note",
+  "milosmap_tasks.form.slots": "People: %s",
+  "milosmap_tasks.form.slots.any": "People: unlimited",
+  "milosmap_tasks.notes.line": "Note: %s",
+  "milosmap_tasks.local": "Kind and note only on this PC"
 }

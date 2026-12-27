@@ -1,5 +1,6 @@
 package io.github.josuam.milosmap.panel;
 
+import io.github.josuam.milosmap.Keep;
 import static io.github.josuam.milosmap.SidePanel.GAP;
 import static io.github.josuam.milosmap.SidePanel.INNER;
 import static io.github.josuam.milosmap.SidePanel.PAD;
@@ -61,6 +62,7 @@ public final class PicturePanel extends PanelTab {
 
     @Override
     public void tick(SidePanel panel) {
+        keep();
         if (fillCoords()) panel.rebuild();
     }
 
@@ -69,8 +71,18 @@ public final class PicturePanel extends PanelTab {
         Settings.save();
     }
 
+    /** Neuer Gebietsname und getippte Koordinaten bleiben, bis das Gebiet gespeichert ist. */
+    private void keep() {
+        if (!restored) return;
+        Keep.put("area.name", newName);
+        Keep.put("area.coords", coords.equals(coordsOfSelection) ? "" : coords);
+    }
+
+    private boolean restored;
+
     @Override
     public void leave(SidePanel panel) {
+        keep();
         // Der Name des Bildes und die Regler: nicht bei jedem Buchstaben auf die Platte.
         Settings.save();
         problem = null;
@@ -80,6 +92,11 @@ public final class PicturePanel extends PanelTab {
     @Override
     public void build(SidePanel panel) {
         this.panel = panel;
+        if (!restored) {
+            restored = true;
+            newName = Keep.get("area.name");
+            coords = Keep.get("area.coords");
+        }
         if (renderAsked && (Settings.selection != null || MilosMapClient.rendering)) renderSettings();
         else panel.note(SidePanel.text("milos_map.panel.hint"));
         panel.actionIcon("visible", "visible", "milos_map.button.visible_area", panel.screen()::selectVisibleArea, 0, 4);

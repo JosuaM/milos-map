@@ -16,9 +16,13 @@ import io.github.josuam.milosmap.Settings;
 import io.github.josuam.milosmap.SidePanel;
 import io.github.josuam.milosmap.feature.Features;
 import io.github.josuam.milosmap.feature.PanelTab;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Locale;
 import java.util.function.IntConsumer;
 import java.util.function.IntSupplier;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.components.EditBox;
 
 /** Der Reiter „Einstellungen“ samt Höhenschichten. Weitere Abschnitte kommen aus {@code Feature.settings}. */
 public final class SettingsPanel extends PanelTab {
@@ -32,6 +36,11 @@ public final class SettingsPanel extends PanelTab {
      */
     private Integer pendingFrom, pendingTo;
 
+    private static final List<String> SECTIONS = List.of("map", "height", "game", "tasks", "general");
+    /** Die Suche über den Einstellungen und wonach zuletzt gebaut wurde. */
+    private String query = "", built = "";
+    private EditBox searchBox;
+
     public SettingsPanel() {
         super("settings", "milos_map.panel.settings", "settings");
     }
@@ -39,6 +48,7 @@ public final class SettingsPanel extends PanelTab {
     @Override
     public void leave(SidePanel panel) {
         serverPickOpen = false;
+        query = built = "";
         applyHeights();
     }
 
@@ -68,30 +78,105 @@ public final class SettingsPanel extends PanelTab {
     }
 
     @Override
+    public boolean wide() { return true; }
+
+    @Override
+    public boolean translucent() { return true; }
+
+    @Override
+    public void tick(SidePanel panel) {
+        if (query.equals(built)) return;
+        panel.rebuild();
+        // Das Feld ist neu: hinein tippt man weiter.
+        panel.screen().setFocused(searchBox);
+    }
+
+    @Override
     public void build(SidePanel panel) {
+        built = query;
+        searchBox = panel.box("milos_map.panel.find", query, 40, panel.x((panel.width() - INNER) / 2), INNER, t -> query = t);
+        panel.field(searchBox);
+        panel.gap(ROW + 2 * GAP);
+        // So viele Spalten wie passen; jeder Abschnitt kommt in die bisher kürzeste.
+        int columns = Math.max(1, Math.min(SECTIONS.size(), (panel.width() - PAD) / (INNER + PAD)));
+        int left = (panel.width() - columns * (INNER + PAD) - PAD) / 2;
+        int[] ends = new int[columns];
+        Arrays.fill(ends, panel.y());
+        boolean any = false;
+        for (String section : SECTIONS) {
+            if (section.equals("height") && Minecraft.getInstance().level == null) continue;
+            int column = 0;
+            for (int i = 1; i < columns; i++) if (ends[i] < ends[column]) column = i;
+            panel.column(left + column * (INNER + PAD));
+            panel.moveTo(ends[column]);
+            String title = "milos_map.panel.section." + section;
+            boolean whole = SidePanel.text(title).toLowerCase(Locale.ROOT).contains(query.strip().toLowerCase(Locale.ROOT));
+            panel.filter(whole ? "" : query);
+            int mark = panel.mark();
+            panel.heading(title);
+            int empty = panel.mark();
+            section(panel, section);
+            if (panel.mark() == empty) {
+                panel.rollback(mark);
+                continue;
+            }
+            any = true;
+            panel.gap(2 * GAP);
+            ends[column] = panel.y();
+        }
+        panel.filter("");
+        panel.column(0);
+        panel.moveTo(Arrays.stream(ends).max().orElse(0));
+        if (!any) panel.note(SidePanel.text("milos_map.panel.find_nothing"));
+    }
+
+    private void section(SidePanel panel, String section) {
+        switch (section) {
+            case "map" -> {
+                panel.toggle("sun_shadows", "milos_map.panel.sun_shadows", Settings::sunShadows, () -> Settings.sunShadows(!Settings.sunShadows()));
+                panel.toggle("light", "milos_map.panel.light", () -> Settings.lighting, () -> { Settings.lighting = !Settings.lighting; Settings.save(); },
+                        "milos_map.panel.light_tip");
+                panel.toggle("biome_names", "milos_map.panel.biome_names", BiomeLayer::names,
+                        () -> Settings.setOption("biome_names", BiomeLayer.names() ? null : "on"));
+                panel.toggle("biome_borders", "milos_map.panel.biome_borders", BiomeLayer::borders,
+                        () -> Settings.setOption("biome_borders", BiomeLayer.borders() ? null : "on"));
+                panel.toggle("age", "milos_map.panel.age", () -> Settings.ageView, () -> { Settings.ageView = !Settings.ageView; Settings.save(); });
+                panel.toggle("seen", "milos_map.panel.seen", Settings::seenShown,
+                        () -> Settings.setOption("seen", Settings.seenShown() ? null : "on"));
+                features(panel, section);
+                if (MilosMapClient.store() != null) {
+                    // Was sonst keinen eigenen Knopf mehr hat: der Verlauf und die Bereiche.
+                    panel.button("history", "age", "milosmap_trail.title", () -> panel.screen().open("trail"), null);
+                    panel.button("areas", "area", "milos_map.panel.areas", () -> {
+                        PicturePanel.askAreas();
+                        panel.screen().open("picture");
+                    }, null);
+                }
+            }
+            case "height" -> layers(panel);
+            case "game" -> {
+                panel.toggle("hud", "milos_map.panel.hud", () -> Settings.hud, () -> { Settings.hud = !Settings.hud; Settings.save(); },
+                        "milos_map.panel.hud_tip");
+                features(panel, section);
+            }
+            case "tasks" -> features(panel, section);
+            default -> general(panel);
+        }
+    }
+
+    private static void features(SidePanel panel, String section) {
+        Features.each(feature -> {
+            if (feature.settingsSection().equals(section)) feature.settings(panel);
+        });
+    }
+
+    private void general(SidePanel panel) {
         if (!Settings.enabled) {
             panel.button("on", "power", "milos_map.panel.on", () -> {
                 MilosMapClient.setEnabled(true);
                 panel.rebuild();
             }, null);
         }
-        panel.toggle("sun_shadows", "milos_map.panel.sun_shadows", Settings::sunShadows, () -> Settings.sunShadows(!Settings.sunShadows()));
-        panel.toggle("light", "milos_map.panel.light", () -> Settings.lighting, () -> { Settings.lighting = !Settings.lighting; Settings.save(); },
-                "milos_map.panel.light_tip");
-        panel.toggle("biome_names", "milos_map.panel.biome_names", BiomeLayer::names,
-                () -> Settings.setOption("biome_names", BiomeLayer.names() ? null : "on"));
-        panel.toggle("biome_borders", "milos_map.panel.biome_borders", BiomeLayer::borders,
-                () -> Settings.setOption("biome_borders", BiomeLayer.borders() ? null : "on"));
-        panel.toggle("hud", "milos_map.panel.hud", () -> Settings.hud, () -> { Settings.hud = !Settings.hud; Settings.save(); },
-                "milos_map.panel.hud_tip");
-        panel.toggle("network", "milos_map.panel.network", () -> Settings.network, () -> { Settings.network = !Settings.network; Settings.save(); },
-                "milos_map.panel.network_tip");
-        panel.toggle("messung", "milos_map.panel.messung", () -> Settings.messung, () -> { Settings.messung = !Settings.messung; Settings.save(); },
-                "milos_map.panel.messung_tip");
-        panel.toggle("seen", "milos_map.panel.seen", Settings::seenShown,
-                () -> Settings.setOption("seen", Settings.seenShown() ? null : "on"));
-        panel.toggle("help_call", "milos_map.panel.help_call", HelpFeature::enabled,
-                () -> Settings.setOption("help", HelpFeature.enabled() ? "off" : null), "milos_map.panel.help_call_tip");
         String language = ModLanguage.chosen();
         panel.button("language", null, SidePanel.text("milos_map.panel.language",
                 SidePanel.text("milos_map.panel.language." + (language.isEmpty() ? "game" : language))), () -> {
@@ -99,18 +184,13 @@ public final class SettingsPanel extends PanelTab {
             panel.rebuild();
         }, null);
         autoJoin(panel);
-        if (MilosMapClient.store() != null) {
-            // Was sonst keinen eigenen Knopf mehr hat: der Verlauf und die Bereiche.
-            panel.button("history", "age", "milosmap_trail.title", () -> panel.screen().open("trail"), null);
-            panel.button("areas", "area", "milos_map.panel.areas", () -> {
-                PicturePanel.askAreas();
-                panel.screen().open("picture");
-            }, null);
-        }
-        Features.each(feature -> feature.settings(panel));
-        if (Minecraft.getInstance().level != null) layers(panel);
-        panel.gap(4);
-        panel.divider();
+        panel.toggle("network", "milos_map.panel.network", () -> Settings.network, () -> { Settings.network = !Settings.network; Settings.save(); },
+                "milos_map.panel.network_tip");
+        panel.toggle("messung", "milos_map.panel.messung", () -> Settings.messung, () -> { Settings.messung = !Settings.messung; Settings.save(); },
+                "milos_map.panel.messung_tip");
+        panel.toggle("help_call", "milos_map.panel.help_call", HelpFeature::enabled,
+                () -> Settings.setOption("help", HelpFeature.enabled() ? "off" : null), "milos_map.panel.help_call_tip");
+        features(panel, "general");
         panel.button("defaults", "reset", "milos_map.panel.defaults", () -> {
             Settings.resetToDefaults();
             pendingFrom = pendingTo = null;
@@ -127,11 +207,12 @@ public final class SettingsPanel extends PanelTab {
     /** „Beim Start verbinden“: einmal nach dem Start auf diesen Server; von Haus aus aus. */
     private void autoJoin(SidePanel panel) {
         String chosen = Settings.autojoin.isEmpty() ? SidePanel.text("milos_map.settings.off") : Settings.autojoin;
+        int mark = panel.mark();
         panel.button("autojoin", null, SidePanel.text("milos_map.panel.autojoin", chosen), () -> {
             serverPickOpen = !serverPickOpen;
             panel.rebuild();
         }, null);
-        if (!serverPickOpen) return;
+        if (!serverPickOpen || panel.mark() == mark) return;
         serverRow(panel, "", SidePanel.text("milos_map.settings.off"));
         for (AutoJoin.Server server : AutoJoin.servers()) {
             serverRow(panel, server.address(), server.name().isEmpty() ? server.address() : server.name() + " · " + server.address());
@@ -152,9 +233,6 @@ public final class SettingsPanel extends PanelTab {
     }
 
     private void layers(SidePanel panel) {
-        panel.gap(4);
-        panel.divider();
-        panel.heading("milos_map.panel.layers");
         boolean ceiling = ceiling();
         // Where you are: the roof or what is below it; without a ceiling the surface or a slice between two heights.
         boolean roof = Names.isRoof(MilosMapClient.viewedLayer());
@@ -173,7 +251,6 @@ public final class SettingsPanel extends PanelTab {
             heightSlider(panel, "height_from", "milos_map.panel.height_from", () -> pendingFrom != null ? pendingFrom : ceiling ? Settings.netherFrom : Settings.sliceFrom,
                     bottom, top - 1, v -> pendingFrom = v);
         }
-        panel.toggle("age", "milos_map.panel.age", () -> Settings.ageView, () -> { Settings.ageView = !Settings.ageView; Settings.save(); });
     }
 
     private void choose(SidePanel panel, boolean ceiling, boolean lower) {

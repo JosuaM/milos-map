@@ -142,6 +142,10 @@ if (hasProperty('bedienung')) {
 if (hasProperty('funktionen')) {
     tasks.matching { it.name == 'runClientGameTest' }.configureEach { systemProperty 'milosmap.funktionen', 'true' }
 }
+// -Petappen: statt des normalen Tests Zeichnen ohne Verbindung, Entwürfe, Fotos, Infotafel und Gruppen (test/EtappeScene).
+if (hasProperty('etappen')) {
+    tasks.matching { it.name == 'runClientGameTest' }.configureEach { systemProperty 'milosmap.etappen', 'true' }
+}
 // -PnurStats: nur die Clan-Stats (StatsScene).
 if (project.hasProperty('nurStats')) {
     tasks.matching { it.name == 'runClientGameTest' }.configureEach { systemProperty 'milosmap.nurStats', 'true' }

@@ -1,5 +1,8 @@
 package io.github.josuam.milosmap.inbox;
 
+import com.google.gson.JsonParser;
+import io.github.josuam.milosmap.photos.PhotoFeature;
+import io.github.josuam.milosmap.Keep;
 import static io.github.josuam.milosmap.SidePanel.GAP;
 import static io.github.josuam.milosmap.SidePanel.PAD;
 import static io.github.josuam.milosmap.SidePanel.ROW;
@@ -27,11 +30,12 @@ import java.util.Locale;
 import java.util.Map;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.network.chat.Component;
 
 /**
  * Das Postfach wie ein Mailprogramm über fast den ganzen Schirm: links die Liste, rechts die Nachricht. Eingang, Gesendet, Schreiben, fürs Team „Alle“ (jede Abfrage dort vermerkt der Server, deshalb erst
- * auf Knopfdruck). Nachrichten sind nicht privat, das steht beim Schreiben.
+ * auf Knopfdruck). Über jeder Liste steht die Suche: alle Wörter in Absender, Empfänger oder Text. Nachrichten sind nicht privat, das steht beim Schreiben.
  */
 public final class InboxPanel extends PanelTab {
     private enum View { INBOX, SENT, WRITE, ALL }
@@ -46,6 +50,16 @@ public final class InboxPanel extends PanelTab {
     private Component status;
     private List<JsonObject> people, muted, all;
     private boolean loadingPeople, loadingMuted, sending;
+    /** Die Suche über der Liste. */
+    private String search = "";
+    private EditBox searchBox;
+    /** Nur beim Team „Alle“: ein Spieler (uuid, name), die Seite danach und ob gerade geladen wird. */
+    private JsonObject only;
+    private JsonElement more;
+    private boolean loading;
+    private int run;
+    /** So viele Seiten holt ein Druck; danach steht „Mehr laden“ da. */
+    private static final int PAGES = 100;
     /** Namen aus der Personenliste, für Nachrichten, denen der Server keinen mitgegeben hat. */
     private final Map<String, String> names = new HashMap<>();
     private int seen;
@@ -73,22 +87,55 @@ public final class InboxPanel extends PanelTab {
 
     @Override
     public void leave(SidePanel panel) {
+        keep();
         people = null;
         muted = null;
-        all = null;
+        forgetAll();
+        only = null;
+        search = "";
         open = "";
         status = null;
     }
 
+    private boolean restored;
+
+    /** Text und Empfänger bleiben, bis die Nachricht gesendet ist. */
+    private void keep() {
+        if (!restored) return;
+        Keep.put("mail.text", draft);
+        Keep.put("mail.to", recipient == null ? "" : recipient.toString());
+    }
+
+    private void restore() {
+        if (restored) return;
+        restored = true;
+        draft = Keep.get("mail.text");
+        try {
+            if (!Keep.get("mail.to").isEmpty()) recipient = JsonParser.parseString(Keep.get("mail.to")).getAsJsonObject();
+        } catch (RuntimeException e) {
+            recipient = null;
+        }
+    }
+
+    private void forgetAll() {
+        all = null;
+        more = null;
+        loading = false;
+        run++;
+    }
+
     @Override
     public void tick(SidePanel panel) {
-        // Beim Schreiben nie neu aufbauen: das Textfeld verlöre die Eingabe.
+        keep();
+        // Beim Schreiben und Suchen nie neu aufbauen: das Textfeld verlöre die Eingabe. Die Liste liest selbst nach.
+        if (searchBox != null && searchBox.isFocused()) return;
         if (view != View.WRITE && seen != Members.objects().revision()) panel.rebuild();
     }
 
     private void go(SidePanel panel, View to) {
         view = to;
         page = 0;
+        search = "";
         open = "";
         status = null;
         panel.rebuild();
@@ -97,9 +144,13 @@ public final class InboxPanel extends PanelTab {
     @Override
     public void build(SidePanel panel) {
         seen = Members.objects().revision();
+        searchBox = null;
+        restore();
         if (prepared != null) {
             view = View.WRITE;
-            draft = prepared;
+            // Ein angefangener Text geht nicht verloren: das Geteilte kommt dahinter.
+            String both = draft.isBlank() || draft.contains(prepared) ? prepared : draft + " " + prepared;
+            draft = both.length() > Mail.TEXT ? prepared : both;
             recipient = null;
             prepared = null;
         }
@@ -110,9 +161,12 @@ public final class InboxPanel extends PanelTab {
         toolbar(panel);
         panel.divider();
         int top = panel.y();
-        perPage = Math.max(2, (panel.viewHeight() - top - ROW - GAP - 4) / (LINE + 2));
+        perPage = Math.max(2, (panel.viewHeight() - top - (view == View.WRITE ? 1 : 2) * (ROW + GAP) - 4) / (LINE + 2));
         if (view == View.ALL) moderation(panel);
-        else list(panel, view == View.SENT);
+        else {
+            if (view == View.INBOX) PhotoFeature.requests(panel, listWidth);
+            list(panel, view == View.SENT);
+        }
         int leftEnd = panel.y();
         panel.moveTo(top);
         detail(panel);
@@ -129,7 +183,10 @@ public final class InboxPanel extends PanelTab {
         x += w + 4;
         panel.buttonAt("mail_sent", "send", T + "sent", x, w, () -> go(panel, View.SENT), null, view == View.SENT);
         x += w + 4;
-        if (team) panel.buttonAt("mail_all", "people", T + "all", x, w, () -> go(panel, View.ALL), null, view == View.ALL);
+        if (team) {
+            panel.buttonAt("mail_all", "people", T + "all", x, w, () -> go(panel, View.ALL), null, view == View.ALL);
+            panel.team();
+        }
         panel.gap(ROW + GAP);
     }
 
@@ -170,24 +227,55 @@ public final class InboxPanel extends PanelTab {
     }
 
     private void list(SidePanel panel, boolean sent) {
-        List<Mail.Message> list = messages(sent);
-        if (list.isEmpty()) empty(panel);
-        rows(panel, list, sent ? View.SENT : View.INBOX);
+        rows(panel, sent ? View.SENT : View.INBOX);
         if (!sent) muted(panel);
     }
 
-    private void empty(SidePanel panel) {
-        panel.textAt(() -> SidePanel.text(T + "empty"), () -> GuiStyle.MUTED, PAD, listWidth, 1);
-        panel.gap(10 + GAP);
+    /** Alles dieser Ansicht, ungefiltert. */
+    private List<Mail.Message> source(View kind) {
+        return kind == View.ALL ? all == null ? List.of() : Mail.all(all) : messages(kind == View.SENT);
     }
 
-    private void rows(SidePanel panel, List<Mail.Message> list, View kind) {
-        page = Math.max(0, Math.min(page, (list.size() - 1) / perPage));
+    /** Was zur Suche passt. */
+    private List<Mail.Message> found(View kind) {
+        List<Mail.Message> list = source(kind);
+        if (search.isBlank()) return list;
+        return list.stream().filter(m -> Mail.matches(search, name(m.from()), name(m.to()), m.text())).toList();
+    }
+
+    private static Mail.Message at(List<Mail.Message> list, int index) {
+        return index < list.size() ? list.get(index) : null;
+    }
+
+    private void searchField(SidePanel panel) {
+        searchBox = panel.box(T + "find", search, 64, panel.x(PAD), listWidth, t -> {
+            search = t;
+            page = 0;
+        });
+        panel.field(searchBox);
+        panel.gap(ROW + GAP);
+    }
+
+    /**
+     * Feste Plätze statt fester Nachrichten: beim Tippen in der Suche ändert sich die Liste, ohne dass das Fenster neu gebaut
+     * wird (das Feld verlöre sonst die Eingabe).
+     */
+    private void rows(SidePanel panel, View kind) {
         for (Mail.Message m : Mail.all(Members.objects().of("inbox"))) if (!m.from().name().equals("?")) names.put(m.from().id(), m.from().name());
-        for (Mail.Message m : list.subList(page * perPage, Math.min(list.size(), page * perPage + perPage))) {
-            if (m.from().name().equals("?") || m.to().name().equals("?")) loadPeople();
-            boolean unread = kind == View.INBOX && !m.read();
-            panel.row("mail_" + m.id(), PAD, listWidth, LINE, (g, left, top, w, hovered) -> {
+        searchField(panel);
+        List<Mail.Message> list = source(kind);
+        for (Mail.Message m : list) if (m.from().name().equals("?") || m.to().name().equals("?")) loadPeople();
+        page = Math.max(0, Math.min(page, (found(kind).size() - 1) / perPage));
+        panel.textAt(() -> found(kind).isEmpty() ? SidePanel.text(T + (search.isBlank() ? "empty" : "nothing")) : "",
+                () -> GuiStyle.MUTED, PAD, listWidth, 1);
+        List<Mail.Message> shown = found(kind);
+        for (int i = 0; i < Math.min(perPage, list.size()); i++) {
+            int slot = i;
+            Mail.Message first = at(shown, page * perPage + slot);
+            panel.row(first == null ? "mail_slot" + slot : "mail_" + first.id(), PAD, listWidth, LINE, (g, left, top, w, hovered) -> {
+                Mail.Message m = at(found(kind), page * perPage + slot);
+                if (m == null) return;
+                boolean unread = kind == View.INBOX && !m.read();
                 GuiStyle.inset(g, left, top, w, LINE, hovered, open.equals(m.id()));
                 if (unread) g.fill(left + 1, top + 1, left + 3, top + LINE - 1, GuiStyle.ACCENT);
                 Mail.Person other = kind == View.SENT ? m.to() : m.from();
@@ -199,14 +287,18 @@ public final class InboxPanel extends PanelTab {
                 g.text(panel.font(), when, left + w - 5 - panel.font().width(when), top + 5, GuiStyle.MUTED);
                 g.text(panel.font(), panel.font().plainSubstrByWidth(m.text().replace('\n', ' '), w - 33), text, top + 17,
                         unread ? GuiStyle.WHITE : GuiStyle.MUTED);
-            }, at -> toggle(panel, m, unread), null);
+            }, at -> {
+                Mail.Message m = at(found(kind), page * perPage + slot);
+                if (m != null) toggle(panel, m, kind == View.INBOX && !m.read());
+            }, null);
             panel.gap(LINE + 2);
         }
+        if (list.isEmpty()) panel.gap(10 + GAP);
         if (list.size() > perPage) {
             int half = (listWidth - 4) / 2;
             panel.buttonAt("mail_newer", "less", T + "newer", PAD, half, () -> { page--; panel.rebuild(); }, () -> page > 0, false);
             panel.buttonAt("mail_older", "more", T + "older", PAD + half + 4, half, () -> { page++; panel.rebuild(); },
-                    () -> (page + 1) * perPage < list.size(), false);
+                    () -> (page + 1) * perPage < found(kind).size(), false);
             panel.gap(ROW + GAP);
         }
     }
@@ -246,11 +338,16 @@ public final class InboxPanel extends PanelTab {
             panel.buttonAt(key, "delete", panel.asked(key) ? "milos_map.panel.sure" : T + "remove", detailAt, half * 2 + 4, () -> {
                 if (!panel.secondClick(key)) return;
                 Requests.send(Requests.request("loeschen", "inbox", m.object()), done -> {
-                    all = all == null ? null : new ArrayList<>(all.stream().filter(o -> !m.id().equals(o.get("id").getAsString())).toList());
+                    if (all != null) all.removeIf(o -> m.id().equals(o.get("id").getAsString()));
                     open = "";
                     panel.rebuild();
                 }, this::failed);
             }, null, false);
+            panel.team();
+            panel.gap(ROW + GAP);
+            // Dasselbe je Spieler: nur was von ihm kommt oder an ihn geht (der Server vermerkt auch das).
+            onlyButton(panel, "mail_only_from", "sender", m.object(), m.from(), detailAt, half);
+            if (!m.to().id().equals(m.from().id())) onlyButton(panel, "mail_only_to", "empfaenger", m.object(), m.to(), detailAt + half + 4, half);
             panel.gap(ROW + GAP);
             return;
         }
@@ -427,31 +524,88 @@ public final class InboxPanel extends PanelTab {
         panel.gap(ROW + 1);
     }
 
+    private void onlyButton(SidePanel panel, String id, String side, JsonObject object, Mail.Person person, int offset, int w) {
+        String name = name(person);
+        panel.buttonAt(id, "people", Component.translatable(T + "only", name).getString(), offset, w, () -> {
+            only = new JsonObject();
+            // Die Kennung so, wie der Server sie führt.
+            only.addProperty("uuid", object.getAsJsonObject("daten").getAsJsonObject(side).get("id").getAsString());
+            only.addProperty("name", name);
+            loadAll(panel);
+        }, null, false);
+    }
+
     private void moderation(SidePanel panel) {
         int lines = Math.max(1, panel.wrap(SidePanel.text(T + "logged"), listWidth).size());
-        panel.textAt(() -> SidePanel.text(T + "logged"), () -> 0xFFFFAA00, PAD, listWidth, lines);
+        panel.textAt(() -> SidePanel.text(T + "logged"), () -> GuiStyle.TEAM, PAD, listWidth, lines);
         panel.gap(lines * 10 + GAP);
-        panel.buttonAt("mail_load", "refresh", T + "load_all", PAD, listWidth, () -> {
-            JsonObject request = Requests.request("lesen", "inbox");
-            JsonObject filter = new JsonObject();
-            filter.addProperty("moderation", true);
-            request.add("filter", filter);
-            Requests.send(request, answer -> {
-                List<JsonObject> list = new ArrayList<>();
-                if (answer.has("objekte")) for (JsonElement e : answer.getAsJsonArray("objekte")) list.add(e.getAsJsonObject());
-                all = list;
-                if (answer.has("weiter")) status = Component.translatable(T + "partial");
+        if (only != null) {
+            panel.buttonAt("mail_everyone", "clear", Component.translatable(T + "only", only.get("name").getAsString()).getString(), PAD, listWidth, () -> {
+                only = null;
+                loadAll(panel);
+            }, () -> !loading, false);
+            panel.team();
+            panel.gap(ROW + GAP);
+        }
+        if (all == null) {
+            panel.buttonAt("mail_load", "refresh", T + "load_all", PAD, listWidth, () -> loadAll(panel), () -> !loading, false);
+            panel.team();
+            panel.gap(ROW + GAP);
+            return;
+        }
+        if (loading) {
+            panel.textAt(() -> Component.translatable(T + "loading", all == null ? 0 : all.size()).getString(), () -> GuiStyle.MUTED, PAD, listWidth, 1);
+            panel.gap(10 + GAP);
+            return;
+        }
+        rows(panel, View.ALL);
+        if (more != null) {
+            panel.buttonAt("mail_more", "refresh", T + "load_more", PAD, listWidth, () -> {
+                loading = true;
+                loadPage(panel, more, 0, run);
                 panel.rebuild();
-            }, problem -> {
-                failed(problem);
-                panel.rebuild();
-            });
-        }, null, false);
-        panel.gap(ROW + GAP);
-        if (all == null) return;
-        List<Mail.Message> list = Mail.all(all);
-        if (list.isEmpty()) empty(panel);
-        rows(panel, list, View.ALL);
+            }, null, false);
+            panel.gap(ROW + GAP);
+        }
+    }
+
+    /** Alle Seiten, eine nach der anderen. */
+    private void loadAll(SidePanel panel) {
+        forgetAll();
+        all = new ArrayList<>();
+        loading = true;
+        open = "";
+        page = 0;
+        status = null;
+        loadPage(panel, null, 0, run);
+        panel.rebuild();
+    }
+
+    private void loadPage(SidePanel panel, JsonElement after, int pages, int asked) {
+        JsonObject request = Requests.request("lesen", "inbox");
+        JsonObject filter = new JsonObject();
+        filter.addProperty("moderation", true);
+        if (only != null) filter.addProperty("spieler", only.get("uuid").getAsString());
+        if (after != null) filter.add("nach", after);
+        request.add("filter", filter);
+        Requests.send(request, answer -> {
+            if (asked != run) return;
+            if (answer.has("objekte")) for (JsonElement e : answer.getAsJsonArray("objekte")) all.add(e.getAsJsonObject());
+            more = answer.has("weiter") && !answer.get("weiter").isJsonNull() ? answer.get("weiter") : null;
+            if (more != null && pages + 1 < PAGES) {
+                loadPage(panel, more, pages + 1, asked);
+                return;
+            }
+            loading = false;
+            panel.rebuild();
+        }, problem -> {
+            // Was schon da ist, bleibt; „Mehr laden“ setzt dort fort.
+            if (asked != run) return;
+            loading = false;
+            if (all.isEmpty()) all = null;
+            failed(problem);
+            panel.rebuild();
+        });
     }
 
     private void failed(Component problem) {

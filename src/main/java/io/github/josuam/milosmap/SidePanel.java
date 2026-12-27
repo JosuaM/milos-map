@@ -4,6 +4,7 @@ import io.github.josuam.milosmap.feature.Features;
 import io.github.josuam.milosmap.feature.PanelTab;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.function.BooleanSupplier;
 import java.util.function.Consumer;
 import java.util.function.DoubleConsumer;
@@ -47,6 +48,9 @@ public final class SidePanel {
     private final List<Element> content = new ArrayList<>(), fixed = new ArrayList<>();
     private final List<Field> fields = new ArrayList<>();
     private int y, scroll, height;
+    /** Die Spalte, in die gerade gebaut wird (breite Fenster), und wonach dabei gefiltert wird. */
+    private int shift;
+    private String filter = "";
     private Element dragged;
     /** What waits for a second click. */
     private String confirm = "";
@@ -113,7 +117,24 @@ public final class SidePanel {
 
     /** The screen position of a place {@code offset} pixels from the left edge of the window. */
     public int x(int offset) {
-        return left() + offset;
+        return left() + shift + offset;
+    }
+
+    /** Was folgt, steht {@code offset} Pixel weiter rechts (Spalten eines breiten Fensters). */
+    public void column(int offset) { shift = offset; }
+
+    /** Schalter, Knöpfe und Regler, deren Beschriftung nicht passt, werden weggelassen; {@code ""}: alle. */
+    public void filter(String words) { filter = words.strip().toLowerCase(Locale.ROOT); }
+
+    private boolean filtered(String words) {
+        return !filter.isEmpty() && !words.toLowerCase(Locale.ROOT).contains(filter);
+    }
+
+    /** Stelle zum Zurücknehmen: was seit {@link #mark} dazukam, verschwindet wieder mit {@link #rollback}. */
+    public int mark() { return content.size(); }
+
+    public void rollback(int mark) {
+        while (content.size() > mark) content.removeLast();
     }
 
     /** Setzt die nächste Zeile (für Spalten nebeneinander). */
@@ -137,6 +158,8 @@ public final class SidePanel {
         fields.clear();
         dragged = null;
         y = 0;
+        shift = 0;
+        filter = "";
         // A tab may disappear while it is open (a right that was taken away, a world that was left).
         if (section != null && !section.available()) section = null;
         height = Math.max(120, screenHeight - top() - MARGIN);
@@ -146,6 +169,8 @@ public final class SidePanel {
         } catch (RuntimeException e) {
             Features.failed(section, e);
         }
+        shift = 0;
+        filter = "";
         fixed.add(iconElement("panel_close", x(width() - PAD - 20), top() + 2, "clear", "milos_map.panel.close", this::close));
         scroll = Math.max(0, Math.min(scroll, y - viewHeight()));
         placeFields();
@@ -156,6 +181,16 @@ public final class SidePanel {
     /** Anything of your own, at {@code offset} pixels from the left edge, in the current line; the line is not advanced. */
     public void row(String id, int offset, int w, int h, Painter painter, DoubleConsumer press, String tip) {
         content.add(new Element(id, x(offset), y, w, h, painter, press, false, tip));
+    }
+
+    /** Markiert das zuletzt angelegte Element als Team-Funktion. */
+    public void team() {
+        if (content.isEmpty()) return;
+        Element e = content.removeLast();
+        content.add(new Element(e.id(), e.x(), e.y(), e.w(), e.h(), (g, left, top, w, hovered) -> {
+            e.painter().paint(g, left, top, w, hovered);
+            GuiStyle.teamMark(g, left, top, e.h());
+        }, e.press(), e.drag(), e.tip()));
     }
 
     public void heading(String key) {
@@ -209,6 +244,7 @@ public final class SidePanel {
     /** A button over the whole width. {@code key}: a translation key of the mod, or the words themselves. */
     public void button(String id, String symbol, String key, Runnable action, BooleanSupplier active) {
         boolean translated = translated(key);
+        if (filtered(translated ? text(key) : key)) return;
         content.add(new Element(id, x(PAD), y, INNER, ROW, (g, left, top, w, hovered) -> {
             boolean on = active == null || active.getAsBoolean();
             GuiStyle.button(g, left, top, w, ROW, hovered, on);
@@ -275,6 +311,7 @@ public final class SidePanel {
 
     /** A button that asks for a second click before it does something you cannot take back with one. */
     public void confirmed(String id, String symbol, String key, Runnable action) {
+        if (filtered(text(key))) return;
         content.add(new Element(id, x(PAD), y, INNER, ROW, (g, left, top, w, hovered) -> {
             boolean asked = asked(id);
             GuiStyle.button(g, left, top, w, ROW, hovered || asked, true);
@@ -289,6 +326,7 @@ public final class SidePanel {
     }
 
     public void toggle(String id, String key, BooleanSupplier on, Runnable action, String tip) {
+        if (filtered(text(key))) return;
         content.add(new Element(id, x(PAD), y, INNER, ROW, (g, left, top, w, hovered) -> {
             GuiStyle.button(g, left, top, w, ROW, hovered, true);
             g.text(font, font.plainSubstrByWidth(text(key), w - 38), left + 7, top + 6, WHITE);
@@ -418,9 +456,10 @@ public final class SidePanel {
     void draw(GuiGraphicsExtractor g, int mouseX, int mouseY) {
         if (section == null) return;
         int left = left();
-        GuiStyle.panel(g, left, top(), width(), height);
+        if (section.translucent()) GuiStyle.glass(g, left, top(), width(), height);
+        else GuiStyle.panel(g, left, top(), width(), height);
         String title = text(section.titleKey());
-        g.text(font, title, left + PAD + 2, top() + 7, WHITE);
+        g.text(font, title, left + PAD + 2, top() + 7, section.team() ? GuiStyle.TEAM : WHITE);
         g.fill(left + PAD, top() + HEADER - 3, left + width() - PAD, top() + HEADER - 2, 0xFF707070);
         String tip = null;
         int topBound = top() + HEADER, bottom = top() + HEADER + viewHeight();

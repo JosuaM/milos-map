@@ -8,5 +8,19 @@
   "milosmap_drawing.eraser": "Eraser",
   "milosmap_drawing.color": "Colour",
   "milosmap_drawing.show": "Show drawings",
-  "milosmap_drawing.hide": "Hide drawings"
+  "milosmap_drawing.hide": "Hide drawings",
+  "milosmap_drawing.width": "Line width",
+  "milosmap_drawing.boards": "Board",
+  "milosmap_drawing.kept": "Not sent. The line stays only with you.",
+  "milosmap_drawing.board.local": "Only me",
+  "milosmap_drawing.board.all": "Everyone",
+  "milosmap_drawing.board.every": "Show all groups",
+  "milosmap_drawing.board.name": "Group name",
+  "milosmap_drawing.board.new": "New group",
+  "milosmap_drawing.board.invite_name": "Player name",
+  "milosmap_drawing.board.invite": "Invite",
+  "milosmap_drawing.board.remove": "Remove",
+  "milosmap_drawing.board.delete": "Delete group",
+  "milosmap_drawing.board.unknown": "%s is not known.",
+  "milosmap_drawing.board.foreign": "Not your group “%s”: click again to write"
 }

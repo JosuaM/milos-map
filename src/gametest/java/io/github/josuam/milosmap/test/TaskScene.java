@@ -166,11 +166,8 @@ final class TaskScene {
         ctx.waitFor(mc -> answer.isDone(), 600);
         need(answer.join().get("ok").getAsBoolean(), "claim by the friend: " + answer.join());
         ctx.waitFor(mc -> "uebernommen".equals(data(ctx, "task", "Schienen zum Bahnhof legen").get("status").getAsString()), 600);
-        press(ctx, "task_taken");
         ctx.waitTicks(10);
         ctx.takeScreenshot("aufgabe-uebernommen");
-        press(ctx, "task_open");
-        press(ctx, "task_" + store);
         press(ctx, "task_claim");
         ctx.waitFor(mc -> "uebernommen".equals(data(ctx, "task", "Lager bauen").get("status").getAsString()), 600);
         ctx.setScreen(() -> null);

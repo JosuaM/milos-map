@@ -31,6 +31,9 @@ public interface Feature {
     /** Ein Abschnitt in den Einstellungen. */
     default void settings(SidePanel panel) {}
 
+    /** Unter welcher Überschrift {@link #settings} steht: „map“, „game“, „tasks“ oder „general“. */
+    default String settingsSection() { return "general"; }
+
     /** Einträge im Rechtsklick-Menü der Karte. */
     default void menu(MapMenu menu, MapPoint at, MapView view) {}
 

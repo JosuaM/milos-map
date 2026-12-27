@@ -45,6 +45,9 @@ public final class FriendsFeature implements Feature {
     }
 
     @Override
+    public String settingsSection() { return "map"; }
+
+    @Override
     public void settings(SidePanel panel) {
         if (!available()) return;
         panel.toggle("friends", "milosmap_friends.show", FriendsFeature::shown,

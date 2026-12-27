@@ -25,6 +25,9 @@ public final class InboxSelfTest {
         require(received.size() == 1 && !received.getFirst().read() && received.getFirst().text().equals("Hallo cdu"), "received: " + received);
         require(Mail.sent(objects, me).size() == 2, "sent");
         require(Mail.left(objects, me, now) == 2, "one sent in the last hour leaves two: " + Mail.left(objects, me, now));
+        require(Mail.matches("  ANT von ", "Von", "An", "Antwort"), "every word, anywhere, any case");
+        require(!Mail.matches("antwort zebra", "Von", "An", "Antwort"), "one missing word is enough");
+        require(Mail.matches("", "a"), "an empty search matches");
         require(Text.plain("a\nb\u202ec", 10).equals("a\nbc"), "plain text keeps line breaks, drops direction marks");
         require(Text.plain("abcdef", 3).equals("abc"), "plain text is cut");
     }

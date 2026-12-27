@@ -60,6 +60,10 @@ public class MilosMapClientTest implements FabricClientGameTest {
             ZoomScene.run(ctx);
             return;
         }
+        if (System.getProperty("milosmap.etappen") != null) {
+            EtappeScene.run(ctx);
+            return;
+        }
         if (System.getProperty("milosmap.nurStats") != null) {
             StatsScene.run(ctx);
             return;
@@ -330,7 +334,9 @@ public class MilosMapClientTest implements FabricClientGameTest {
                 ctx.waitTicks(40);
                 ctx.takeScreenshot("areas");
                 checkPanel(ctx, "picture", "picture");
-                checkPanel(ctx, "share", "share");
+                ctx.setScreen(() -> new io.github.josuam.milosmap.share.ShareScreen());
+                ctx.waitTicks(20);
+                ctx.takeScreenshot("panel-share");
                 ctx.setScreen(() -> new GalleryScreen(null));
                 ctx.waitTicks(100);
                 ctx.takeScreenshot("gallery");
@@ -357,6 +363,7 @@ public class MilosMapClientTest implements FabricClientGameTest {
         RadarScene.run(ctx);
         ExtrasScene.run(ctx);
         StatsScene.run(ctx);
+        EtappeScene.run(ctx);
     }
 
     /** Fälle, die einmal schiefgingen, in einer eigenen Welt. */

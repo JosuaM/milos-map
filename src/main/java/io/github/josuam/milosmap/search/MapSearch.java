@@ -1,5 +1,6 @@
 package io.github.josuam.milosmap.search;
 
+import io.github.josuam.milosmap.Keep;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import io.github.josuam.milosmap.feature.Cached;
@@ -45,6 +46,8 @@ import net.minecraft.network.chat.Component;
 public final class MapSearch {
     /** Das Eingabefeld, sein Kasten und die Trefferliste. */
     public static final int LEFT = 6, BOTTOM = 6, WIDTH = 150, BOX = 20, LIST = 230;
+    /** So weit rückt die Suche nach oben, wenn darunter etwas steht (der Verbindungsvorschlag). */
+    private int lift;
     /** Darüber steht die Ebenenwahl. */
     private static final int TOP = 30;
     private static final int ROW = 20, PLAYERS = 6, PLACES = 6, BIOMES = 4;
@@ -90,6 +93,7 @@ public final class MapSearch {
     private EditBox box;
     private boolean shown = true;
     private String query = "", typed = "", jumped = "";
+    private boolean restored;
     private long typedAt;
     private PlayerHits server;
     private volatile List<Biomes.Hit> biomes = List.of();
@@ -113,9 +117,15 @@ public final class MapSearch {
     /** Baut das Feld; beim Neuaufbau bleibt der Text. */
     public EditBox build(Font font) {
         boolean focused = box != null && box.isFocused();
-        box = new EditBox(font, LEFT + 20, map.height() - BOTTOM - BOX + 6, WIDTH - 24, 12, Component.translatable(T + "hint"));
+        box = new EditBox(font, LEFT + 20, edge() - BOX + 6, WIDTH - 24, 12, Component.translatable(T + "hint"));
         box.setBordered(false);
         box.setMaxLength(40);
+        if (!restored) {
+            restored = true;
+            // Was zuletzt getippt war, steht wieder da, ohne dass die Karte deswegen springt.
+            query = Keep.get("search");
+            typed = jumped = query.strip().toLowerCase(Locale.ROOT);
+        }
         if (wanted != null) {
             query = wanted;
             wanted = null;
@@ -126,6 +136,16 @@ public final class MapSearch {
         box.setFocused(focused);
         box.setVisible(shown);
         return box;
+    }
+
+    public void lift(int pixels) {
+        lift = pixels;
+        if (box != null) box.setY(edge() - BOX + 6);
+    }
+
+    /** Die Unterkante der Suche. */
+    private int edge() {
+        return map.height() - BOTTOM - lift;
     }
 
     public EditBox field() {
@@ -143,12 +163,14 @@ public final class MapSearch {
 
     public void clear() {
         query = "";
+        Keep.put("search", "");
         if (box != null) box.setValue("");
     }
 
     // ----- Daten --------------------------------------------------------------------------------------------------------
 
     public void tick() {
+        if (restored) Keep.put("search", query);
         String q = query.strip().toLowerCase(Locale.ROOT);
         long now = System.currentTimeMillis();
         if (!q.equals(typed)) {
@@ -321,7 +343,7 @@ public final class MapSearch {
         List<Place> places = places(), found = biomes();
         boolean unknown = unknownName();
         int[] count = {Math.min(PLAYERS, players.size()), Math.min(PLACES, places.size()), Math.min(BIOMES, found.size())};
-        int most = Math.max(1, (map.height() - BOTTOM - BOX - 7 - TOP) / ROW);
+        int most = Math.max(1, (edge() - BOX - 7 - TOP) / ROW);
         while (rows(count, unknown) > most) {
             int longest = count[0] >= count[1] && count[0] >= count[2] ? 0 : count[1] >= count[2] ? 1 : 2;
             if (count[longest] <= 1) break;
@@ -350,12 +372,12 @@ public final class MapSearch {
     }
 
     private int listTop() {
-        return map.height() - BOTTOM - BOX - 3 - lines().size() * ROW - 4;
+        return edge() - BOX - 3 - lines().size() * ROW - 4;
     }
 
     public boolean contains(double x, double y) {
         if (box == null || !shown) return false;
-        int bottom = map.height() - BOTTOM;
+        int bottom = edge();
         if (x >= LEFT && x < LEFT + WIDTH && y >= bottom - BOX && y < bottom) return true;
         return open() && x >= LEFT && x < LEFT + LIST && y >= listTop() && y < bottom - BOX - 3;
     }
@@ -363,7 +385,7 @@ public final class MapSearch {
     /** Hinter dem Feld: halb durchsichtig, deckend bei Maus oder Fokus. */
     public void drawBox(GuiGraphicsExtractor g, int mx, int my) {
         if (box == null || !shown) return;
-        int top = map.height() - BOTTOM - BOX;
+        int top = edge() - BOX;
         boolean active = box.isFocused() || mx >= LEFT && mx < LEFT + WIDTH && my >= top && my < top + BOX;
         g.fill(LEFT, top, LEFT + WIDTH, top + BOX, active ? 0xF4101010 : 0x90101010);
         g.outline(LEFT, top, WIDTH, BOX, active ? 0xFFA0A0A0 : 0x80808080);
@@ -437,7 +459,7 @@ public final class MapSearch {
     public boolean click(double x, double y) {
         if (!open() || x < LEFT || x >= LEFT + LIST) return false;
         int top = listTop();
-        if (y < top || y >= map.height() - BOTTOM - BOX - 3) return false;
+        if (y < top || y >= edge() - BOX - 3) return false;
         int index = (int) Math.floor((y - top - 2) / ROW);
         if (index < 0 || index >= lines.size()) return true;
         Line line = lines.get(index);

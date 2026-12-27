@@ -1,5 +1,19 @@
 # Änderungen
 
+## 0.48.0
+**Großes Update**
+
+- „Verbinden“ ist eine eigene große Ansicht; Einstellungen und Verwaltung füllen den Bildschirm und haben eine Suche.
+- In der Galerie kannst du die Projekte der Webseite ansehen.
+- Nachrichten durchsuchen; das Team kann unter „Alle“ alles laden und je Spieler filtern.
+- Geteilte Wegpunkt-Sets können von selbst ablaufen (Team). Team-Funktionen sind orange markiert.
+- Markierte Gebiete sind erst einmal ausgeblendet; der Hinweis zur sichtbaren Position im Chat ist weg.
+- Zeichnen geht jetzt auch ohne Verbindung, mit drei Strichdicken; Gruppen-Zeichenflächen mit Einladen.
+- Was du tippst, geht beim Schließen nicht mehr verloren.
+- Alle Aufgaben stehen in einer Liste, mit Art, Notiz und mehreren Personen.
+- Nach einem Screenshot kannst du das Foto auf die Karte setzen.
+- Inseldorf und Schloss haben eine Infotafel; du siehst, wer wo seine Base hat.
+
 ## 0.47.0
 **Großes Update**
 

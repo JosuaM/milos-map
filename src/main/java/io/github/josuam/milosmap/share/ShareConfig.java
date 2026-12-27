@@ -27,7 +27,7 @@ public final class ShareConfig {
     public static boolean position = true;
     /** Whether what you see underground goes into the shared cave map. */
     public static boolean caves = true;
-    /** Whether you have been told once that your position is public. */
+    /** Ob der Standort bewusst gewählt wurde ({@code /map position}); nur dann bleibt „aus“ bestehen. */
     static boolean positionTold;
     /**
      * The map server's last answers about worlds and areas, one per map: a JSON object of map id to the raw answer.

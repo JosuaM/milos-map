@@ -1,8 +1,11 @@
 package io.github.josuam.milosmap.waypoints;
 
+import java.time.Instant;
+import java.time.format.DateTimeParseException;
 import java.util.Set;
 import java.util.stream.Collectors;
 import com.google.gson.JsonElement;
+import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -20,8 +23,15 @@ public final class Points {
 
     private Points() {}
 
-    /** Ein Set. {@code visibility}: "oeffentlich", "geschuetzt" oder "teamintern". */
-    public record Group(String id, String name, String visibility, int rev, Integer world, int order) {}
+    /**
+     * Ein Set. {@code visibility}: "oeffentlich", "geschuetzt" oder "teamintern". {@code until}: Ablauf in Millisekunden
+     * ({@code daten.bis}), 0 = dauerhaft; danach entfernt der Kartenserver es samt Punkten.
+     */
+    public record Group(String id, String name, String visibility, int rev, Integer world, int order, long until) {
+        public boolean expired(long now) {
+            return until > 0 && until <= now;
+        }
+    }
 
     /** Eine Stelle; {@code y} ist {@code null}, wenn keine Höhe bekannt ist. */
     public record Pos(int x, Integer y, int z) {}
@@ -59,7 +69,7 @@ public final class Points {
                 JsonObject data = object.getAsJsonObject("daten");
                 Integer order = number(data, "ordnung");
                 groups.add(new Group(object.get("id").getAsString(), data.get("name").getAsString(), text(object, "sichtbarkeit", "geschuetzt"),
-                        object.get("rev").getAsInt(), own, order == null ? 0 : order));
+                        object.get("rev").getAsInt(), own, order == null ? 0 : order, time(data, "bis")));
             } catch (RuntimeException e) {
                 // Ein Set, das diese Mod nicht lesen kann.
             }
@@ -90,6 +100,15 @@ public final class Points {
         }
         points.sort(Comparator.comparing(p -> p.title().toLowerCase(Locale.ROOT)));
         return points;
+    }
+
+    private static long time(JsonObject object, String field) {
+        String words = text(object, field, "");
+        try {
+            return words.isEmpty() ? 0 : Instant.parse(words).toEpochMilli();
+        } catch (DateTimeParseException e) {
+            return 0;
+        }
     }
 
     private static Integer number(JsonObject object, String field) {
@@ -126,6 +145,14 @@ public final class Points {
         if (color != null && !color.isEmpty()) data.addProperty("farbe", color);
         if (icon != null && !icon.isEmpty()) data.addProperty("icon", icon);
         return request("anlegen", "waypoint", null, null, data);
+    }
+
+    /** Laufzeit eines geteilten Sets: {@code hours} ab {@code now}, 0 = dauerhaft. */
+    public static JsonObject lifetime(Group group, int hours, long now) {
+        JsonObject data = new JsonObject();
+        if (hours <= 0) data.add("bis", JsonNull.INSTANCE);
+        else data.addProperty("bis", Instant.ofEpochMilli(now + hours * 3_600_000L).toString());
+        return change("waypoint_set", group.id(), group.rev(), data);
     }
 
     public static JsonObject change(String type, String id, int rev, JsonObject data) {

@@ -5,7 +5,9 @@ import com.google.gson.JsonParser;
 import com.mojang.blaze3d.platform.InputConstants;
 import io.github.josuam.milosmap.core.ImageRenderer;
 import io.github.josuam.milosmap.core.MapStore;
+import io.github.josuam.milosmap.share.ShareClient;
 import java.io.IOException;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -17,6 +19,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.stream.Stream;
@@ -31,6 +34,8 @@ import net.minecraft.network.chat.Component;
 /**
  * Everything you have rendered: the list on the left, the picture in the middle (drag to move, scroll to zoom), details on the
  * right. The details can be hidden, and the picture can fill the whole screen.
+ * „Webseite“ zeigt statt der eigenen Bilder die Projekte von der Webseite der verbundenen Karte ({@link WebGallery}); was
+ * angesehen wird, liegt als PNG in {@code exports/.web}. Um die Bilder herum scheint die Welt durch.
  */
 public final class GalleryScreen extends CompatScreen {
     private static final int LIST_WIDTH = 130, INFO_WIDTH = 140, ROW = 34, TOP = 26;
@@ -70,6 +75,16 @@ public final class GalleryScreen extends CompatScreen {
     private long viewChanged;
     private int generation;
 
+    /** Nur für den Spieltest: eine Webseite auf diesem Rechner. */
+    public static URI sourceForTest;
+    /** Die Webseite: ihre Adresse ({@code null}: der Kartenserver nennt keine), ob sie gezeigt wird und was schon gelesen ist. */
+    private URI source;
+    private boolean web;
+    private List<WebGallery.Album> albums;
+    private WebGallery.Album album;
+    private boolean reading;
+    private final Map<Path, URI> remote = new ConcurrentHashMap<>(), remoteSmall = new ConcurrentHashMap<>();
+
     public GalleryScreen(Screen parent) {
         this(parent, false, "");
     }
@@ -108,7 +123,9 @@ public final class GalleryScreen extends CompatScreen {
         closed = false;
         // Reopened after another screen (link question): the pictures were given back and are loaded again.
         if (back && !images.isEmpty()) open(selected);
-        if (!single && images.isEmpty()) {
+        source = single ? null : sourceForTest != null ? sourceForTest : WebGallery.sourceOf(ShareClient.mapAbout());
+        if (source == null) web = false;
+        if (!single && !web && images.isEmpty()) {
             images = list(MilosMapClient.exportFolder());
             if (!images.isEmpty()) open(0);
         }
@@ -121,7 +138,71 @@ public final class GalleryScreen extends CompatScreen {
         x -= 54;
         button(Component.translatable("milos_map.gallery.info"), x, 52, b -> { toggleInfo(); });
         x -= 76;
-        button(Component.translatable("milos_map.button.folder"), x, 74, b -> MilosMapClient.openExportFolder());
+        if (web) {
+            button(Component.translatable("milos_map.gallery.mine"), x, 74, b -> showWeb(false));
+        } else {
+            button(Component.translatable("milos_map.button.folder"), x, 74, b -> MilosMapClient.openExportFolder());
+            if (source != null) {
+                x -= 76;
+                button(Component.translatable("milos_map.gallery.web"), x, 74, b -> showWeb(true));
+            }
+        }
+    }
+
+    /** Zwischen den eigenen Bildern und den Projekten der Webseite wechseln. */
+    public void showWeb(boolean on) {
+        web = on;
+        album = null;
+        leavePictures();
+        if (on && albums == null) read();
+        rebuildWidgets();
+    }
+
+    private void leavePictures() {
+        generation++;
+        dropPicture();
+        images = new ArrayList<>();
+        selected = scroll = 0;
+        loading = false;
+        problem = "";
+        info = new JsonObject();
+    }
+
+    /** Die Alben frisch von der Webseite lesen. */
+    private void read() {
+        if (reading) return;
+        reading = true;
+        URI from = source;
+        Minecraft mc = Minecraft.getInstance();
+        LOADER.submit(() -> {
+            try {
+                List<WebGallery.Album> found = WebGallery.load(from);
+                mc.execute(() -> { reading = false; albums = found; });
+            } catch (IOException | RuntimeException e) {
+                MilosMapClient.LOG.warn("Cannot read the gallery of the website: {}", e.toString());
+                mc.execute(() -> { reading = false; if (web) problem = Component.translatable("milos_map.gallery.web_failed").getString(); });
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        });
+    }
+
+    private static Path cached(WebGallery.Album album, int index) {
+        return MilosMapClient.exportFolder().resolve(".web").resolve(album.id()).resolve((index + 1) + ".png");
+    }
+
+    private Path remember(WebGallery.Album of, int index) {
+        Path file = cached(of, index);
+        remote.put(file, of.pictures().get(index));
+        remoteSmall.put(file, of.previews().get(index));
+        return file;
+    }
+
+    private void openAlbum(WebGallery.Album chosen) {
+        leavePictures();
+        album = chosen;
+        for (int i = 0; i < chosen.pictures().size(); i++) images.add(remember(chosen, i));
+        if (!images.isEmpty()) open(0);
     }
 
     private void button(Component label, int x, int w, Button.OnPress action) {
@@ -159,8 +240,10 @@ public final class GalleryScreen extends CompatScreen {
         Path image = images.get(index);
         info = readInfo(image);
         Minecraft mc = Minecraft.getInstance();
+        URI address = remote.get(image);
         LOADER.submit(() -> {
             try {
+                if (address != null) WebGallery.fetch(address, image);
                 Previews.Pixels p = Previews.preview(image);
                 mc.execute(() -> {
                     if (gen != generation || closed) return;
@@ -172,6 +255,8 @@ public final class GalleryScreen extends CompatScreen {
             } catch (IOException | RuntimeException | OutOfMemoryError e) {
                 MilosMapClient.LOG.warn("Could not show {}", image.getFileName(), e);
                 mc.execute(() -> { if (gen == generation) { loading = false; problem = String.valueOf(e.getMessage()); } });
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
             }
         });
     }
@@ -258,8 +343,16 @@ public final class GalleryScreen extends CompatScreen {
             THUMBS.submit(() -> {
                 if (closed) return;
                 try {
-                    Previews.preview(image);
-                    Path small = Files.isRegularFile(Previews.file(image)) ? Previews.file(image) : image;
+                    URI address = remoteSmall.get(image);
+                    Path small = image;
+                    if (address != null) {
+                        // Für die Liste genügt die kleine Vorschau der Webseite.
+                        small = image.resolveSibling(".small").resolve(image.getFileName().toString());
+                        WebGallery.fetch(address, small);
+                    } else {
+                        Previews.preview(image);
+                        if (Files.isRegularFile(Previews.file(image))) small = Previews.file(image);
+                    }
                     Previews.Pixels p = Previews.read(small, 0, 0, Integer.MAX_VALUE, Integer.MAX_VALUE, 64);
                     mc.execute(() -> {
                         if (closed) return;
@@ -269,6 +362,8 @@ public final class GalleryScreen extends CompatScreen {
                     });
                 } catch (IOException | RuntimeException | OutOfMemoryError e) {
                     MilosMapClient.LOG.debug("No thumbnail for {}", image.getFileName(), e);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
                 }
             });
         }
@@ -277,7 +372,8 @@ public final class GalleryScreen extends CompatScreen {
 
     @Override
     protected void drawScreen(GuiGraphicsExtractor g, int mouseXNow, int mouseYNow) {
-        g.fill(0, 0, width, height, 0xFF0E1216);
+        // Nur die Bildansicht über den ganzen Schirm ist deckend; sonst scheint die Welt durch.
+        g.fill(0, 0, width, height, full ? 0xFF0E1216 : 0x900E1216);
         int left = viewLeft(), top = viewTop(), right = viewRight();
         g.enableScissor(left, top, right, height);
         if (picture != null) {
@@ -297,32 +393,53 @@ public final class GalleryScreen extends CompatScreen {
             loadDetail();
         }
         String note = !problem.isEmpty() ? problem : loading ? Component.translatable("milos_map.gallery.loading").getString()
+                : web && album == null ? albums == null ? Component.translatable("milos_map.gallery.loading").getString()
+                        : Component.translatable("milos_map.gallery.choose").getString()
                 : images.isEmpty() ? Component.translatable("milos_map.gallery.empty").getString() : "";
         if (!note.isEmpty()) g.centeredText(font, note, (left + right) / 2, picture == null ? height / 2 : height - 12, 0xFFFFD060);
         g.disableScissor();
         if (!full) {
             if (!single) drawList(g);
             if (showInfo) drawInfo(g);
-            g.fill(0, 0, width, TOP, 0xFF101820);
+            g.fill(0, 0, width, TOP, 0x90101820);
             String headline = single ? Component.translatable("milos_map.gallery.current", heading).getString()
+                    : web ? album != null ? album.title() : Component.translatable("milos_map.gallery.web").getString()
                     : title.getString() + " (" + images.size() + ")";
-            g.text(font, font.plainSubstrByWidth(headline, Math.max(0, width - 262)), 6, 9, 0xFFFFFFFF);
+            g.text(font, font.plainSubstrByWidth(headline, Math.max(0, width - 338)), 6, 9, 0xFFFFFFFF);
         }
         drawWidgets(g);
     }
 
+    /** Zeilen der Liste: in der Webseite erst die Alben, in einem Album oben „‹ Alben“ und dann seine Bilder. */
+    private int rows() {
+        if (!web) return images.size();
+        if (album == null) return albums == null ? 0 : albums.size();
+        return images.size() + 1;
+    }
+
     private void drawList(GuiGraphicsExtractor g) {
-        g.fill(0, TOP, LIST_WIDTH, height, 0xFF141B22);
+        g.fill(0, TOP, LIST_WIDTH, height, 0x90141B22);
         g.enableScissor(0, TOP, LIST_WIDTH, height);
-        for (int i = scroll; i < images.size() && TOP + (i - scroll) * ROW < height; i++) {
+        for (int i = scroll; i < rows() && TOP + (i - scroll) * ROW < height; i++) {
             int y = TOP + (i - scroll) * ROW;
-            if (i == selected) g.fill(0, y, LIST_WIDTH, y + ROW, 0xFF2A3A4A);
-            Path image = images.get(i);
-            GuiImage t = thumbnail(image);
-            if (t != null) {
-                int w = t.width >= t.height ? 30 : Math.max(1, 30 * t.width / t.height);
-                int h = t.height >= t.width ? 30 : Math.max(1, 30 * t.height / t.width);
-                t.draw(g, 2 + (30 - w) / 2, y + 2 + (30 - h) / 2, w, h);
+            if (web && album == null) {
+                WebGallery.Album a = albums.get(i);
+                if (!a.pictures().isEmpty()) thumb(g, remember(a, 0), y);
+                g.text(font, font.plainSubstrByWidth(a.title(), LIST_WIDTH - 40), 36, y + 6, 0xFFFFFFFF);
+                g.text(font, font.plainSubstrByWidth(a.date(), LIST_WIDTH - 40), 36, y + 18, 0xFF9FB0C0);
+                continue;
+            }
+            int index = web ? i - 1 : i;
+            if (index < 0) {
+                g.text(font, Component.translatable("milos_map.gallery.albums"), 8, y + 12, 0xFFFFFFFF);
+                continue;
+            }
+            if (index == selected) g.fill(0, y, LIST_WIDTH, y + ROW, 0xC02A3A4A);
+            Path image = images.get(index);
+            thumb(g, image, y);
+            if (web) {
+                g.text(font, Component.translatable("milos_map.gallery.picture", index + 1), 36, y + 12, 0xFFFFFFFF);
+                continue;
             }
             String file = image.getFileName().toString();
             String name = file.contains("__") ? file.substring(0, file.indexOf("__")) : file;
@@ -332,17 +449,28 @@ public final class GalleryScreen extends CompatScreen {
         g.disableScissor();
     }
 
+    private void thumb(GuiGraphicsExtractor g, Path image, int y) {
+        GuiImage t = thumbnail(image);
+        if (t == null) return;
+        int w = t.width >= t.height ? 30 : Math.max(1, 30 * t.width / t.height);
+        int h = t.height >= t.width ? 30 : Math.max(1, 30 * t.height / t.width);
+        t.draw(g, 2 + (30 - w) / 2, y + 2 + (30 - h) / 2, w, h);
+    }
+
     private String value(String key) {
         return info.has(key) && info.get(key).isJsonPrimitive() ? info.get(key).getAsString() : "";
     }
 
     private void drawInfo(GuiGraphicsExtractor g) {
         int x = width - INFO_WIDTH;
-        g.fill(x, TOP, width, height, 0xFF141B22);
+        g.fill(x, TOP, width, height, 0x90141B22);
         if (images.isEmpty()) return;
         Path image = images.get(selected);
         List<Component> lines = new ArrayList<>();
-        if (!single) lines.add(Component.literal(image.getFileName().toString()));
+        if (web && album != null) {
+            for (String words : new String[] {album.title(), album.date(), album.text()}) if (!words.isEmpty()) lines.add(Component.literal(words));
+        }
+        if (!single && !web) lines.add(Component.literal(image.getFileName().toString()));
         if (picture != null) lines.add(Component.translatable("milos_map.gallery.pixels", sourceWidth, sourceHeight));
         if (info.has("x1")) {
             lines.add(Component.translatable("milos_map.gallery.area", value("x1"), value("x2"), value("z1"), value("z2")));
@@ -350,7 +478,7 @@ public final class GalleryScreen extends CompatScreen {
             lines.add(Component.translatable("milos_map.gallery.where", value("layer"), value("world")));
             lines.add(Component.translatable("milos_map.gallery.unknown", value("unknownBlocks")));
         }
-        if (!single) {
+        if (!single && !web) {
             lines.add(Component.translatable("milos_map.gallery.size",
                     String.format(Locale.ROOT, "%.1f", image.toFile().length() / 1_048_576.0)));
             lines.add(Component.translatable("milos_map.gallery.created", MilosMapClient.clock(image.toFile().lastModified() / 1000)));
@@ -371,15 +499,29 @@ public final class GalleryScreen extends CompatScreen {
         if (!full && e.y() < TOP) return false;
         if (!full && !single && e.x() < LIST_WIDTH) {
             int index = scroll + (int) (e.y() - TOP) / ROW;
-            if (index >= 0 && index < images.size()) {
+            if (index >= 0 && index < rows()) {
                 GuiStyle.clickSound();
-                open(index);
+                press(index);
             }
             return true;
         }
         if (doubleClick) { fitted = false; return true; } // double click: the whole picture again
         dragging = true;
         return true;
+    }
+
+    /** Ein Klick auf eine Zeile der Liste (auch für den Spieltest). */
+    public void press(int row) {
+        if (!web) {
+            open(row);
+        } else if (album == null) {
+            openAlbum(albums.get(row));
+        } else if (row == 0) {
+            album = null;
+            leavePictures();
+        } else {
+            open(row - 1);
+        }
     }
 
     @Override
@@ -402,7 +544,7 @@ public final class GalleryScreen extends CompatScreen {
     @Override
     public boolean mouseScrolled(double x, double y, double scrollX, double scrollY) {
         if (!full && !single && x < LIST_WIDTH) {
-            scroll = Math.max(0, Math.min(Math.max(0, images.size() - 1), scroll - (int) Math.signum(scrollY)));
+            scroll = Math.max(0, Math.min(Math.max(0, rows() - 1), scroll - (int) Math.signum(scrollY)));
             return true;
         }
         if (picture == null || scrollY == 0) return false;

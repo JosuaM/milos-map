@@ -85,6 +85,13 @@ public final class Symbols {
         thread.start();
     }
 
+    /** Eine Datei der Webseite neben den Symbolen ({@code fotos/…}); {@code null}, wenn keine Adresse bekannt ist. */
+    public static URI site(String path) {
+        if (source.isEmpty()) return null;
+        URI address = URI.create(source).resolve("../" + path);
+        return allowed(address) ? address : null;
+    }
+
     public static void useForTest(String list) {
         forTest = list;
         source = "";

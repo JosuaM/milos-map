@@ -1,5 +1,6 @@
 package io.github.josuam.milosmap.stats;
 
+import io.github.josuam.milosmap.Keep;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -63,6 +64,7 @@ final class StatsScreen extends CompatScreen {
     StatsScreen(Screen parent) {
         super(Component.translatable("milosmap_stats.title"));
         this.parent = parent;
+        eventName = Keep.get("event.name");
         reload();
     }
 
@@ -134,7 +136,8 @@ final class StatsScreen extends CompatScreen {
         } else if (tab == Tab.EVENTS && event == null) {
             button(Component.translatable("milosmap_stats.new_event"), x + w - 90, 41, 90, () -> {
                 creating = true;
-                eventTarget = looking();
+                String typed = Keep.get("event.target");
+                eventTarget = typed.isEmpty() ? looking() : typed;
                 rebuild();
             });
         }
@@ -159,13 +162,19 @@ final class StatsScreen extends CompatScreen {
         name.setMaxLength(60);
         name.setHint(Component.translatable("milosmap_stats.event_name"));
         name.setValue(eventName);
-        name.setResponder(v -> eventName = v);
+        name.setResponder(v -> {
+            eventName = v;
+            Keep.put("event.name", v);
+        });
         addRenderableWidget(name);
         EditBox target = new EditBox(font, x + 4, TOP + 40, w - 8, 20, Component.translatable("milosmap_stats.event_target"));
         target.setMaxLength(60);
         target.setHint(Component.translatable("milosmap_stats.event_target"));
         target.setValue(eventTarget);
-        target.setResponder(v -> eventTarget = v);
+        target.setResponder(v -> {
+            eventTarget = v;
+            Keep.put("event.target", v);
+        });
         addRenderableWidget(target);
         button(Component.translatable("milosmap_stats.event_kind." + KINDS[kind]), x + 4, TOP + 66, (w - 12) / 2, () -> {
             kind = (kind + 1) % KINDS.length;
@@ -201,6 +210,8 @@ final class StatsScreen extends CompatScreen {
         stats.send("/events", body, answer -> {
             creating = sending = false;
             eventName = "";
+            Keep.put("event.name", "");
+            Keep.put("event.target", "");
             reload();
             rebuild();
         }, this::failed);

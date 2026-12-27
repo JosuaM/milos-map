@@ -58,6 +58,8 @@ public final class SelfTest {
         io.github.josuam.milosmap.trail.TrailSelfTest.run();
         io.github.josuam.milosmap.minimap.MinimapSelfTest.run();
         io.github.josuam.milosmap.stats.StatsSelfTest.run();
+        io.github.josuam.milosmap.EtappeSelfTest.run(folder.resolve("etappe-" + System.nanoTime()));
+        io.github.josuam.milosmap.WebGallery.selfTest();
         measures();
         savingDoesNotBlock(folder);
         storeKeepsTrack();

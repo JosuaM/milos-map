@@ -1,5 +1,9 @@
 package io.github.josuam.milosmap;
 
+import java.util.concurrent.CompletableFuture;
+import java.nio.file.Path;
+import java.nio.file.Files;
+import io.github.josuam.milosmap.waypoints.Symbols;
 import io.github.josuam.milosmap.share.Members;
 import io.github.josuam.milosmap.share.ShareConfig;
 import io.github.josuam.milosmap.share.core.Line;
@@ -15,7 +19,6 @@ import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.Iterator;
 import java.util.List;
-import java.util.Locale;
 import javax.imageio.ImageIO;
 import javax.imageio.ImageReader;
 import javax.imageio.stream.ImageInputStream;
@@ -29,9 +32,11 @@ import net.minecraft.resources.Identifier;
 /**
  * Die Bilder einer Aufgabe, groß über der Karte: eines nach dem anderen, vom Kartenserver geholt ({@code /<karte>/blobs/<id>})
  * mit der Anmeldung der Karte. Geschlossen ist man wieder auf der Karte.
+ *
+ * <p>Ein Eintrag ist eine Blob-Id, {@code file:<Pfad>} (ein eigenes Foto) oder {@code web:<Pfad>} (ein Bild der Webseite).
  */
 public final class PictureViewScreen extends CompatScreen {
-    private static final int MOST_BYTES = 1 << 20, MOST_SIDE = 2048;
+    private static final int MOST_BYTES = 1 << 20, MOST_SIDE = 2048, MOST_OWN = 40 << 20;
     /** Mehr Bildpunkte wird nicht entpackt: ein kleines PNG kann riesig sein und den Speicher des Spiels sprengen. */
     private static final long MOST_PIXELS = 4096L * 4096;
 
@@ -66,6 +71,11 @@ public final class PictureViewScreen extends CompatScreen {
         addRenderableWidget(Button.builder(Component.translatable("gui.done"), b -> onClose()).bounds(width / 2 - 40, y, 80, 20).build());
     }
 
+    /** Ob gerade ein Bild zu sehen ist (für den Spieltest). */
+    public boolean loaded() {
+        return image != null;
+    }
+
     private void step(int by) {
         index = Math.floorMod(index + by, ids.size());
         load();
@@ -75,31 +85,57 @@ public final class PictureViewScreen extends CompatScreen {
         release();
         failed = false;
         int mine = ++asked;
+        String id = ids.get(index);
+        if (id.startsWith("file:")) {
+            Path file = Path.of(id.substring(5));
+            CompletableFuture.supplyAsync(() -> {
+                try {
+                    return Files.size(file) <= MOST_OWN ? decode(Files.readAllBytes(file)) : null;
+                } catch (IOException e) {
+                    return null;
+                }
+            }).whenComplete((picture, error) -> Minecraft.getInstance().execute(() -> show(mine, picture)));
+            return;
+        }
+        if (id.startsWith("web:")) {
+            URI address = Symbols.site(id.substring(4));
+            if (address == null) failed = true;
+            else {
+                fetch(mine, HttpRequest.newBuilder(address), 4 * MOST_BYTES);
+            }
+            return;
+        }
         Members.Access access = Members.access();
         Line line = Line.parse(ShareConfig.line);
-        String id = ids.get(index);
         if (access == null || line == null || !id.matches("[a-z0-9_-]{1,60}")) {
             failed = true;
             return;
         }
-        URI address = line.forMap(access.map()).action("blobs/" + id);
+        fetch(mine, HttpRequest.newBuilder(line.forMap(access.map()).action("blobs/" + id))
+                .header("Authorization", "Bearer " + access.token()), MOST_BYTES);
+    }
+
+    private void fetch(int mine, HttpRequest.Builder request, int most) {
         HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
-        client.sendAsync(HttpRequest.newBuilder(address).timeout(Duration.ofSeconds(20))
-                        .header("Authorization", "Bearer " + access.token()).build(), HttpResponse.BodyHandlers.ofByteArray())
-                .thenApplyAsync(response -> response.statusCode() == 200 && response.body().length <= MOST_BYTES ? decode(response.body()) : null)
+        client.sendAsync(request.timeout(Duration.ofSeconds(20)).build(), HttpResponse.BodyHandlers.ofByteArray())
+                .thenApplyAsync(response -> response.statusCode() == 200 && response.body().length <= most ? decode(response.body()) : null)
                 .whenComplete((picture, error) -> Minecraft.getInstance().execute(() -> {
                     client.close();
-                    if (mine != asked) return;
-                    if (picture == null) {
-                        failed = true;
-                        return;
-                    }
-                    imageWidth = picture.getWidth();
-                    imageHeight = picture.getHeight();
-                    Identifier name = Identifier.fromNamespaceAndPath(MilosMapClient.MOD_ID, "task_picture/" + id.toLowerCase(Locale.ROOT));
-                    image = GpuImage.smooth(name, MilosMapClient.MOD_ID + " task picture", imageWidth, imageHeight,
-                            picture.getRGB(0, 0, imageWidth, imageHeight, null, 0, imageWidth));
+                    show(mine, picture);
                 }));
+    }
+
+    private void show(int mine, BufferedImage picture) {
+        if (mine != asked) return;
+        if (picture == null) {
+            failed = true;
+            return;
+        }
+        imageWidth = picture.getWidth();
+        imageHeight = picture.getHeight();
+        Identifier name = Identifier.fromNamespaceAndPath(MilosMapClient.MOD_ID, "task_picture/" + mine + "_" + index);
+        image = GpuImage.smooth(name, MilosMapClient.MOD_ID + " task picture", imageWidth, imageHeight,
+                picture.getRGB(0, 0, imageWidth, imageHeight, null, 0, imageWidth));
     }
 
     /** Höchstens {@link #MOST_SIDE} Punkte je Seite; {@code null}: kein Bild. */

@@ -52,6 +52,13 @@ public final class WaypointsSelfTest {
         List<Points.Group> groups = Points.groups(groupObjects, 1);
         List<Points.Point> points = Points.points(pointObjects, groups);
         check(groups.size() == 1 && points.size() == 1, "other worlds are not filtered out");
+        JsonObject timed = set("t1", "Event", 1);
+        timed.getAsJsonObject("daten").addProperty("bis", "2026-12-27T18:00:00.000Z");
+        Points.Group brief = Points.groups(List.of(timed), 1).getFirst();
+        long end = java.time.Instant.parse("2026-12-27T18:00:00Z").toEpochMilli();
+        check(brief.until() == end && brief.expired(end) && !brief.expired(end - 1) && groups.getFirst().until() == 0, "lifetime of a shared set");
+        check(Points.lifetime(brief, 0, end).toString().contains("\"daten\":{\"bis\":null}"), "permanent again sends null: " + Points.lifetime(brief, 0, end));
+        check(Points.lifetime(brief, 1, end).getAsJsonObject("daten").get("bis").getAsString().equals("2026-12-27T19:00:00Z"), "one hour from now");
         Points.Point gate = points.getFirst();
         check(gate.at(Points.NETHER).equals(new Points.Pos(-3, 70, 100)), "Nether side wrong: " + gate.at(Points.NETHER));
         check(gate.at(Points.END) == null && gate.all().size() == 2, "a coupled point has two sides");

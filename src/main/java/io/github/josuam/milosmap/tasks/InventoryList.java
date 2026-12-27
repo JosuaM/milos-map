@@ -133,7 +133,7 @@ public final class InventoryList {
             if (wasArmed && Members.team()) {
                 Requests.send(Requests.request("loeschen", "task", t.object()),
                         answer -> {}, InventoryList::say);
-            } else if (Members.member() && (t.status().equals(Tasks.OPEN) || t.claimerId().equals(TaskFeature.me()))) {
+            } else if (Members.member() && (t.free() || t.mine(TaskFeature.me()))) {
                 TaskFeature.claim(t, () -> {}, InventoryList::say);
             }
         }

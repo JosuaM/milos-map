@@ -1,5 +1,8 @@
 package io.github.josuam.milosmap.drawing;
 
+import io.github.josuam.milosmap.core.MapStore;
+import java.nio.file.Path;
+import java.io.IOException;
 import net.minecraft.ChatFormatting;
 import io.github.josuam.milosmap.inbox.Mail;
 import io.github.josuam.milosmap.SidePanel;
@@ -31,6 +34,9 @@ import net.minecraft.network.chat.Component;
 /**
  * Zeichnen auf der Karte (sichtbar nur, wenn die Werkzeuge offen sind oder das Auge an ist): freie Striche, Linien und Rechtecke in Farben, für alle mit derselben Karte. Der Knopf steht in der
  * Spalte rechts, die Werkzeuge klappen nach links aus; ein Strich wächst schon während des Ziehens bei allen ({@link Live}). Löschen: eigene, das Team alle.
+ *
+ * <p>Gezeichnet wird bei allen, in einer Gruppe oder nur bei mir ({@link LocalStrokes}, geht auch ohne Verbindung). Jeder
+ * Strich liegt sofort auf der Platte, bis der Kartenserver ihn bestätigt; so geht nichts verloren.
  */
 public final class DrawingFeature implements Feature {
     private enum Tool { NONE, PEN, LINE, RECT, ERASER }
@@ -40,7 +46,16 @@ public final class DrawingFeature implements Feature {
 
     private static final String SHOWN = "drawingShown", COLOR = "drawingColor", TOOL = "drawingTool";
     private static final String[] COLORS = {"#ff5555", "#ffaa00", "#ffff55", "#55ff55", "#55ffff", "#5599ff", "#ff55ff", "#ffffff"};
-    private static final int BUTTON = 20, STEP = 22, WIDTH = 2, MOST_POINTS = 600, REACH = 6;
+    private static final int BUTTON = 20, STEP = 22, MOST_POINTS = 600, REACH = 6;
+    /** Die Strichdicken in Bildschirmpunkten der Spieloberfläche, in Mod und Webseite gleich gezählt. */
+    private static final int[] WIDTHS = {2, 4, 6};
+    private static final String WIDTH = "drawingWidth", BOARD = "drawingBoard", EVERY = "drawingAllGroups";
+    /** „Nur ich“. */
+    static final String LOCAL = "lokal";
+    /** So heißt die Zusatzfunktion des Kartenservers für Gruppen. */
+    static final String GROUPS = "gruppen";
+    /** So oft wird ein Strich beim Ziehen gesichert. */
+    private static final long SAVE_MS = 1000;
 
     /** So oft geht ein Strich während des Ziehens an den Server, und erst, wenn länger als {@link #LIVE_AFTER} gezogen wird. */
     private static final long LIVE_MS = 500, LIVE_AFTER = 300;
@@ -52,6 +67,9 @@ public final class DrawingFeature implements Feature {
         String form, id;
         int rev, sent;
         boolean busy, failed, finishing;
+        int color, width;
+        /** Die Sicherung in der eigenen Ablage. */
+        String kept;
         long at;
         /** Alle Punkte des Strichs, sobald er losgelassen ist; vorher {@code null}. */
         List<int[]> points;
@@ -66,7 +84,18 @@ public final class DrawingFeature implements Feature {
     private boolean open, palette;
     private Tool tool = Tool.NONE;
     private int color = saved(COLOR, COLORS.length);
-    private static boolean closeWanted;
+    private static boolean closeWanted, reopenWanted;
+    private int width = saved(WIDTH, WIDTHS.length);
+    /** Der Strich, der gerade gezogen wird, in der eigenen Ablage. */
+    private String wip;
+    private long wipAt;
+    /** Fremde Gruppen, für die das Schreiben bestätigt ist. */
+    private final Set<String> allowed = new HashSet<>();
+    private String asked = "";
+    /** Eigene Ablage-Einträge, die gerade unterwegs zum Server sind. */
+    private final Set<String> flying = new HashSet<>();
+    private static LocalStrokes local;
+    private static Path localAt;
     private MapView shownIn;
     /** Was gerade gezogen wird, in Blöcken. */
     private final List<double[]> current = new ArrayList<>();
@@ -90,6 +119,53 @@ public final class DrawingFeature implements Feature {
         closeWanted = true;
     }
 
+    public static void reopenTools() {
+        reopenWanted = true;
+    }
+
+    private static LocalStrokes local() {
+        MapStore store = MilosMapClient.store();
+        if (store == null) return null;
+        Path file = store.root().resolve(LocalStrokes.FILE);
+        if (!file.equals(localAt)) {
+            localAt = file;
+            local = new LocalStrokes(file);
+        }
+        return local;
+    }
+
+    static String me() {
+        return Mail.key(Minecraft.getInstance().getUser().getProfileId().toString());
+    }
+
+    static boolean allGroups() {
+        return "on".equals(Settings.option(EVERY, "off"));
+    }
+
+    static void allGroups(boolean on) {
+        Settings.setOption(EVERY, on ? "on" : null);
+    }
+
+    static void choose(String board) {
+        Settings.setOption(BOARD, board.isEmpty() ? null : board);
+    }
+
+    private static Boards.Board group(String id) {
+        return Boards.read(Members.objects().of("board")).stream().filter(b -> b.id().equals(id)).findFirst().orElse(null);
+    }
+
+    /**
+     * Worauf gerade gezeichnet wird: {@code ""} bei allen, {@link #LOCAL} nur bei mir, sonst eine Gruppe. Ist die gewählte
+     * Gruppe nicht mehr da (ausgeladen, anderer Server), gilt „nur ich“: nie versehentlich bei allen.
+     */
+    static String board() {
+        if (!Members.member()) return LOCAL;
+        String chosen = Settings.option(BOARD, "");
+        if (chosen.isEmpty() || chosen.equals(LOCAL)) return chosen;
+        Boards.Board board = Members.has(GROUPS) ? group(chosen) : null;
+        return board != null && (board.mine(me()) || Members.team()) ? chosen : LOCAL;
+    }
+
     private static boolean hidden() {
         return !"on".equals(Settings.option(SHOWN, "off"));
     }
@@ -100,14 +176,26 @@ public final class DrawingFeature implements Feature {
             closeWanted = false;
             stop();
         }
-        if (view == shownIn) return;
-        stop();
-        shownIn = view;
+        if (view != shownIn) {
+            stop();
+            shownIn = view;
+            reopenWanted = false;
+        }
+        if (reopenWanted) {
+            reopenWanted = false;
+            startTools();
+        }
+    }
+
+    private void startTools() {
+        open = true;
+        Tool last = Tool.values()[saved(TOOL, Tool.values().length)];
+        tool = last == Tool.NONE ? Tool.PEN : last;
     }
 
     /** Legt die Werkzeuge weg. Was schon bei den anderen wächst, bleibt und wird geschlossen: offen stünde es dort für immer. */
     private void stop() {
-        if (drawing && live != null) release();
+        if (drawing) release();
         open = palette = drawing = erasing = false;
         tool = Tool.NONE;
         current.clear();
@@ -126,7 +214,7 @@ public final class DrawingFeature implements Feature {
             String colour = data.get("farbe").getAsString();
             int argb = colour.matches("#[0-9a-fA-F]{6}") ? 0xFF000000 | Integer.parseInt(colour.substring(1), 16) : 0xFFFFFFFF;
             return points.isEmpty() ? null : new Stroke(object.get("id").getAsString(), data.get("form").getAsString(), argb,
-                    Math.max(1, Math.min(6, data.get("breite").getAsInt())), points, object);
+                    Math.max(1, Math.min(12, data.get("breite").getAsInt())), points, object);
         } catch (RuntimeException e) {
             return null;
         }
@@ -141,12 +229,75 @@ public final class DrawingFeature implements Feature {
     private List<Stroke> strokes(MapView view) {
         String dimension = Points.dimensionOf(view.layer());
         List<Stroke> list = new ArrayList<>();
-        if (dimension == null || !Members.member()) return list;
-        for (Stroke stroke : saved.get(() -> read(dimension), Members.objects().revision(), dimension, Members.world())) {
-            if (!deleting.contains(stroke.id)) list.add(stroke);
+        if (dimension == null) return list;
+        String board = board();
+        LocalStrokes own = local();
+        if (own != null) {
+            for (Stroke stroke : ownSaved.get(() -> readOwn(own, dimension), own.revision(), dimension, System.identityHashCode(own))) {
+                if (!flying.contains(stroke.id) && !stroke.id.equals(wip)) list.add(stroke);
+            }
         }
-        for (Stroke stroke : pending) if (here(stroke.object, dimension)) list.add(stroke);
+        if (!Members.member()) return list;
+        // Bei „nur ich“ bleibt das zu sehen, was alle gezeichnet haben.
+        String shown = board.equals(LOCAL) ? "" : board;
+        for (Stroke stroke : saved.get(() -> read(dimension), Members.objects().revision(), dimension, Members.world())) {
+            if (!deleting.contains(stroke.id) && boardOf(stroke.object).equals(shown)) list.add(stroke);
+        }
+        for (Stroke stroke : pending) if (here(stroke.object, dimension) && boardOf(stroke.object).equals(shown)) list.add(stroke);
         return list;
+    }
+
+    private static String boardOf(JsonObject object) {
+        JsonObject data = object.has("daten") ? object.getAsJsonObject("daten") : object;
+        return data.has("board") && data.get("board").isJsonPrimitive() ? data.get("board").getAsString() : "";
+    }
+
+    private final Cached<List<Stroke>> ownSaved = new Cached<>();
+
+    private static List<Stroke> readOwn(LocalStrokes own, String dimension) {
+        List<Stroke> list = new ArrayList<>();
+        for (JsonObject object : own.all()) {
+            Stroke stroke = dimension.equals(object.get("dimension").getAsString()) ? stroke(object) : null;
+            if (stroke != null) list.add(stroke);
+        }
+        return list;
+    }
+
+    /** Ein Strich in der Form der eigenen Ablage. */
+    private JsonObject entry(String dimension, String form, List<int[]> points) {
+        JsonObject object = new JsonObject(), data = new JsonObject();
+        object.addProperty("dimension", dimension);
+        data.addProperty("form", form);
+        data.addProperty("farbe", COLORS[color]);
+        data.addProperty("breite", WIDTHS[width]);
+        data.add("punkte", points(points));
+        object.add("daten", data);
+        return object;
+    }
+
+    /** Sofort auf die Platte; {@code null}, wenn das nicht geht. */
+    private String keepOwn(String id, String dimension, String form, List<int[]> points) {
+        LocalStrokes own = local();
+        if (own == null || dimension == null || points.isEmpty()) return null;
+        String key = id == null ? LocalStrokes.newId() : id;
+        try {
+            own.put(key, entry(dimension, form, points));
+            return key;
+        } catch (IOException e) {
+            MilosMapClient.LOG.warn("Cannot keep the drawing: {}", e.toString());
+            return null;
+        }
+    }
+
+    private void dropOwn(String id) {
+        LocalStrokes own = local();
+        if (own == null || id == null) return;
+        flying.remove(id);
+        try {
+            own.remove(id);
+        } catch (IOException e) {
+            MilosMapClient.LOG.warn("Cannot remove the drawing: {}", e.toString());
+        }
     }
 
     private final Cached<List<Stroke>> saved = new Cached<>();
@@ -214,7 +365,7 @@ public final class DrawingFeature implements Feature {
         look(view);
         if (hidden() && tool == Tool.NONE) return;
         for (Stroke s : strokes(view)) if (visible(view, s.points)) path(g, view, corners(view, s.form, s.points), s.width, s.color);
-        if (drawing && !current.isEmpty()) path(g, view, corners(view, form(), blocks()), WIDTH, argb(color));
+        if (drawing && !current.isEmpty()) path(g, view, corners(view, form(), blocks()), WIDTHS[width], argb(color));
     }
 
     // ----- Die Werkzeuge -----------------------------------------------------------------------------------------------------
@@ -223,7 +374,7 @@ public final class DrawingFeature implements Feature {
         return 0xFF000000 | Integer.parseInt(COLORS[index].substring(1), 16);
     }
 
-    private static final String[] NAMES = {"close", "pen", "line", "rect", "eraser", "color", "hide"};
+    private static final String[] NAMES = {"close", "pen", "line", "rect", "eraser", "color", "hide", "width", "board"};
 
     private int buttons() {
         return open ? NAMES.length : 1;
@@ -237,7 +388,7 @@ public final class DrawingFeature implements Feature {
 
     /** Welcher Knopf unter dem Zeiger liegt, {@code -1} keiner. */
     private int button(MapView view, double x, double y) {
-        if (!Members.member()) return -1;
+        if (local() == null) return -1;
         for (int i = 0; i < buttons(); i++) {
             int[] at = place(view, i);
             if (at != null && x >= at[0] && x < at[0] + BUTTON && y >= at[1] && y < at[1] + BUTTON) return i;
@@ -262,7 +413,7 @@ public final class DrawingFeature implements Feature {
     @Override
     public void drawOver(GuiGraphicsExtractor g, MapView view, int mouseX, int mouseY) {
         look(view);
-        if (!Members.member()) return;
+        if (local() == null) return;
         int over = button(view, mouseX, mouseY);
         for (int i = 0; i < buttons(); i++) {
             int[] at = place(view, i);
@@ -273,10 +424,15 @@ public final class DrawingFeature implements Feature {
                 case 2 -> "line";
                 case 3 -> "rect";
                 case 4 -> "eraser";
-                case 5 -> "";
+                case 5, 7 -> "";
+                case 8 -> board().equals(LOCAL) ? "lock" : board().isEmpty() ? "people" : "account";
                 default -> hidden() ? "hide" : "view";
             };
-            if (symbol.isEmpty()) {
+            if (i == 7) {
+                // Die Strichdicke als Strich in der gewählten Farbe.
+                GuiStyle.button(g, at[0], at[1], BUTTON, BUTTON, over == i, true);
+                g.fill(at[0] + 4, at[1] + 10 - WIDTHS[width] / 2, at[0] + 16, at[1] + 10 - WIDTHS[width] / 2 + WIDTHS[width], argb(color));
+            } else if (symbol.isEmpty()) {
                 GuiStyle.button(g, at[0], at[1], BUTTON, BUTTON, over == i || palette, true);
                 g.fill(at[0] + 5, at[1] + 5, at[0] + 15, at[1] + 15, argb(color));
             } else GuiStyle.iconButton(g, at[0], at[1], symbol, over == i, chosen);
@@ -291,18 +447,23 @@ public final class DrawingFeature implements Feature {
         }
         if (over >= 0 && !(palette && over == 5)) {
             String name = over == 0 ? open ? "close" : "start" : over == 6 ? hidden() ? "show" : "hide" : NAMES[over];
-            String words = Component.translatable("milosmap_drawing." + name).getString();
+            String words = over == 8 ? boardName() : Component.translatable("milosmap_drawing." + name).getString();
             GuiStyle.tooltip(g, view.font(), words, mouseX - view.font().width(words) - 12, mouseY + 16, view.width(), view.height());
         }
+    }
+
+    private static String boardName() {
+        String board = board();
+        if (board.equals(LOCAL)) return SidePanel.text("milosmap_drawing.board.local");
+        Boards.Board group = board.isEmpty() ? null : group(board);
+        return group == null ? SidePanel.text("milosmap_drawing.board.all") : group.name();
     }
 
     private void press(MapView view, int index) {
         if (!open) {
             view.closePanel();
             closeWanted = false;
-            open = true;
-            Tool last = Tool.values()[saved(TOOL, Tool.values().length)];
-            tool = last == Tool.NONE ? Tool.PEN : last;
+            startTools();
             return;
         }
         boolean was = palette;
@@ -317,6 +478,11 @@ public final class DrawingFeature implements Feature {
             case 3 -> tool = Tool.RECT;
             case 4 -> tool = Tool.ERASER;
             case 5 -> palette = !was;
+            case 7 -> {
+                width = (width + 1) % WIDTHS.length;
+                Settings.setOption(WIDTH, Integer.toString(width));
+            }
+            case 8 -> view.open("boards");
             default -> Settings.setOption(SHOWN, hidden() ? "on" : null);
         }
         if (tool != Tool.NONE) Settings.setOption(TOOL, Integer.toString(tool.ordinal()));
@@ -345,6 +511,15 @@ public final class DrawingFeature implements Feature {
         }
         if (tool == Tool.NONE || Points.dimensionOf(view.layer()) == null) return false;
         palette = false;
+        if (foreign()) {
+            // Ohne Einladung: erst fragen, der zweite Klick schreibt.
+            if (!asked.equals(board())) {
+                asked = board();
+                view.toast(SidePanel.text("milosmap_drawing.board.foreign", boardName()));
+                return true;
+            }
+            allowed.add(asked);
+        }
         if (tool == Tool.ERASER) {
             erasing = true;
             erase(view, event.x(), event.y());
@@ -355,8 +530,17 @@ public final class DrawingFeature implements Feature {
             pressedAt = System.currentTimeMillis();
             current.clear();
             current.add(new double[] {view.blockX(event.x()), view.blockZ(event.y())});
+            wip = null;
+            wipAt = pressedAt;
         }
         return true;
+    }
+
+    private boolean foreign() {
+        String board = board();
+        if (board.isEmpty() || board.equals(LOCAL) || allowed.contains(board)) return false;
+        Boards.Board group = group(board);
+        return group != null && !group.mine(me());
     }
 
     @Override
@@ -373,6 +557,12 @@ public final class DrawingFeature implements Feature {
 
     @Override
     public void tick(Minecraft mc) {
+        // Auch mitten im Ziehen gesichert: ein Absturz nimmt höchstens die letzte Sekunde.
+        if (drawing && System.currentTimeMillis() - wipAt >= SAVE_MS) {
+            wipAt = System.currentTimeMillis();
+            List<int[]> points = tool == Tool.PEN ? blocks(LIVE_MOST) : blocks();
+            wip = keepOwn(wip, Points.dimensionOf(drawnOn), form(), points);
+        }
         // Die Karte ging mitten im Strich zu.
         if (drawing && mc.gui.screen() != shownIn) stop();
         // Auch beim Stillhalten kommt an, was noch fehlt.
@@ -382,7 +572,7 @@ public final class DrawingFeature implements Feature {
     /** Schickt den Strich, der gerade gezogen wird, in Abständen an den Server. */
     private void grow() {
         long now = System.currentTimeMillis();
-        if (!drawing || now - pressedAt < LIVE_AFTER) return;
+        if (!drawing || now - pressedAt < LIVE_AFTER || board().equals(LOCAL)) return;
         List<int[]> points = drawn();
         if (points.size() < 2) return;
         if (live == null) {
@@ -401,6 +591,8 @@ public final class DrawingFeature implements Feature {
     private void start(String dimension, List<int[]> points) {
         Live line = live = new Live();
         line.form = form();
+        line.color = color;
+        line.width = width;
         List<int[]> first = points.size() > LIVE_CHUNK ? points.subList(0, LIVE_CHUNK) : points;
         line.sent = first.size();
         line.last = points(first).toString();
@@ -464,7 +656,7 @@ public final class DrawingFeature implements Feature {
             line.failed = true;
             if (line.finishing) {
                 pending.remove(line.preview);
-                say(problem);
+                lost(line.kept, problem);
             }
         });
     }
@@ -484,7 +676,7 @@ public final class DrawingFeature implements Feature {
         }
         if (line.id == null) {
             pending.remove(line.preview);
-            send(line.preview.object.get("dimension").getAsString(), line.form, line.points);
+            send(line.preview.object.get("dimension").getAsString(), line.form, line.points, line.kept);
             return;
         }
         // Auch nach einem Fehler beim Wachsen den Rest noch einmal senden: sonst fehlte er, ohne dass es jemand sagt.
@@ -494,6 +686,7 @@ public final class DrawingFeature implements Feature {
     /** Die eigene Kopie auf den letzten Stand bringen: der Server antwortet beim Fortschreiben nur mit der Nummer. */
     private void keep(Live line) {
         pending.remove(line.preview);
+        dropOwn(line.kept);
         for (JsonObject object : Members.objects().of("drawing")) {
             if (!line.id.equals(object.get("id").getAsString())) continue;
             JsonObject copy = object.deepCopy();
@@ -523,15 +716,31 @@ public final class DrawingFeature implements Feature {
         live = null;
         // Eine Linie oder ein Rechteck ohne Ausdehnung war nur ein Klick.
         boolean whole = !points.isEmpty() && (form.equals("freihand") || points.size() == 2);
+        String kept = wip;
+        wip = null;
+        if (whole && dimension != null) kept = keepOwn(kept, dimension, form, points);
+        else dropOwn(kept);
         if (line == null) {
-            if (dimension != null && whole) send(dimension, form, points);
+            // „Nur ich“: die eigene Ablage ist der Strich.
+            if (dimension != null && whole && !board().equals(LOCAL)) send(dimension, form, points, kept);
             return;
         }
         line.finishing = true;
         line.points = whole ? List.copyOf(points) : List.of();
-        line.preview = new Stroke("", form, argb(color), WIDTH, line.points, preview(dimension));
-        if (whole) pending.add(line.preview);
+        line.preview = new Stroke("", form, argb(line.color), WIDTHS[line.width], line.points, preview(dimension));
+        line.kept = whole ? kept : null;
+        if (whole) {
+            pending.add(line.preview);
+            if (kept != null) flying.add(kept);
+        }
         finish(line);
+    }
+
+    /** Der Server nahm den Strich nicht: er bleibt nur bei mir. */
+    private void lost(String kept, Component problem) {
+        if (kept != null) flying.remove(kept);
+        say(problem);
+        if (kept != null) MilosMapClient.chat(MilosMapClient.prefixed(Component.translatable("milosmap_drawing.kept")));
     }
 
     private static JsonObject preview(String dimension) {
@@ -539,6 +748,8 @@ public final class DrawingFeature implements Feature {
         preview.addProperty("dimension", dimension);
         Integer world = Members.world();
         if (world != null) preview.addProperty("welt", world);
+        String board = board();
+        if (!board.isEmpty() && !board.equals(LOCAL)) preview.addProperty("board", board);
         return preview;
     }
 
@@ -581,19 +792,23 @@ public final class DrawingFeature implements Feature {
         JsonObject data = preview(dimension);
         data.addProperty("form", form);
         data.addProperty("farbe", COLORS[color].toLowerCase(Locale.ROOT));
-        data.addProperty("breite", WIDTH);
+        data.addProperty("breite", WIDTHS[width]);
         data.add("punkte", points(points));
         return data;
     }
 
-    private void send(String dimension, String form, List<int[]> points) {
-        Stroke waiting = new Stroke("", form, argb(color), WIDTH, points, preview(dimension));
+    private void send(String dimension, String form, List<int[]> points, String kept) {
+        Stroke waiting = new Stroke("", form, argb(color), WIDTHS[width], points, preview(dimension));
         pending.add(waiting);
+        if (kept != null) flying.add(kept);
         JsonObject request = Requests.request("anlegen", "drawing");
         request.add("daten", data(dimension, form, points));
-        Requests.send(request, answer -> pending.remove(waiting), problem -> {
+        Requests.send(request, answer -> {
             pending.remove(waiting);
-            say(problem);
+            dropOwn(kept);
+        }, problem -> {
+            pending.remove(waiting);
+            lost(kept, problem);
         });
     }
 
@@ -601,6 +816,10 @@ public final class DrawingFeature implements Feature {
         boolean team = Members.team();
         String me = Mail.key(Minecraft.getInstance().getUser().getProfileId().toString());
         for (Stroke s : strokes(view)) {
+            if (s.id.startsWith(LocalStrokes.PREFIX)) {
+                if (touches(corners(view, s.form, s.points), x, y)) dropOwn(s.id);
+                continue;
+            }
             if (s.id.isEmpty() || !team && !owner(s.object).equals(me) || !touches(corners(view, s.form, s.points), x, y)) continue;
             deleting.add(s.id);
             Requests.send(Requests.request("loeschen", "drawing", s.object), answer -> deleting.remove(s.id), problem -> {
@@ -645,5 +864,9 @@ public final class DrawingFeature implements Feature {
         live = null;
         pending.clear();
         deleting.clear();
+        flying.clear();
+        allowed.clear();
+        asked = "";
+        wip = null;
     }
 }

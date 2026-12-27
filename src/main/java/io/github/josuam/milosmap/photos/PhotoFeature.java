@@ -1,0 +1,474 @@
+package io.github.josuam.milosmap.photos;
+
+import static io.github.josuam.milosmap.SidePanel.GAP;
+import static io.github.josuam.milosmap.SidePanel.PAD;
+import static io.github.josuam.milosmap.SidePanel.ROW;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.mojang.blaze3d.platform.InputConstants;
+import com.mojang.brigadier.arguments.IntegerArgumentType;
+import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import io.github.josuam.milosmap.GuiStyle;
+import io.github.josuam.milosmap.Icons;
+import io.github.josuam.milosmap.MilosMapClient;
+import io.github.josuam.milosmap.PictureViewScreen;
+import io.github.josuam.milosmap.Settings;
+import io.github.josuam.milosmap.SidePanel;
+import io.github.josuam.milosmap.commands.Cmd;
+import io.github.josuam.milosmap.core.MapStore;
+import io.github.josuam.milosmap.drawing.DrawingFeature;
+import io.github.josuam.milosmap.feature.Feature;
+import io.github.josuam.milosmap.feature.MapMenu;
+import io.github.josuam.milosmap.feature.MapPoint;
+import io.github.josuam.milosmap.feature.MapView;
+import io.github.josuam.milosmap.feature.Requests;
+import io.github.josuam.milosmap.feature.Text;
+import io.github.josuam.milosmap.inbox.Mail;
+import io.github.josuam.milosmap.share.Members;
+import io.github.josuam.milosmap.waypoints.Places;
+import io.github.josuam.milosmap.waypoints.Points;
+import io.github.josuam.milosmap.waypoints.Waypoints;
+import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Consumer;
+import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
+import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
+import net.minecraft.ChatFormatting;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.network.chat.ClickEvent;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
+
+/**
+ * Fotos auf der Karte: Nach einem Screenshot fragt die Mod, ob er mit Standort und Blickrichtung in die Karte soll. Ohne
+ * Zustimmung passiert nichts; geteilt wird nur, wenn der Spieler es sagt (oder „immer“ eingestellt hat und Fotos ohne
+ * Prüfung hochladen darf). Die Mod sieht dafür nur in den eigenen Screenshot-Ordner.
+ */
+public final class PhotoFeature implements Feature {
+    private static final String T = "milosmap_photos.", MODE = "photos";
+    /** So heißen die Zusatzfunktionen des Kartenservers: mit Prüfung durch das Team bzw. sofort sichtbar. */
+    private static final String REVIEWED = "fotos", DIRECT = "fotos_direkt", ON_MARKERS = "wegpunktbilder";
+    private static final long WAIT_MS = 30_000;
+
+    /** Wo man beim Auslösen stand und hinsah. */
+    private record Pose(String dimension, int x, int y, int z, int yaw, int pitch, long at) {}
+
+    private static final List<Pose> shots = new ArrayList<>();
+    private static final Set<String> used = new HashSet<>();
+    private static final Map<Integer, PhotoStore.Photo> asked = new HashMap<>();
+    private static PhotoStore.Photo last;
+    private static int number, ticks;
+    private static long size = -1;
+    private static PhotoStore store;
+    private static Path storeAt;
+
+    private static PhotoStore store() {
+        MapStore map = MilosMapClient.store();
+        if (map == null) return null;
+        Path file = map.root().resolve(PhotoStore.FILE);
+        if (!file.equals(storeAt)) {
+            storeAt = file;
+            store = new PhotoStore(file);
+            last = null;
+            asked.clear();
+        }
+        return store;
+    }
+
+    private static String mode() {
+        return Settings.option(MODE, "ask");
+    }
+
+    /** Vom Mixin beim Auslösen eines Screenshots: nur Ort und Blickrichtung merken, die Datei entsteht erst danach. */
+    public static void screenshotStarted() {
+        Minecraft mc = Minecraft.getInstance();
+        String dimension = Waypoints.dimension();
+        if (!Settings.enabled || mc.player == null || dimension == null || MilosMapClient.store() == null) return;
+        var at = mc.player.blockPosition();
+        shots.add(new Pose(dimension, at.getX(), at.getY(), at.getZ(), Math.floorMod(Math.round(mc.player.getYRot()), 360),
+                Math.round(mc.player.getXRot()), System.currentTimeMillis()));
+        if (shots.size() > 5) shots.removeFirst();
+    }
+
+    @Override
+    public void tick(Minecraft mc) {
+        if (++ticks % 10 != 0 || shots.isEmpty()) return;
+        Pose pose = shots.getFirst();
+        File[] files = new File(mc.gameDirectory, "screenshots").listFiles((dir, name) -> name.endsWith(".png"));
+        File found = null;
+        if (files != null) {
+            for (File file : files) {
+                if (file.lastModified() >= pose.at - 2000 && !used.contains(file.getName())
+                        && (found == null || file.getName().compareTo(found.getName()) < 0)) found = file;
+            }
+        }
+        if (found == null) {
+            if (System.currentTimeMillis() - pose.at > WAIT_MS) shots.removeFirst();
+            return;
+        }
+        // Erst wenn die Datei nicht mehr wächst, ist sie ganz geschrieben.
+        long now = found.length();
+        if (now == 0 || now != size) {
+            size = now;
+            return;
+        }
+        size = -1;
+        shots.removeFirst();
+        used.add(found.getName());
+        taken(found.toPath(), pose);
+    }
+
+    private static void taken(Path file, Pose pose) {
+        if (store() == null) return;
+        PhotoStore.Photo photo = new PhotoStore.Photo(file.toAbsolutePath().toString(), pose.dimension, pose.x, pose.y, pose.z, pose.yaw,
+                pose.pitch, pose.at, "", "");
+        last = photo;
+        String mode = mode();
+        if (mode.equals("never")) return;
+        if (mode.equals("always")) {
+            if (!shareable(photo)) {
+                keep(photo);
+                return;
+            }
+            if (Members.has(DIRECT)) {
+                keep(photo);
+                share(photo);
+                return;
+            }
+        }
+        ask(photo);
+    }
+
+    /** Für den Spieltest: so, als wäre dieser Screenshot gerade hier entstanden. */
+    public static void takenForTest(Path file) {
+        Minecraft mc = Minecraft.getInstance();
+        var at = mc.player.blockPosition();
+        taken(file, new Pose(Waypoints.dimension(), at.getX(), at.getY(), at.getZ(), Math.floorMod(Math.round(mc.player.getYRot()), 360),
+                Math.round(mc.player.getXRot()), System.currentTimeMillis()));
+    }
+
+    /** Für den Spieltest: die Antwort auf die zuletzt gestellte Frage, wie ein Klick im Chat ({@code share}, {@code keep}, {@code no}). */
+    public static void answerForTest(String what) {
+        answer(number, what);
+    }
+
+    /** Für den Spieltest: die eigenen Fotos. */
+    public static List<PhotoStore.Photo> photos() {
+        return store() == null ? List.of() : store().all();
+    }
+
+    private static boolean shareable(PhotoStore.Photo p) {
+        return Members.member() && Members.world() != null && (Members.has(REVIEWED) || Members.has(DIRECT))
+                && !Members.locked(p.dimension(), p.x(), p.z());
+    }
+
+    private static MutableComponent button(String key, String command, ChatFormatting color) {
+        return Component.literal(" [").append(Component.translatable(T + key)).append("]")
+                .withStyle(s -> s.withColor(color).withClickEvent(new ClickEvent.RunCommand(command)));
+    }
+
+    private static void ask(PhotoStore.Photo photo) {
+        int id = ++number;
+        asked.put(id, photo);
+        boolean share = shareable(photo);
+        MutableComponent line = Component.translatable(T + (share ? "ask.share" : "ask"));
+        if (share) line.append(button("share", "/map photo share " + id, ChatFormatting.GOLD));
+        line.append(button(share ? "keep" : "yes", "/map photo keep " + id, ChatFormatting.GREEN));
+        line.append(button("no", "/map photo no " + id, ChatFormatting.GRAY));
+        MilosMapClient.chat(MilosMapClient.prefixed(line));
+    }
+
+    private static int answer(int id, String what) {
+        PhotoStore.Photo photo = asked.remove(id);
+        if (photo == null || store() == null || what.equals("no")) return 1;
+        keep(photo);
+        if (what.equals("share")) share(photo);
+        else say(Component.translatable(T + "added"));
+        return 1;
+    }
+
+    private static void keep(PhotoStore.Photo photo) {
+        try {
+            if (store() != null) store().put(photo);
+        } catch (IOException e) {
+            MilosMapClient.LOG.warn("Cannot keep the photo: {}", e.toString());
+        }
+    }
+
+    private static void say(Component words) {
+        MilosMapClient.chat(MilosMapClient.prefixed(words));
+    }
+
+    private static void problem(Component words) {
+        say(words.copy().withStyle(ChatFormatting.RED));
+    }
+
+    private static void share(PhotoStore.Photo photo) {
+        if (!shareable(photo)) {
+            problem(Component.translatable(T + "not_now"));
+            return;
+        }
+        PhotoStore mine = store();
+        int world = Members.world();
+        boolean direct = Members.has(DIRECT);
+        PhotoUpload.upload(Path.of(photo.file()), blob -> {
+            JsonObject request = Requests.request("anlegen", "foto");
+            JsonObject data = new JsonObject(), at = new JsonObject();
+            data.addProperty("welt", world);
+            data.addProperty("dimension", photo.dimension());
+            at.addProperty("x", photo.x());
+            at.addProperty("y", photo.y());
+            at.addProperty("z", photo.z());
+            data.add("ort", at);
+            data.addProperty("blob", blob);
+            data.addProperty("richtung", photo.yaw());
+            data.addProperty("neigung", photo.pitch());
+            data.addProperty("aufgenommen", Instant.ofEpochMilli(photo.at()).toString());
+            request.add("daten", data);
+            Requests.send(request, answer -> {
+                try {
+                    if (answer.has("objekt")) mine.put(photo.shared(answer.getAsJsonObject("objekt").get("id").getAsString()));
+                } catch (IOException e) {
+                    MilosMapClient.LOG.warn("Cannot keep the photo: {}", e.toString());
+                }
+                say(Component.translatable(T + (direct ? "shared" : "requested")));
+            }, PhotoFeature::problem);
+        }, PhotoFeature::problem);
+    }
+
+    @Override
+    public void commands(LiteralArgumentBuilder<FabricClientCommandSource> map) {
+        LiteralArgumentBuilder<FabricClientCommandSource> photo = Cmd.literal("photo");
+        for (String what : new String[] {"share", "keep", "no"}) {
+            photo.then(Cmd.literal(what).then(ClientCommands.argument("number", IntegerArgumentType.integer(1))
+                    .executes(context -> answer(IntegerArgumentType.getInteger(context, "number"), what))));
+        }
+        map.then(photo);
+    }
+
+    @Override
+    public String settingsSection() { return "game"; }
+
+    @Override
+    public void settings(SidePanel panel) {
+        panel.button("photo_mode", "image", SidePanel.text(T + "mode." + mode()), () -> {
+            String next = switch (mode()) {
+                case "ask" -> "always";
+                case "always" -> "never";
+                default -> null;
+            };
+            Settings.setOption(MODE, next);
+            panel.rebuild();
+        });
+    }
+
+    // ----- Karte -------------------------------------------------------------------------------------------------------------
+
+    /** Ein Fotomarker: ein eigenes Foto ({@code own}) oder eines vom Kartenserver ({@code object}). */
+    private record Mark(int x, int z, int yaw, String picture, PhotoStore.Photo own, JsonObject object) {}
+
+    private static String string(JsonObject object, String key) {
+        return object.has(key) && object.get(key).isJsonPrimitive() ? object.get(key).getAsString() : "";
+    }
+
+    private static Mark server(JsonObject object, String dimension) {
+        try {
+            if (!dimension.equals(string(object, "dimension"))) return null;
+            JsonObject data = object.getAsJsonObject("daten"), at = object.getAsJsonObject("ort");
+            String blob = string(data, "blob");
+            if (!blob.matches("[a-z0-9_-]{1,60}")) return null;
+            return new Mark(at.get("x").getAsInt(), at.get("z").getAsInt(), data.get("richtung").getAsInt(), blob, null, object);
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    private static List<Mark> marks(MapView view) {
+        String dimension = Points.dimensionOf(view.layer());
+        List<Mark> marks = new ArrayList<>();
+        if (dimension == null) return marks;
+        Set<String> markers = Waypoints.keys(dimension);
+        Set<String> onServer = new HashSet<>();
+        Integer world = Members.world();
+        for (JsonObject object : Members.objects().of("foto")) {
+            Mark mark = server(object, dimension);
+            if (mark == null || object.has("welt") && world != null && !object.get("welt").isJsonNull()
+                    && object.get("welt").getAsInt() != world) continue;
+            onServer.add(string(object, "id"));
+            marks.add(mark);
+        }
+        PhotoStore own = store();
+        if (own == null) return marks;
+        for (PhotoStore.Photo p : own.all()) {
+            // Am Marker hängende stehen dort; geteilte, die der Server zeigt, nicht doppelt.
+            if (!p.dimension().equals(dimension) || markers.contains(p.marker() == null ? "" : p.marker()) || onServer.contains(p.remote())) continue;
+            marks.add(new Mark(p.x(), p.z(), p.yaw(), "file:" + p.file(), p, null));
+        }
+        return marks;
+    }
+
+    private static Mark at(MapView view, double x, double y) {
+        for (Mark m : marks(view)) {
+            if (Math.abs(view.screenX(m.x + 0.5) - x) <= 7 && Math.abs(view.screenZ(m.z + 0.5) - y) <= 7) return m;
+        }
+        return null;
+    }
+
+    @Override
+    public void draw(GuiGraphicsExtractor g, MapView view, int mouseX, int mouseY) {
+        Mark hovered = at(view, mouseX, mouseY);
+        for (Mark m : marks(view)) {
+            int x = (int) Math.round(view.screenX(m.x + 0.5)), y = (int) Math.round(view.screenZ(m.z + 0.5));
+            if (x < -20 || y < -20 || x > view.width() + 20 || y > view.height() + 20) continue;
+            boolean marked = hovered != null && m.picture.equals(hovered.picture);
+            int rim = marked ? GuiStyle.WHITE : m.object == null ? 0xFF9FB0C0 : GuiStyle.ACCENT;
+            // Die Blickrichtung als kurzer Zeiger.
+            double angle = Math.toRadians(m.yaw);
+            DrawingFeature.segment(g, view, new double[] {x, y}, new double[] {x - Math.sin(angle) * 13, y + Math.cos(angle) * 13}, 2, rim);
+            g.fill(x - 7, y - 7, x + 7, y + 7, rim);
+            g.fill(x - 6, y - 6, x + 6, y + 6, 0xFF202020);
+            Icons.draw(g, "image", x - 6, y - 6);
+        }
+    }
+
+    private static void look(MapView view, List<String> pictures) {
+        Minecraft.getInstance().setScreenAndShow(new PictureViewScreen(Minecraft.getInstance().gui.screen(), pictures));
+    }
+
+    @Override
+    public boolean clicked(MapView view, double x, double y) {
+        Mark mark = at(view, x, y);
+        if (mark == null) return false;
+        GuiStyle.clickSound();
+        look(view, List.of(mark.picture));
+        return true;
+    }
+
+    private static boolean deletable(JsonObject object) {
+        if (Members.team()) return true;
+        try {
+            return Mail.key(object.getAsJsonObject("erstelltVon").get("id").getAsString())
+                    .equals(Mail.key(Minecraft.getInstance().getUser().getProfileId().toString()));
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    @Override
+    public void menu(MapMenu menu, MapPoint at, MapView view) {
+        if (at.dragged() || store() == null || Points.dimensionOf(at.layer()) == null) return;
+        Waypoints.Target target = Waypoints.target(view, at.screenX(), at.screenY());
+        if (target != null) {
+            List<String> attached = store().all().stream().filter(p -> target.key().equals(p.marker())).map(p -> "file:" + p.file()).toList();
+            if (!attached.isEmpty()) {
+                menu.add("photo_pictures", Component.translatable(T + "menu.pictures", attached.size()), () -> look(view, attached));
+                menu.add("photo_detach", Component.translatable(T + "menu.detach"), () -> {
+                    for (PhotoStore.Photo p : store().all()) if (target.key().equals(p.marker())) remove(p);
+                });
+            }
+            PhotoStore.Photo latest = last;
+            if (latest != null && !mode().equals("never")) {
+                menu.add("photo_attach", Component.translatable(T + "menu.attach"), () -> attach(target, latest));
+            }
+            return;
+        }
+        Mark mark = at(view, at.screenX(), at.screenY());
+        if (mark == null) return;
+        menu.kind(MapMenu.Kind.POINT);
+        menu.add("photo_view", Component.translatable(T + "menu.view"), () -> look(view, List.of(mark.picture)));
+        if (mark.own != null && mark.own.local() && shareable(mark.own)) {
+            menu.add("photo_share", Component.translatable(T + "share"), () -> share(mark.own));
+        }
+        if (mark.own != null) menu.danger("photo_delete", Component.translatable(T + "menu.delete"), () -> remove(mark.own));
+        else if (deletable(mark.object)) {
+            menu.danger("photo_delete", Component.translatable(T + "menu.delete"),
+                    () -> Requests.send(Requests.request("loeschen", "foto", mark.object), answer -> {}, PhotoFeature::problem));
+        }
+    }
+
+    private static void remove(PhotoStore.Photo photo) {
+        try {
+            if (store() != null) store().remove(photo);
+        } catch (IOException e) {
+            MilosMapClient.LOG.warn("Cannot remove the photo: {}", e.toString());
+        }
+    }
+
+    /**
+     * Hängt das letzte Foto an einen Marker: bei geteilten Punkten für das Team auf dem Kartenserver (wenn der das kann), sonst
+     * nur auf diesem Rechner.
+     */
+    private static void attach(Waypoints.Target target, PhotoStore.Photo photo) {
+        boolean server = !target.server().isEmpty() && Members.team() && Members.has(ON_MARKERS)
+                && !Members.locked(photo.dimension(), photo.x(), photo.z());
+        if (!server) {
+            keep(photo.withMarker(target.key()));
+            say(Component.translatable(T + "attached", target.name()));
+            return;
+        }
+        PhotoUpload.upload(Path.of(photo.file()), blob -> {
+            JsonObject object = Members.objects().of("waypoint").stream().filter(o -> target.server().equals(string(o, "id"))).findFirst().orElse(null);
+            if (object == null) return;
+            JsonArray pictures = new JsonArray();
+            JsonElement old = object.getAsJsonObject("daten").get("bilder");
+            if (old != null && old.isJsonArray()) pictures.addAll(old.getAsJsonArray());
+            pictures.add(blob);
+            JsonObject request = Requests.request("aendern", "waypoint", object), data = new JsonObject();
+            data.add("bilder", pictures);
+            request.add("daten", data);
+            Requests.send(request, answer -> say(Component.translatable(T + "attached", target.name())), PhotoFeature::problem);
+        }, PhotoFeature::problem);
+    }
+
+    // ----- Anfragen im Postfach ----------------------------------------------------------------------------------------------
+
+    /** Für das Team oben im Eingang: Fotos, die noch niemand freigegeben hat. */
+    public static void requests(SidePanel panel, int width) {
+        if (!Members.team()) return;
+        List<JsonObject> waiting = Members.objects().of("foto").stream()
+                .filter(o -> o.has("daten") && "wartet".equals(string(o.getAsJsonObject("daten"), "zustand"))).limit(3).toList();
+        int i = 0;
+        for (JsonObject object : waiting) {
+            JsonObject data = object.getAsJsonObject("daten");
+            String blob = string(data, "blob");
+            JsonElement by = object.get("erstelltVon");
+            String name = by != null && by.isJsonObject() ? Text.plain(string(by.getAsJsonObject(), "name"), 32) : "?";
+            int n = i++;
+            panel.textAt(() -> SidePanel.text(T + "request", name), () -> GuiStyle.TEAM, PAD, width - 72, 1);
+            panel.icon("photo_look_" + n, PAD + width - 68, "view", T + "menu.view", () -> Minecraft.getInstance()
+                    .setScreenAndShow(new PictureViewScreen(panel.screen(), List.of(blob))));
+            panel.icon("photo_ok_" + n, PAD + width - 44, "check", T + "approve", () -> {
+                JsonObject request = Requests.request("aendern", "foto", object), change = new JsonObject();
+                change.addProperty("zustand", "frei");
+                request.add("daten", change);
+                decide(panel, request);
+            });
+            panel.icon("photo_reject_" + n, PAD + width - 20, "delete", T + "reject",
+                    () -> decide(panel, Requests.request("loeschen", "foto", object)));
+            panel.gap(ROW + GAP);
+        }
+    }
+
+    private static void decide(SidePanel panel, JsonObject request) {
+        Consumer<Component> failed = PhotoFeature::problem;
+        Requests.send(request, answer -> panel.rebuild(), failed);
+    }
+
+    @Override
+    public void disconnected() {
+        asked.clear();
+    }
+}

@@ -8,5 +8,19 @@
   "milosmap_drawing.eraser": "Radierer",
   "milosmap_drawing.color": "Farbe",
   "milosmap_drawing.show": "Zeichnungen zeigen",
-  "milosmap_drawing.hide": "Zeichnungen ausblenden"
+  "milosmap_drawing.hide": "Zeichnungen ausblenden",
+  "milosmap_drawing.width": "Strichdicke",
+  "milosmap_drawing.boards": "Zeichenbrett",
+  "milosmap_drawing.kept": "Nicht gesendet. Der Strich bleibt nur bei dir.",
+  "milosmap_drawing.board.local": "Nur ich",
+  "milosmap_drawing.board.all": "Alle",
+  "milosmap_drawing.board.every": "Alle Gruppen zeigen",
+  "milosmap_drawing.board.name": "Name der Gruppe",
+  "milosmap_drawing.board.new": "Neue Gruppe",
+  "milosmap_drawing.board.invite_name": "Spielername",
+  "milosmap_drawing.board.invite": "Einladen",
+  "milosmap_drawing.board.remove": "Ausladen",
+  "milosmap_drawing.board.delete": "Gruppe löschen",
+  "milosmap_drawing.board.unknown": "%s ist nicht bekannt.",
+  "milosmap_drawing.board.foreign": "Fremde Gruppe „%s“: nochmal klicken zum Schreiben"
 }

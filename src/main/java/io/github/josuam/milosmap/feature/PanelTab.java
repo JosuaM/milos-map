@@ -29,6 +29,12 @@ public abstract class PanelTab {
     /** Ob der Reiter fast den ganzen Schirm braucht (die Post); sonst ist sein Fenster schmal. */
     public boolean wide() { return false; }
 
+    /** Ob hinter dem Fenster die Karte durchscheinen soll (Einstellungen). */
+    public boolean translucent() { return false; }
+
+    /** Ob alles darin nur das Team darf (Titel und Symbol dezent orange). */
+    public boolean team() { return false; }
+
     /** Baut den Inhalt mit den Bausteinen von {@link SidePanel}; bei jeder Änderung neu. */
     public abstract void build(SidePanel panel);
 

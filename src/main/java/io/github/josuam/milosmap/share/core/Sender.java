@@ -17,6 +17,8 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -55,7 +57,12 @@ public final class Sender implements AutoCloseable {
      * @param world the number of the world on the map server, {@code null} if the map has none
      * @param unread unread messages in the mailbox
      */
-    public record Welcome(boolean everywhere, JsonArray zones, Integer world, String role, boolean helper, int unread, boolean caves) {
+    public record Welcome(boolean everywhere, JsonArray zones, Integer world, String role, boolean helper, int unread, boolean caves,
+            Set<String> functions) {
+        public Welcome(boolean everywhere, JsonArray zones, Integer world, String role, boolean helper, int unread, boolean caves) {
+            this(everywhere, zones, world, role, helper, unread, caves, Set.of());
+        }
+
         public Welcome(boolean everywhere, JsonArray zones, Integer world, String role, boolean helper, int unread) {
             this(everywhere, zones, world, role, helper, unread, false);
         }
@@ -369,6 +376,11 @@ public final class Sender implements AutoCloseable {
         if (message != null && syncing != 0) toTell.add(message);
     }
 
+    /** „betreiber“ (Discord-Rolle Admin, Moderator oder Support) darf alles wie der Besitzer. */
+    static String staff(String role) {
+        return "betreiber".equals(role) ? "besitzer" : role;
+    }
+
     /** The right this player has on the map: "besitzer", "team" or {@code null}. */
     public String rights() {
         return rights;
@@ -537,7 +549,7 @@ public final class Sender implements AutoCloseable {
             JsonElement source = welcome.get("spielerquelle");
             playerSource = source != null && source.isJsonObject() ? source.getAsJsonObject() : null;
             JsonElement right = welcome.get("verwalten");
-            if (right != null && right.isJsonPrimitive() && right.getAsString().matches("besitzer|team")) rights = right.getAsString();
+            if (right != null && right.isJsonPrimitive() && right.getAsString().matches("besitzer|team|betreiber")) rights = staff(right.getAsString());
             listener.rights(rights);
             send(socket, events, known);
         } finally {
@@ -704,13 +716,22 @@ public final class Sender implements AutoCloseable {
             JsonElement world = welcome.get("welt"), box = welcome.get("postfach");
             return new Welcome(welcome.has("geschuetzteErkundung") && welcome.get("geschuetzteErkundung").getAsBoolean(),
                     welcome.has("sperrzonen") ? welcome.getAsJsonArray("sperrzonen") : new JsonArray(),
-                    world == null || world.isJsonNull() ? null : world.getAsInt(), text(welcome, "rolle"),
+                    world == null || world.isJsonNull() ? null : world.getAsInt(), staff(text(welcome, "rolle")),
                     welcome.has("helfer") && welcome.get("helfer").getAsBoolean(),
                     box != null && box.isJsonObject() ? box.getAsJsonObject().get("ungelesen").getAsInt() : 0,
-                    welcome.has("hoehlen"));
+                    welcome.has("hoehlen"), functions(welcome.get("funktionen")));
         } catch (RuntimeException e) {
             return null;
         }
+    }
+
+    /** Was der Kartenserver zusätzlich kann ({@code funktionen:["gruppen",…]}); ältere nennen nichts. */
+    private static Set<String> functions(JsonElement list) {
+        Set<String> names = new HashSet<>();
+        if (list != null && list.isJsonArray()) {
+            for (JsonElement e : list.getAsJsonArray()) if (e.isJsonPrimitive()) names.add(e.getAsString());
+        }
+        return Set.copyOf(names);
     }
 
     private static Token token(JsonObject object) {

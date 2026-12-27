@@ -1,4 +1,5 @@
 {
+  "milosmap_waypoints.lifetime.left": "%s h left",
   "milosmap_waypoints.title": "Waypoints",
   "milosmap_waypoints.shown": "Show on the map",
   "milosmap_waypoints.not_connected": "Waypoints are there once you are connected to the map server (sharing on).",
@@ -97,5 +98,13 @@
   "milosmap_waypoints.symbol": "Symbol: %s",
   "key.milosmap_waypoints.open": "Open waypoints",
   "key.milosmap_waypoints.open_set": "Open chosen waypoint set",
-  "milosmap_waypoints.empty": "No waypoints yet."
+  "milosmap_waypoints.empty": "No waypoints yet.",
+  "milosmap_waypoints.members": "Members (comma separated)",
+  "milosmap_waypoints.people": "Members",
+  "milosmap_waypoints.menu.info": "Info",
+  "milosmap_waypoints.pictures": "Pictures (%s)",
+  "milosmap_waypoints.details": "More",
+  "milosmap_waypoints.less": "Less",
+  "milosmap_waypoints.plan": "Plan",
+  "milosmap_waypoints.no_tasks": "No tasks"
 }

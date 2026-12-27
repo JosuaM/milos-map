@@ -14,22 +14,27 @@ public final class MapMenu {
     public enum Kind { FREE, ZONE, POINT }
 
     /** {@code danger}: rot und unten abgesetzt; {@code coords}: die Koordinatenzeile oben. */
-    public record Entry(String id, Component label, Runnable action, boolean danger, boolean coords) {}
+    public record Entry(String id, Component label, Runnable action, boolean danger, boolean coords, boolean team) {}
 
     private final List<Entry> entries = new ArrayList<>();
     private Kind kind = Kind.FREE;
 
     public void add(String id, Component label, Runnable action) {
-        if (!has(id)) entries.add(new Entry(id, label, action, false, false));
+        if (!has(id)) entries.add(new Entry(id, label, action, false, false, false));
     }
 
     public void danger(String id, Component label, Runnable action) {
-        if (!has(id)) entries.add(new Entry(id, label, action, true, false));
+        if (!has(id)) entries.add(new Entry(id, label, action, true, false, false));
+    }
+
+    /** Markiert den Eintrag als Team-Funktion (orange). */
+    public void team(String id) {
+        entries.replaceAll(e -> e.id().equals(id) ? new Entry(e.id(), e.label(), e.action(), e.danger(), e.coords(), true) : e);
     }
 
     /** Die Koordinatenzeile; die erste gilt (ein Marker vor der freien Stelle). */
     public void coords(String words, Consumer<String> copy) {
-        if (!has("copy")) entries.add(new Entry("copy", Component.literal(words), () -> copy.accept(words), false, true));
+        if (!has("copy")) entries.add(new Entry("copy", Component.literal(words), () -> copy.accept(words), false, true, false));
     }
 
     /** Ein Marker geht vor der Zone. */

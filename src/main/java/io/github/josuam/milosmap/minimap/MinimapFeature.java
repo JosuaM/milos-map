@@ -84,6 +84,9 @@ public final class MinimapFeature implements Feature {
     }
 
     @Override
+    public String settingsSection() { return "game"; }
+
+    @Override
     public void settings(SidePanel panel) {
         panel.button("minimap", "target", "milosmap_minimap.settings",
                 () -> Minecraft.getInstance().setScreenAndShow(new MinimapScreen(panel.screen())));

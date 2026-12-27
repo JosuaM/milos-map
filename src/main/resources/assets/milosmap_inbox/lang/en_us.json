@@ -1,4 +1,9 @@
 {
+  "milosmap_inbox.find": "Search",
+  "milosmap_inbox.nothing": "Nothing found.",
+  "milosmap_inbox.only": "Only %s",
+  "milosmap_inbox.loading": "Loading … %s",
+  "milosmap_inbox.load_more": "Load more",
   "milosmap_inbox.title": "Inbox",
   "milosmap_inbox.inbox": "Inbox",
   "milosmap_inbox.sent": "Sent",
@@ -23,7 +28,6 @@
   "milosmap_inbox.was_sent": "Sent.",
   "milosmap_inbox.logged": "Looking is recorded.",
   "milosmap_inbox.load_all": "Load all messages",
-  "milosmap_inbox.partial": "First page only.",
   "milosmap_inbox.new_one": "New message from %s (/map mail)",
   "milosmap_inbox.new_many": "%s new messages in your inbox (/map mail)",
   "milosmap_inbox.help": "/map mail – inbox",

@@ -74,16 +74,15 @@ final class ZoomScene {
     }
 
     /**
-     * Die Seitenfelder: „Teilen“ (ein Knopf zeigt nach dem Klick seine neue Beschriftung) und die Suche mit Kopf und Clan-Tag
+     * Die Seitenfelder: „Verbinden“ (eigene Vollansicht) und die Suche mit Kopf und Clan-Tag
      * gegen einen nachgestellten Kartenserver auf diesem Rechner.
      */
     private static void menues(ClientGameTestContext ctx) {
-        ctx.runOnClient(mc -> ((MapScreen) mc.gui.screen()).open("share"));
+        ctx.setScreen(() -> new io.github.josuam.milosmap.share.ShareScreen());
         ctx.waitTicks(5);
-        ctx.takeScreenshot("teilen-1");
-        ctx.runOnClient(mc -> ((MapScreen) mc.gui.screen()).press("tempo", 0.5));
+        ctx.takeScreenshot("verbinden");
+        ctx.setScreen(MapScreen::new);
         ctx.waitTicks(5);
-        ctx.takeScreenshot("teilen-2-anderes-tempo");
         HttpServer server;
         try {
             server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);

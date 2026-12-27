@@ -1,5 +1,6 @@
 package io.github.josuam.milosmap.panel;
 
+import io.github.josuam.milosmap.Keep;
 import io.github.josuam.milosmap.waypoints.Points;
 import io.github.josuam.milosmap.Settings;
 import static io.github.josuam.milosmap.SidePanel.GAP;
@@ -22,21 +23,23 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.Consumer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.EditBox;
 
 /**
- * Die Verwaltung für Team und Besitzer, gegliedert wie im Web (bedienmodell §3): Übersicht, Spieler, Gebiete, Welten, Zugang.
+ * Die Verwaltung für Team und Besitzer über fast den ganzen Schirm, gegliedert wie im Web (bedienmodell §3): Übersicht,
+ * Spieler, Gebiete, Welten, Zugang, Protokoll; breit genug in zwei Spalten.
  * Alles geht über die Verwaltungsbefehle des Kartenservers; er prüft das Recht, hier wird nur gezeigt, was man darf.
  */
 public final class AdminPanel extends PanelTab {
     private static final int WHITE = GuiStyle.WHITE, MUTED = GuiStyle.MUTED, GOOD = GuiStyle.GOOD, BAD = GuiStyle.BAD;
-    private static final int MOST = 40;
+    private static final int MOST = 200;
     private static final String T = "milosmap_admin.";
 
-    private enum Section { OVERVIEW, PLAYERS, AREAS, WORLDS, ACCESS }
+    private enum Section { OVERVIEW, PLAYERS, AREAS, WORLDS, ACCESS, LOG }
 
     private enum Kind { LOCK, PUBLIC, DELETE }
 
@@ -61,7 +64,16 @@ public final class AdminPanel extends PanelTab {
     private boolean loading, tried;
     private String status = "";
     private int statusColor = MUTED;
-    private String name = "", uuid = "", discord = "", basis = "";
+    private String name = "", uuid = "", discord = "", discordName = "", basis = "";
+    /** Wer auf Zuordnung wartet und das Protokoll: erst geholt, wenn der Abschnitt offen ist. */
+    private List<JsonObject> readers, log;
+    private boolean loadingReaders, loadingLog;
+    private String logKind = "audit";
+    /** Neue Welt und Lobby. */
+    private String worldName = "", worldAddress = "", worldKey = "";
+    /** Ob zwei Spalten passen, wo die erste beginnt und wo der Abschnitt anfängt. */
+    private boolean two;
+    private int base, top, firstEnd;
     private String x1 = "", z1 = "", x2 = "", z2 = "", area = "", from = "", to = "";
     /** Ob eine Sperr- oder Löschzone auch die Oberfläche trifft. */
     private boolean surface = true;
@@ -80,6 +92,15 @@ public final class AdminPanel extends PanelTab {
     @Override
     public boolean available() { return ShareClient.rights() != null; }
 
+    @Override
+    public boolean wide() { return true; }
+
+    @Override
+    public boolean translucent() { return true; }
+
+    @Override
+    public boolean team() { return true; }
+
     private static boolean owner() { return "besitzer".equals(ShareClient.rights()); }
 
     /** Vom Menü der Karte: das gezogene Rechteck als Sperrzone, öffentliches Gebiet oder Löschzone. */
@@ -92,39 +113,87 @@ public final class AdminPanel extends PanelTab {
     @Override
     public void tick(SidePanel panel) {
         shownAt = System.currentTimeMillis();
+        keep();
+    }
+
+    private boolean restored;
+
+    /** Die getippten Felder, der Reihe nach wie in {@link #typed}. */
+    private static final String[] KEPT = {"name", "uuid", "discord", "discordName", "basis", "worldName", "worldAddress", "x1", "z1", "x2", "z2",
+            "area", "from", "to"};
+
+    private String[] typed() {
+        return new String[] {name, uuid, discord, discordName, basis, worldName, worldAddress, x1, z1, x2, z2, area, from, to};
+    }
+
+    private void restore() {
+        if (restored) return;
+        restored = true;
+        String[] v = typed();
+        for (int i = 0; i < KEPT.length; i++) if (v[i].isEmpty()) v[i] = Keep.get("admin." + KEPT[i]);
+        name = v[0];
+        uuid = v[1];
+        discord = v[2];
+        discordName = v[3];
+        basis = v[4];
+        worldName = v[5];
+        worldAddress = v[6];
+        x1 = v[7];
+        z1 = v[8];
+        x2 = v[9];
+        z2 = v[10];
+        area = v[11];
+        from = v[12];
+        to = v[13];
+    }
+
+    private void keep() {
+        if (!restored) return;
+        String[] v = typed();
+        for (int i = 0; i < KEPT.length; i++) Keep.put("admin." + KEPT[i], v[i]);
     }
 
     @Override
     public void leave(SidePanel panel) {
+        keep();
         drawing = null;
         editing = null;
+        readers = log = null;
     }
 
     @Override
     public void build(SidePanel panel) {
         this.panel = panel;
         shownAt = System.currentTimeMillis();
+        restore();
         if (prefill != null) take(prefill);
         drawing = section == Section.AREAS ? this : null;
         if (stand == null && !loading && !tried) load();
 
-        List<Section> sections = new ArrayList<>(List.of(Section.OVERVIEW, Section.PLAYERS, Section.AREAS, Section.WORLDS));
-        if (owner()) sections.add(Section.ACCESS);
-        else if (section == Section.ACCESS) section = Section.OVERVIEW;
-        for (int i = 0; i < sections.size(); i++) {
-            Section s = sections.get(i);
+        List<Section> sections = new ArrayList<>(List.of(Section.OVERVIEW, Section.PLAYERS, Section.AREAS, Section.WORLDS, Section.ACCESS));
+        if (owner()) sections.add(Section.LOG);
+        else if (section == Section.LOG) section = Section.OVERVIEW;
+        int count = sections.size(), each = Math.min(96, (panel.width() - 2 * PAD - (count - 1) * 3) / count);
+        int at = (panel.width() - count * each - (count - 1) * 3) / 2;
+        for (Section s : sections) {
             String id = s.name().toLowerCase(Locale.ROOT);
-            panel.choice("admin_" + id, T + "section." + id, s == section, () -> {
+            panel.buttonAt("admin_" + id, null, T + "section." + id, at, each, () -> {
                 section = s;
                 Settings.setOption("admin.section", s.name());
                 editing = null;
+                readers = log = null;
                 panel.unask();
                 panel.rebuild();
-            }, i % 2 == 1);
-            if (i % 2 == 1 || i == sections.size() - 1) panel.gap(ROW + GAP);
+            }, null, s == section);
+            at += each + 3;
         }
+        panel.gap(ROW + GAP);
+        two = panel.width() >= 2 * INNER + 3 * PAD;
+        base = two ? (panel.width() - 2 * INNER - 3 * PAD) / 2 : (panel.width() - INNER - 2 * PAD) / 2;
+        panel.column(base);
         if (!status.isEmpty()) panel.note(status, statusColor);
         panel.divider();
+        top = panel.y();
         if (stand == null) {
             panel.note(SidePanel.text(loading ? T + "loading" : T + "not_loaded"));
             if (!loading) panel.button("admin_reload", "refresh", T + "reload", this::reload, null);
@@ -136,7 +205,25 @@ public final class AdminPanel extends PanelTab {
             case AREAS -> areas();
             case WORLDS -> worlds();
             case ACCESS -> access();
+            case LOG -> protocol();
         }
+        panel.column(0);
+    }
+
+    /** Ab hier die zweite Spalte; passt sie nicht daneben, geht es darunter weiter. */
+    private void secondColumn() {
+        firstEnd = panel.y();
+        if (two) {
+            panel.moveTo(top);
+            panel.column(base + INNER + PAD);
+        } else {
+            panel.divider();
+        }
+    }
+
+    /** Nach der zweiten Spalte: die längere zählt fürs Rollen. */
+    private void endColumns() {
+        panel.moveTo(Math.max(firstEnd, panel.y()));
     }
 
     // ----- Übersicht ---------------------------------------------------------------------------------------------------------
@@ -154,6 +241,7 @@ public final class AdminPanel extends PanelTab {
             if (flag(p, "gesperrt")) banned++;
         }
         panel.note(SidePanel.text(T + "counts", players, online, banned));
+        panel.note(SidePanel.text(T + "numbers", list(stand, "team").size(), list(stand, "helfer").size(), list(stand, "mitglieder").size()));
         int open = stand.has("offen") ? stand.get("offen").getAsInt() : 0;
         if (open > 0) panel.note(SidePanel.text(T + "open", open), 0xFFFFD060);
         if (!text(stand, "wartet").isEmpty()) {
@@ -161,21 +249,23 @@ public final class AdminPanel extends PanelTab {
             panel.button("admin_continue", "refresh", T + "continue", () -> run(Manage.cmd("weiter")), null);
         }
         panel.button("admin_reload", "refresh", T + "reload", this::reload, null);
+        secondColumn();
         panel.heading(T + "changes");
         List<JsonObject> changes = list(stand, "verlauf");
-        for (int i = 0; i < Math.min(8, changes.size()); i++) {
+        for (int i = 0; i < Math.min(20, changes.size()); i++) {
             JsonObject c = changes.get(i);
             int x = c.get("x").getAsInt(), z = c.get("z").getAsInt();
             String when = MilosMapClient.clock(c.get("zeit").getAsLong() / 1000);
             panel.button("admin_change" + i, null, when + "  " + text(c, "name") + "  " + x + " " + z, () -> jump(x, z), null);
         }
         if (changes.isEmpty()) panel.note(SidePanel.text(T + "nothing"));
+        endColumns();
     }
 
     // ----- Spieler -----------------------------------------------------------------------------------------------------------
 
     private void players() {
-        EditBox[] filled = new EditBox[2];
+        EditBox[] filled = new EditBox[3];
         panel.textBox(T + "name", name, 16, t -> {
             if (!t.equals(name) && !uuid.isEmpty()) {
                 // Discord-ID und Basis stammen vom angeklickten Spieler: nicht auf den nächsten Namen übertragen.
@@ -194,11 +284,13 @@ public final class AdminPanel extends PanelTab {
         if (!is.isEmpty()) panel.note(String.join(" · ", is), WHITE);
         filled[0] = field("discord", discord, 20, t -> discord = t.trim());
         filled[1] = field("basis", basis, 80, t -> basis = t);
+        filled[2] = field("discord_name", discordName, 64, t -> discordName = t);
         panel.button("admin_member_save", "add", T + "member_save", () -> withPlayer(id -> {
             JsonObject c = player("mitglied", id);
             // Nur was ausgefüllt ist, ändert sich; eine leere Discord-ID trennt nicht aus Versehen.
             if (!discord.isEmpty()) c.addProperty("discord", discord);
             if (!basis.isEmpty()) c.addProperty("basis", basis);
+            if (!discordName.isEmpty()) c.addProperty("discordName", discordName);
             run(c);
         }), null);
         panel.halfButton("admin_helper_add", null, T + "helper_add", () -> withPlayer(id -> helper(id, true)), null, false);
@@ -206,21 +298,25 @@ public final class AdminPanel extends PanelTab {
         panel.gap(ROW + GAP);
         if (owner()) {
             panel.halfButton("admin_team_add", null, T + "team_add", () -> withPlayer(id -> run(player("team", id))), null, false);
+            panel.team();
             panel.halfButton("admin_team_remove", null, T + "team_remove", () -> withPlayer(id -> run(player("team_weg", id))), null, true);
+            panel.team();
             panel.gap(ROW + GAP);
         }
-        people("team", T + "list.team");
-        people("helfer", T + "list.helpers");
-        people("mitglieder", T + "list.members");
-        List<JsonObject> banned = new ArrayList<>();
-        for (JsonObject p : list(stand, "spieler")) if (flag(p, "gesperrt")) banned.add(p);
-        people(banned, "banned", T + "list.banned");
         panel.divider();
         panel.heading(T + "dangerous");
         panel.confirmed("admin_member_remove", "clear", T + "member_remove", () -> withPlayer(id -> run(player("mitglied_weg", id))));
         panel.confirmed("admin_ban", "lock", T + "ban", () -> withPlayer(id -> run(player("sperren", id))));
         panel.button("admin_unban", null, T + "unban", () -> withPlayer(id -> run(player("entsperren", id))), null);
         panel.confirmed("admin_revert", "eraser", T + "revert", () -> withPlayer(id -> run(player("zuruecknehmen", id))));
+        secondColumn();
+        people("team", T + "list.team");
+        people("helfer", T + "list.helpers");
+        people("mitglieder", T + "list.members");
+        List<JsonObject> banned = new ArrayList<>();
+        for (JsonObject p : list(stand, "spieler")) if (flag(p, "gesperrt")) banned.add(p);
+        people(banned, "banned", T + "list.banned");
+        endColumns();
     }
 
     /** Wie {@code textBox}, gibt das Feld aber zurück, damit es sich leeren lässt, ohne neu aufzubauen. */
@@ -246,6 +342,7 @@ public final class AdminPanel extends PanelTab {
                 uuid = text(p, "uuid");
                 discord = text(p, "discord");
                 basis = text(p, "basis");
+                discordName = text(p, "discordName");
                 panel.rebuild();
             }, null);
         }
@@ -344,13 +441,14 @@ public final class AdminPanel extends PanelTab {
             case PUBLIC -> panel.button("admin_create", "add", editing == null ? T + "create_public" : T + "save_public", this::createPublic, null);
             case DELETE -> panel.confirmed("admin_create", "eraser", T + "create_delete", this::createDelete);
         }
-        panel.divider();
+        secondColumn();
         panel.heading(T + "existing");
         switch (kind) {
             case LOCK -> locks();
             case PUBLIC -> publicAreas();
             case DELETE -> deletions();
         }
+        endColumns();
     }
 
     private void kindChoice(Kind k, boolean right) {
@@ -574,13 +672,30 @@ public final class AdminPanel extends PanelTab {
     private void worlds() {
         JsonArray worlds = allWorlds();
         JsonObject current = currentWorld(worlds);
-        for (JsonElement e : worlds) {
-            JsonObject w = e.getAsJsonObject();
+        for (int i = 0; i < worlds.size(); i++) {
+            int at = i;
+            JsonObject w = worlds.get(i).getAsJsonObject();
             List<String> addresses = new ArrayList<>();
             for (JsonElement a : w.getAsJsonArray("adressen")) addresses.add(a.getAsString());
             boolean here = current != null && current.get("id").equals(w.get("id"));
             panel.note(SidePanel.text(T + "world", text(w, "name"), w.getAsJsonArray("gebiete").size()), here ? GOOD : WHITE);
             panel.note(String.join(", ", addresses));
+            String key = text(w, "kennung");
+            if (owner() && !key.isEmpty() && !addresses.isEmpty()) {
+                panel.toggle("admin_world_auto" + i, T + "world_auto", () -> flag(w, "entdecken"), () -> {
+                    JsonObject c = Manage.cmd("entdecken");
+                    c.addProperty("adresse", addresses.getFirst());
+                    c.addProperty("kennung", key);
+                    c.addProperty("an", !flag(w, "entdecken"));
+                    run(c);
+                });
+                panel.team();
+            }
+            panel.confirmed("admin_world_remove" + i, "clear", T + "world_remove", () -> {
+                JsonArray rest = allWorlds().deepCopy();
+                rest.remove(at);
+                setWorlds(rest);
+            });
         }
         if (worlds.isEmpty()) panel.note(SidePanel.text(T + "nothing"));
         panel.button("admin_areas_of", "rect", T + "areas_of", () -> {
@@ -588,31 +703,179 @@ public final class AdminPanel extends PanelTab {
             kind = Kind.PUBLIC;
             panel.rebuild();
         }, null);
+        secondColumn();
+        // Server und Kennung der Welt, in der du stehst, sind schon eingetragen.
+        if (worldAddress.isEmpty() && ShareClient.currentServer() != null) worldAddress = ShareClient.currentServer();
+        if (worldKey.isEmpty() && ShareClient.currentWorld() != null) worldKey = ShareClient.currentWorld();
+        panel.heading(T + "world_new");
+        field("world_name", worldName, 60, t -> worldName = t);
+        field("world_address", worldAddress, 100, t -> worldAddress = t.trim());
+        field("world_key", worldKey, 120, t -> worldKey = t.trim());
+        panel.button("admin_world_add", "add", T + "world_add", () -> {
+            if (worldName.isBlank() || worldAddress.isBlank()) {
+                say(SidePanel.text(T + "world_need"), BAD);
+                return;
+            }
+            JsonArray all = allWorlds().deepCopy();
+            JsonObject w = new JsonObject();
+            w.addProperty("name", worldName.strip());
+            // Jede weitere Welt bekommt ihren eigenen Platz auf dem Server, damit sie sich nicht unter die erste mischt.
+            w.addProperty("praefix", all.isEmpty() ? "" : "w" + prefix());
+            w.addProperty("kennung", worldKey);
+            JsonArray addresses = new JsonArray();
+            addresses.add(worldAddress);
+            w.add("adressen", addresses);
+            w.add("gebiete", new JsonArray());
+            all.add(w);
+            worldName = "";
+            setWorlds(all);
+        }, null);
         panel.note(SidePanel.text(T + "lobby_note"));
         panel.confirmed("admin_lobby", "lock", T + "lobby", () -> {
-            Manage.lobby();
-            say(SidePanel.text(T + "in_chat"), MUTED);
+            if (worldAddress.isBlank() || worldKey.isBlank()) {
+                say(SidePanel.text(T + "world_need"), BAD);
+                return;
+            }
+            JsonObject c = Manage.cmd("lobby");
+            c.addProperty("adresse", worldAddress);
+            c.addProperty("kennung", worldKey);
+            run(c);
         });
+        endColumns();
+    }
+
+    private static String prefix() {
+        StringBuilder random = new StringBuilder();
+        for (int i = 0; i < 6; i++) random.append((char) ('a' + ThreadLocalRandom.current().nextInt(26)));
+        return random.toString();
     }
 
     private void access() {
-        panel.note(SidePanel.text(T + "discover_note"));
-        panel.halfButton("admin_discover_on", null, T + "discover_on", () -> {
-            Manage.discover(true);
-            say(SidePanel.text(T + "in_chat"), MUTED);
-        }, null, false);
-        panel.halfButton("admin_discover_off", null, T + "discover_off", () -> {
-            Manage.discover(false);
-            say(SidePanel.text(T + "in_chat"), MUTED);
-        }, null, true);
+        if (owner()) {
+            panel.note(SidePanel.text(T + "discover_note"));
+            panel.halfButton("admin_discover_on", null, T + "discover_on", () -> {
+                Manage.discover(true);
+                say(SidePanel.text(T + "in_chat"), MUTED);
+            }, null, false);
+            panel.team();
+            panel.halfButton("admin_discover_off", null, T + "discover_off", () -> {
+                Manage.discover(false);
+                say(SidePanel.text(T + "in_chat"), MUTED);
+            }, null, true);
+            panel.gap(ROW + GAP);
+            panel.divider();
+            panel.heading(T + "dangerous");
+            panel.note(SidePanel.text(T + "key_note"));
+            panel.confirmed("admin_key", "lock", T + "new_key", () -> {
+                Manage.key();
+                say(SidePanel.text(T + "in_chat"), MUTED);
+            });
+            panel.team();
+            secondColumn();
+        } else {
+            firstEnd = panel.y();
+        }
+        panel.heading(T + "waiting");
+        if (readers == null) {
+            loadReaders();
+            panel.note(SidePanel.text(T + "loading"));
+        } else {
+            int shown = 0;
+            for (JsonObject r : readers) {
+                if (text(r, "status").equals("eingetragen")) continue;
+                boolean refused = text(r, "status").equals("abgelehnt");
+                String id = text(r, "discord"), called = text(r, "name").isEmpty() ? id : text(r, "name");
+                panel.note(refused ? SidePanel.text(T + "refused", called) : called, refused ? MUTED : WHITE);
+                panel.halfButton("admin_assign" + shown, null, T + "assign", () -> {
+                    discord = id;
+                    discordName = text(r, "name");
+                    name = uuid = basis = "";
+                    section = Section.PLAYERS;
+                    panel.rebuild();
+                }, null, false);
+                panel.halfButton("admin_refuse" + shown, null, T + (refused ? "unrefuse" : "refuse"), () -> {
+                    JsonObject c = Manage.cmd("webleser_ablehnen");
+                    c.addProperty("discord", id);
+                    c.addProperty("an", !refused);
+                    readers = null;
+                    run(c);
+                }, null, true);
+                panel.gap(ROW + GAP);
+                shown++;
+            }
+            if (shown == 0) panel.note(SidePanel.text(T + "nothing"));
+        }
+        endColumns();
+    }
+
+    private void loadReaders() {
+        if (loadingReaders) return;
+        var asking = Manage.ask(Manage.cmd("webleser"));
+        if (asking == null) return;
+        loadingReaders = true;
+        asking.whenComplete((answer, error) -> Minecraft.getInstance().execute(() -> {
+            loadingReaders = false;
+            readers = list(answer, "webleser");
+            refresh();
+        }));
+    }
+
+    // ----- Protokoll (nur Besitzer und Admins) -------------------------------------------------------------------------------
+
+    private void protocol() {
+        panel.choice("admin_log_audit", T + "log.audit", logKind.equals("audit"), () -> chooseLog("audit"), false);
+        panel.choice("admin_log_views", T + "log.views", logKind.equals("einsichten"), () -> chooseLog("einsichten"), true);
         panel.gap(ROW + GAP);
-        panel.divider();
-        panel.heading(T + "dangerous");
-        panel.note(SidePanel.text(T + "key_note"));
-        panel.confirmed("admin_key", "lock", T + "new_key", () -> {
-            Manage.key();
-            say(SidePanel.text(T + "in_chat"), MUTED);
-        });
+        if (log == null) {
+            loadLog();
+            panel.note(SidePanel.text(T + "loading"));
+            return;
+        }
+        for (int i = 0; i < Math.min(MOST, log.size()); i++) {
+            JsonObject e = log.get(i);
+            String when = e.has("zeit") ? MilosMapClient.clock(e.get("zeit").getAsLong() / 1000) : "";
+            if (logKind.equals("audit")) {
+                JsonObject who = object(e, "akteur"), target = object(e, "ziel");
+                String done = text(e, "was"), key = T + "log." + done;
+                String words = SidePanel.text(key);
+                panel.note(when + "  " + (who == null ? "Server" : text(who, "name")) + ": " + (words.equals(key) ? done : words)
+                        + (target == null ? "" : " " + nameOf(text(target, "uuid"))), WHITE);
+            } else {
+                JsonObject who = object(e, "wer");
+                List<String> whose = new ArrayList<>();
+                if (e.has("wessen") && e.get("wessen").isJsonArray()) for (JsonObject p : list(e, "wessen")) whose.add(text(p, "name"));
+                panel.note(when + "  " + SidePanel.text(T + (text(e, "art").equals("postfach") ? "log.mail" : "log.trail"),
+                        who == null ? "?" : text(who, "name"), whose.isEmpty() ? SidePanel.text(T + "log.everyone") : String.join(", ", whose)), WHITE);
+            }
+        }
+        if (log.isEmpty()) panel.note(SidePanel.text(T + "nothing"));
+    }
+
+    private void chooseLog(String which) {
+        logKind = which;
+        log = null;
+        panel.rebuild();
+    }
+
+    private String nameOf(String id) {
+        if (id.isEmpty()) return "";
+        for (String field : new String[] {"mitglieder", "spieler", "team", "helfer"}) {
+            for (JsonObject p : list(stand, field)) if (text(p, "uuid").equals(id)) return text(p, "name");
+        }
+        return id;
+    }
+
+    private void loadLog() {
+        if (loadingLog) return;
+        String asked = logKind;
+        var asking = Manage.ask(Manage.cmd(asked));
+        if (asking == null) return;
+        loadingLog = true;
+        asking.whenComplete((answer, error) -> Minecraft.getInstance().execute(() -> {
+            loadingLog = false;
+            if (asked.equals(logKind)) log = list(answer, asked);
+            refresh();
+        }));
     }
 
     // ----- Fragen und Antworten ----------------------------------------------------------------------------------------------

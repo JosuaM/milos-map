@@ -3,6 +3,8 @@ package io.github.josuam.milosmap.test;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.mojang.blaze3d.platform.InputConstants;
+import com.sun.net.httpserver.HttpServer;
+import io.github.josuam.milosmap.GalleryScreen;
 import io.github.josuam.milosmap.MilosMapClient;
 import io.github.josuam.milosmap.MapScreen;
 import io.github.josuam.milosmap.Settings;
@@ -11,11 +13,18 @@ import io.github.josuam.milosmap.core.ImageRenderer;
 import io.github.josuam.milosmap.feature.Requests;
 import io.github.josuam.milosmap.search.LastSeen;
 import io.github.josuam.milosmap.share.Members;
+import io.github.josuam.milosmap.share.ShareClient;
 import io.github.josuam.milosmap.share.ShareConfig;
 import io.github.josuam.milosmap.share.core.Sender;
+import java.awt.Color;
+import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import javax.imageio.ImageIO;
+import java.net.InetSocketAddress;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.List;
@@ -65,6 +74,8 @@ final class BedienungScene {
             search(ctx, pos);
             mail(ctx);
             deaths(ctx);
+            fullViews(ctx);
+            webGallery(ctx);
             drawing(ctx);
             render(ctx, pos);
             keeping(ctx);
@@ -173,6 +184,95 @@ final class BedienungScene {
         press(ctx, "mail_reply");
         ctx.takeScreenshot("bedienung-9-post-schreiben");
         ctx.setScreen(() -> null);
+    }
+
+    /** Die Vollansichten: Einstellungen (mit Suche), Verwaltung, Verbinden, Post „Alle“ und die Laufzeit eines geteilten Sets. */
+    private static void fullViews(ClientGameTestContext ctx) {
+        ctx.runOnClient(mc -> {
+            ShareClient.rightsForTest = "besitzer";
+            ShareClient.manageForTest = command -> {
+                JsonObject answer = ok();
+                for (String list : new String[] {"mitglieder", "helfer", "sperren", "gebiete"}) answer.add(list, new JsonArray());
+                // Wie die echte Antwort erst später, nicht noch während der Reiter gebaut wird.
+                return CompletableFuture.supplyAsync(() -> answer, CompletableFuture.delayedExecutor(50, java.util.concurrent.TimeUnit.MILLISECONDS));
+            };
+        });
+        for (String tab : new String[] {"settings", "admin"}) {
+            ctx.setScreen(() -> new MapScreen(tab));
+            ctx.waitTicks(20);
+            ctx.takeScreenshot("bedienung-20-" + tab);
+            if (tab.equals("admin")) {
+                for (String section : new String[] {"players", "areas", "worlds", "access"}) {
+                    press(ctx, "admin_" + section);
+                    ctx.takeScreenshot("bedienung-20-admin-" + section);
+                }
+                press(ctx, "admin_overview");
+            }
+            ctx.setScreen(() -> null);
+        }
+        ctx.runOnClient(mc -> {
+            ShareClient.rightsForTest = null;
+            ShareClient.manageForTest = null;
+        });
+        ctx.setScreen(() -> new io.github.josuam.milosmap.share.ShareScreen());
+        ctx.waitTicks(15);
+        ctx.takeScreenshot("bedienung-21-verbinden");
+        ctx.setScreen(() -> new MapScreen("inbox"));
+        ctx.waitTicks(15);
+        press(ctx, "mail_all");
+        ctx.takeScreenshot("bedienung-22-post-alle");
+        ctx.setScreen(() -> new MapScreen("waypoints"));
+        ctx.waitTicks(15);
+        press(ctx, "wp_set_S26");
+        ctx.takeScreenshot("bedienung-23-set-laufzeit");
+        press(ctx, "wp_lifetime_s26set");
+        ctx.setScreen(() -> null);
+    }
+
+    /** Die Galerie lädt die Projekte einer (hier nachgestellten) Webseite. */
+    private static void webGallery(ClientGameTestContext ctx) {
+        HttpServer server;
+        try {
+            server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+            BufferedImage image = new BufferedImage(320, 200, BufferedImage.TYPE_INT_RGB);
+            Graphics2D paint = image.createGraphics();
+            paint.setColor(new Color(0x3A7A4A));
+            paint.fillRect(0, 0, 320, 200);
+            paint.setColor(Color.ORANGE);
+            paint.fillRect(60, 60, 200, 80);
+            paint.dispose();
+            ByteArrayOutputStream png = new ByteArrayOutputStream();
+            ImageIO.write(image, "png", png);
+            server.createContext("/", exchange -> {
+                String path = exchange.getRequestURI().getPath();
+                byte[] body = path.endsWith("galerie.html") ? "<script>const ALBEN = [[\"test\", \"2026\"]];</script>".getBytes(StandardCharsets.UTF_8)
+                        : path.endsWith("test.html") ? ("<div class=\"top-text\"><h1>Testprojekt</h1><p>Drei Bilder.</p></div>"
+                                + "<script src=\"g.js\" data-bilder=\"../bilder/b\" data-anzahl=\"3\"></script>").getBytes(StandardCharsets.UTF_8)
+                        : png.toByteArray();
+                exchange.sendResponseHeaders(200, body.length);
+                try (var out = exchange.getResponseBody()) {
+                    out.write(body);
+                }
+            });
+            server.start();
+        } catch (IOException e) {
+            throw new AssertionError(e);
+        }
+        try {
+            GalleryScreen.sourceForTest = URI.create("http://127.0.0.1:" + server.getAddress().getPort() + "/seiten/galerie.html");
+            ctx.setScreen(() -> new GalleryScreen(null));
+            ctx.waitTicks(10);
+            ctx.runOnClient(mc -> ((GalleryScreen) mc.gui.screen()).showWeb(true));
+            ctx.waitTicks(40);
+            ctx.takeScreenshot("bedienung-24-galerie-webseite");
+            ctx.runOnClient(mc -> ((GalleryScreen) mc.gui.screen()).press(0));
+            ctx.waitTicks(40);
+            ctx.takeScreenshot("bedienung-25-galerie-projekt");
+            ctx.setScreen(() -> null);
+        } finally {
+            GalleryScreen.sourceForTest = null;
+            server.stop(0);
+        }
     }
 
     private static void deaths(ClientGameTestContext ctx) {

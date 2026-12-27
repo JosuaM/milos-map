@@ -1,4 +1,9 @@
 {
+  "milosmap_inbox.find": "Suchen",
+  "milosmap_inbox.nothing": "Nichts gefunden.",
+  "milosmap_inbox.only": "Nur %s",
+  "milosmap_inbox.loading": "Lade … %s",
+  "milosmap_inbox.load_more": "Mehr laden",
   "milosmap_inbox.title": "Postfach",
   "milosmap_inbox.inbox": "Eingang",
   "milosmap_inbox.sent": "Gesendet",
@@ -23,7 +28,6 @@
   "milosmap_inbox.was_sent": "Gesendet.",
   "milosmap_inbox.logged": "Einsicht wird vermerkt.",
   "milosmap_inbox.load_all": "Alle Nachrichten laden",
-  "milosmap_inbox.partial": "Nur die erste Seite.",
   "milosmap_inbox.new_one": "Neue Nachricht von %s (/map mail)",
   "milosmap_inbox.new_many": "%s neue Nachrichten im Postfach (/map mail)",
   "milosmap_inbox.help": "/map mail – Postfach",

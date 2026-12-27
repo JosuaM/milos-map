@@ -6,6 +6,9 @@ import io.github.josuam.milosmap.core.Tracks;
 import io.github.josuam.milosmap.daynight.DayNightFeature;
 import io.github.josuam.milosmap.drawing.DrawingFeature;
 import io.github.josuam.milosmap.search.MapSearch;
+import io.github.josuam.milosmap.share.ShareScreen;
+import io.github.josuam.milosmap.share.ShareConfig;
+import io.github.josuam.milosmap.share.Discovery;
 import io.github.josuam.milosmap.panel.PicturePanel;
 import io.github.josuam.milosmap.waypoints.Points;
 import net.minecraft.client.input.CharacterEvent;
@@ -61,6 +64,8 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
             RIGHT = InputConstants.MOUSE_BUTTON_RIGHT;
     private static final int UI_TOP = 6, ICON = 20, ICON_GAP = 4, DROP_X = 6;
     /** Die Spalte rechts von unten nach oben; die Ecke darunter gehört dem kleinen Knopf für den Rest. */
+    /** Höhe des Verbindungsvorschlags unter der Suche. */
+    private static final int OFFER = 22;
     private static final List<String> RAIL = List.of("waypoints", "tasks", "draw", "inbox", "admin", "stats");
     private static final List<String> MORE = List.of("share", "settings", "help", "deaths", "gallery");
     /** Die unterste Stelle der Spalte liegt so viel höher als die Ecke. */
@@ -374,7 +379,7 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
     }
 
     private boolean railAvailable(String id) {
-        if (id.equals("draw")) return Settings.enabled && MilosMapClient.store() != null && Members.member();
+        if (id.equals("draw")) return Settings.enabled && MilosMapClient.store() != null;
         if (id.equals("stats")) return Settings.enabled && io.github.josuam.milosmap.stats.StatsFeature.offered();
         return panel.tabs().stream().anyMatch(t -> t.id().equals(id));
     }
@@ -693,7 +698,9 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
 
         boolean wide = panel.section() != null && panel.section().wide();
         search.setVisible(!wide);
+        search.lift(offerWidth() == 0 ? 0 : OFFER);
         if (!wide) {
+            drawOffer(g, mx, my);
             drawBottomLine(g, mx, my, viewed);
             drawInfo(g, mx, my);
             drawLayerDropdown(g, mx, my);
@@ -730,6 +737,30 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
     }
 
     /** Status und Hinweis neben dem Suchfeld; die Mini-Zeile darüber. */
+    /** Wie breit der Vorschlag „Mit … verbinden“ ist; 0, solange es keinen gibt. */
+    private int offerWidth() {
+        String[] offer = Discovery.offer();
+        return offer == null ? 0 : Math.max(MapSearch.WIDTH, font.width(SidePanel.text("milos_map.discover.website", offer[2])) + 30);
+    }
+
+    private void drawOffer(GuiGraphicsExtractor g, int mx, int my) {
+        String[] offer = Discovery.offer();
+        if (offer == null) return;
+        int y = height - MapSearch.BOTTOM - 20, w = offerWidth();
+        GuiStyle.button(g, MapSearch.LEFT, y, w, 20, inside(mx, my, MapSearch.LEFT, y, w, 20), true);
+        Icons.draw(g, "share", MapSearch.LEFT + 5, y + 4);
+        g.text(font, SidePanel.text("milos_map.discover.website", offer[2]), MapSearch.LEFT + 24, y + 6, GuiStyle.WHITE);
+    }
+
+    private boolean clickOffer(double x, double y) {
+        String[] offer = Discovery.offer();
+        if (offer == null || panel.section() != null && panel.section().wide()
+                || !inside(x, y, MapSearch.LEFT, height - MapSearch.BOTTOM - 20, offerWidth(), 20)) return false;
+        GuiStyle.clickSound();
+        Discovery.join(offer[0], offer[1]);
+        return true;
+    }
+
     private void drawBottomLine(GuiGraphicsExtractor g, int mx, int my, String viewed) {
         String statusText = MilosMapClient.renderLine().getString();
         Component guide = Guide.line();
@@ -742,7 +773,7 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
             g.fill(x, 30, x + w, 44, 0xC0000000);
             g.text(font, words, x + 5, 33, 0xFF80E090);
         }
-        int from = MapSearch.LEFT + MapSearch.WIDTH + 4, room = width - from - SidePanel.RAIL - 8;
+        int from = MapSearch.LEFT + Math.max(MapSearch.WIDTH, offerWidth()) + 4, room = width - from - SidePanel.RAIL - 8;
         first = font.plainSubstrByWidth(first, Math.max(20, room));
         int y = height - 17;
         // Eine eigene Zeile: Mini bleibt an, andere Meldungen kommen und gehen.
@@ -987,10 +1018,15 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
         for (int bz = z1; bz <= z2; bz++) for (int bx = x1; bx <= x2; bx++) MapTextures.warmPiece(store, layer, bx, bz, px);
     }
 
+    /** Die Rahmen der Gebiete („Insel Ozean“ …) sind aus, bis sie bei „Verbinden“ eingeschaltet werden. */
+    public static boolean areaFrames() {
+        return "on".equals(Settings.option("areas.frames", "off"));
+    }
+
     /** The areas the server takes blocks from: a green frame and, when there is room, their name. */
     private void drawLiveAreas(GuiGraphicsExtractor g, String layer) {
         Worlds.World world = liveWorld;
-        if (world == null) return;
+        if (world == null || !areaFrames()) return;
         for (Worlds.Area area : world.areas()) {
             if (!areaOnLayer(area, layer) || nested(area, world.areas())) continue;
             int sx0 = (int) Math.round(blockToScreenX(Math.min(area.x1(), area.x2())));
@@ -1318,7 +1354,12 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
     private List<String> moreItems() {
         List<String> items = new ArrayList<>();
         for (String id : MORE) {
-            if (id.equals("gallery") ? MilosMapClient.store() != null : panel.tabs().stream().anyMatch(t -> t.id().equals(id))) items.add(id);
+            boolean there = switch (id) {
+                case "gallery" -> MilosMapClient.store() != null;
+                case "share" -> true;
+                default -> panel.tabs().stream().anyMatch(t -> t.id().equals(id));
+            };
+            if (there) items.add(id);
         }
         return items;
     }
@@ -1346,6 +1387,7 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
             boolean over = inside(mx, my, at[0], at[1], ICON, ICON);
             GuiStyle.iconButton(g, at[0], at[1], tab.symbol(), over, panel.shows(tab));
             tab.decorate(g, at[0], at[1]);
+            if (tab.team()) GuiStyle.teamMark(g, at[0], at[1], ICON);
             if (over) tip = text(tab.titleKey());
         }
         int[] corner = corner();
@@ -1356,24 +1398,36 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
             g.fill(corner[0], corner[1], corner[0] + ICON, corner[1] + ICON, 0x60101010);
             Icons.draw(g, "dots", corner[0] + 4, corner[1] + 4);
         }
-        PanelTab share = tab("share");
-        if (share != null && !moreOpen) share.decorate(g, corner[0], corner[1]);
+        if (!moreOpen) connectionDot(g, corner[0], corner[1]);
         if (moreOpen) {
             List<String> items = moreItems();
             for (int i = 0; i < items.size(); i++) {
                 int x = corner[0] - (i + 1) * (ICON + ICON_GAP);
                 boolean hover = inside(mx, my, x, corner[1], ICON, ICON);
                 PanelTab tab = tab(items.get(i));
-                GuiStyle.iconButton(g, x, corner[1], tab == null ? "gallery" : tab.symbol(), hover, tab != null && panel.shows(tab));
+                boolean connect = items.get(i).equals("share");
+                GuiStyle.iconButton(g, x, corner[1], tab != null ? tab.symbol() : connect ? "share" : "gallery", hover, tab != null && panel.shows(tab));
                 if (tab != null) tab.decorate(g, x, corner[1]);
-                if (hover) tip = tab == null ? text("milos_map.button.gallery") : text(tab.titleKey());
+                if (connect) connectionDot(g, x, corner[1]);
+                if (hover) tip = tab != null ? text(tab.titleKey()) : text(connect ? "milos_map.share.title" : "milos_map.button.gallery");
             }
         }
         if (tip != null) GuiStyle.tooltip(g, font, tip, mx - font.width(tip) - 12, my - 6, width, height);
     }
 
+    /** Der Punkt am Symbol: grün, solange gesendet wird, gelb verbunden ohne Gebiet, grau aus. */
+    private static void connectionDot(GuiGraphicsExtractor g, int x, int y) {
+        int dot = ShareClient.working() ? 0xFF40E060 : ShareConfig.enabled ? 0xFFE0C040 : 0xFF707070;
+        g.fill(x + 14, y + 14, x + 18, y + 18, dot);
+        g.outline(x + 13, y + 13, 6, 6, 0xFF101010);
+    }
+
     private boolean pressRail(String id) {
         moreOpen = false;
+        if (id.equals("share")) {
+            Minecraft.getInstance().setScreenAndShow(new ShareScreen(this));
+            return true;
+        }
         if (id.equals("gallery")) {
             if (MilosMapClient.store() == null) return false;
             Minecraft.getInstance().setScreenAndShow(new GalleryScreen(this));
@@ -1775,6 +1829,7 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
             boolean over = inside(mx, my, menuX + 1, top, menuW - 2, MENU_ROW);
             if (e.danger()) g.fill(menuX + 2, top, menuX + menuW - 2, top + MENU_ROW, over ? 0x80C04040 : 0x40A03030);
             else if (over) g.fill(menuX + 2, top, menuX + menuW - 2, top + MENU_ROW, 0x60607890);
+            if (e.team()) GuiStyle.teamMark(g, menuX + 1, top, MENU_ROW);
             if (e.coords()) {
                 g.text(font, e.label(), menuX + 7, top + 4, GuiStyle.ACCENT);
                 Icons.draw(g, "copy", menuX + menuW - 17, top + 2);
@@ -1824,6 +1879,7 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
             setFocused(null);
             return true;
         }
+        if (clickOffer(e.x(), e.y())) return true;
         if (search.contains(e.x(), e.y())) {
             if (e.button() != LEFT) return true;
             if (!search.click(e.x(), e.y())) setFocused(search.field());
