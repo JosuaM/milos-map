@@ -49,6 +49,9 @@ public interface Feature {
 
     default boolean keyPressed(MapView view, KeyEvent event) { return false; }
 
+    /** Ein Linksklick auf die Karte ohne Ziehen; {@code true}: er gehört dieser Funktion. */
+    default boolean clicked(MapView view, double x, double y) { return false; }
+
     /** Im Spiel, ohne offenen Schirm (angepinnte Aufgaben etwa); auch im Mini-Modus. */
     default void hud(GuiGraphicsExtractor g) {}
 

@@ -360,11 +360,22 @@ public final class TaskFeature implements Feature {
             view.open("tasks");
             view.rebuild();
         });
+        Tasks.Task task = at.dragged() ? null : taskAt(view, at.screenX(), at.screenY());
         Tasks.Death death = deathAt(view, at.screenX(), at.screenY());
+        if (task != null || death != null) {
+            menu.kind(MapMenu.Kind.POINT);
+            String words = task != null ? task.place()[0] + " " + task.place()[1] : death.x() + " " + death.y() + " " + death.z();
+            menu.coords(words, clipboard -> copy(view, clipboard));
+        }
         if (death != null && (Members.team() || death.playerId().equals(me()))) {
             menu.danger("death_delete", Component.translatable(T + "menu.death_delete"), () ->
                     Requests.send(Requests.request("loeschen", "death", death.object()), answer -> {}, problem -> say(problem, ChatFormatting.RED)));
         }
+    }
+
+    static void copy(MapView view, String words) {
+        Minecraft.getInstance().keyboardHandler.setClipboard(words);
+        view.toast(Component.translatable("milosmap_waypoints.copied", words).getString());
     }
 
     // ----- Angepinnt ---------------------------------------------------------------------------------------------------------

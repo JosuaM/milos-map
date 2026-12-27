@@ -351,6 +351,7 @@ public class MilosMapClientTest implements FabricClientGameTest {
         // Erst nach dem Schreiben der Messwerte: diese Prüfungen belasten die Mod und würden die Zahlen verfälschen.
         checkRobustness(ctx);
         GeruestScene.run(ctx);
+        WegpunktScene.run(ctx);
         MeldungScene.run(ctx);
         MinimapScene.run(ctx);
         RadarScene.run(ctx);

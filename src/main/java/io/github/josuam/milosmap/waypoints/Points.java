@@ -27,7 +27,7 @@ public final class Points {
     public record Pos(int x, Integer y, int z) {}
 
     /** Ein Wegpunkt. {@code stored}: was gespeichert ist; gekoppelt ist das nur eine der beiden Seiten. */
-    public record Point(String id, String group, String title, int rev, Integer world, Map<String, Pos> stored, boolean coupled, String color) {
+    public record Point(String id, String group, String title, int rev, Integer world, Map<String, Pos> stored, boolean coupled, String color, String icon) {
         /** Die Stelle in dieser Dimension, gerechnet wie beim Portal; {@code null}, wenn es den Punkt dort nicht gibt. */
         public Pos at(String dimension) {
             Pos own = stored.get(dimension);
@@ -83,7 +83,7 @@ public final class Points {
                     stored.put(side.getKey(), new Pos(p.get("x").getAsInt(), number(p, "y"), p.get("z").getAsInt()));
                 }
                 points.add(new Point(object.get("id").getAsString(), group, data.get("titel").getAsString(), object.get("rev").getAsInt(),
-                        number(object, "welt"), stored, !"entkoppelt".equals(text(data, "kopplung", "gekoppelt")), text(data, "farbe", "")));
+                        number(object, "welt"), stored, !"entkoppelt".equals(text(data, "kopplung", "gekoppelt")), text(data, "farbe", ""), text(data, "icon", "")));
             } catch (RuntimeException e) {
                 // Ein Punkt, den diese Mod nicht lesen kann.
             }
@@ -113,11 +113,18 @@ public final class Points {
     }
 
     public static JsonObject createPoint(String group, String title, String dimension, Pos pos) {
+        return createPoint(group, title, dimension, pos, "", "");
+    }
+
+    /** {@code color} ("#rrggbb") und {@code icon} leer: ohne. */
+    public static JsonObject createPoint(String group, String title, String dimension, Pos pos, String color, String icon) {
         JsonObject data = new JsonObject();
         data.addProperty("set", group);
         data.addProperty("titel", title);
         data.add("positionen", positions(Map.of(dimension, pos)));
         data.addProperty("kopplung", "gekoppelt");
+        if (color != null && !color.isEmpty()) data.addProperty("farbe", color);
+        if (icon != null && !icon.isEmpty()) data.addProperty("icon", icon);
         return request("anlegen", "waypoint", null, null, data);
     }
 

@@ -118,5 +118,33 @@ public final class WaypointsSelfTest {
         XaeroState again = XaeroState.load(file);
         check("Eigenes".equals(again.lastSet) && again.scope("m").points.containsKey("p1") && !again.empty("m") && again.empty("x"), "state is not kept");
         Files.delete(file);
+        own();
+    }
+
+    /** Private Sets, Laufzeit, Verlauf, ältere Dateien und die Farben der Kategorien. */
+    private static void own() throws Exception {
+        Path dir = Files.createTempDirectory("ownpoints"), file = dir.resolve(OwnPoints.FILE);
+        Files.writeString(file, "{\"points\":[{\"name\":\"Alt\",\"dimension\":\"overworld\",\"x\":1,\"y\":2,\"z\":3,\"death\":false}]}");
+        OwnPoints own = new OwnPoints(file);
+        check(own.all().size() == 1 && own.all().getFirst().setId().equals(OwnPoints.PRIVATE), "an older file is not read");
+        OwnPoints.LocalSet tour = own.addSet("Tour");
+        own.add("Mine", "Punkt", "overworld", 4, 5, 6, tour.id(), "abbau", "");
+        check(own.lifetime(tour.id(), 1, 1000) && own.expire(1000).isEmpty() && own.all().size() == 2, "expired too early");
+        check(own.expire(1000 + 3_600_000).equals(List.of("Tour")) && own.all().size() == 1 && own.sets().isEmpty(), "a set does not expire");
+        check(own.history().size() == 1 && own.history().getFirst().setName().equals("Tour"), "expired points are not in the history");
+        OwnPoints.Own back = new OwnPoints(file).restore(new OwnPoints(file).history().getFirst());
+        check(back != null && back.setId().equals(OwnPoints.PRIVATE) && back.category().equals("abbau"), "restore without the set: " + back);
+        own = new OwnPoints(file);
+        check(own.remove(back) && new OwnPoints(file).history().getFirst().point().name().equals("Mine"), "deleted points are not kept");
+        check(Marker.color("abbau", "#112233", "", 0) == Marker.categoryColor("abbau") && Marker.color(null, "#112233", "dorf", 0) == 0xFF112233
+                && Marker.color(null, "", "dorf", 7) == Marker.categoryColor("dorf") && Marker.color(null, "", "", 7) == 7, "marker colours");
+        check(Marker.categoryOf(Marker.hex(Marker.categoryColor("base"))).equals("base"), "category from the server colour");
+        var list = java.net.URI.create("https://example.org/s/icons/symbole.json");
+        var found = Symbols.parse("{\"symbole\":{\"dorf\":{\"bild\":\"v.png\"},\"Böse\":{\"bild\":\"x.png\"},\"a\":{\"bild\":\"ftp://x/a.png\"}}}", list);
+        check(found.size() == 1 && found.get("dorf").toString().equals("https://example.org/s/icons/v.png"), "symbol list: " + found);
+        check(Symbols.sourceOf("{\"ansehen\":{\"bloecke\":\"https://example.org/s/bloecke/bloecke.json\"}}").equals("https://example.org/s/icons/symbole.json")
+                && Symbols.sourceOf("{}").isEmpty(), "symbol source");
+        Files.delete(file);
+        Files.delete(dir);
     }
 }

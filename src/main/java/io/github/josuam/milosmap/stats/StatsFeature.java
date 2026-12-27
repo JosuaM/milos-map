@@ -10,9 +10,6 @@ import io.github.josuam.milosmap.MilosMapClient;
 import io.github.josuam.milosmap.Settings;
 import io.github.josuam.milosmap.feature.Feature;
 import io.github.josuam.milosmap.feature.Features;
-import io.github.josuam.milosmap.feature.MapMenu;
-import io.github.josuam.milosmap.feature.MapPoint;
-import io.github.josuam.milosmap.feature.MapView;
 import java.io.IOException;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
@@ -139,10 +136,14 @@ public final class StatsFeature implements Feature {
         text.append("\n").append(Component.translatable("milosmap_stats.help"));
     }
 
-    @Override
-    public void menu(MapMenu menu, MapPoint at, MapView view) {
-        // Nur dort, wo es die Stats gibt: auf CastCrafter oder wenn man schon mitmacht.
-        if (onServer || consent.equals("ja")) menu.add("stats", Component.translatable("milosmap_stats.menu"), this::open);
+    /** Ob die Karte den Knopf zeigt: nur dort, wo es die Stats gibt, auf CastCrafter oder wenn man schon mitmacht. */
+    public static boolean offered() {
+        return instance != null && (instance.onServer || instance.consent.equals("ja"));
+    }
+
+    /** Öffnet die Clan-Stats (Knopf der Karte). */
+    public static void show() {
+        if (instance != null) instance.open();
     }
 
     int open() {

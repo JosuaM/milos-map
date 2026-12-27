@@ -1,0 +1,97 @@
+package io.github.josuam.milosmap.waypoints;
+
+import java.util.List;
+import java.util.Locale;
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+
+/**
+ * Wie ein Wegpunkt aussieht, überall gleich (große Karte, Minimap, Welt): ein kleiner Kreis in der Farbe seiner Kategorie
+ * oder sein Symbol, darunter Name und in Grau die Koordinaten.
+ */
+public final class Marker {
+    /** Die Grauschrift unter dem Namen. */
+    public static final int GRAY = 0xFFB0B8C0;
+
+    private Marker() {}
+
+    /** Die Kategorien, zwischen denen man wählt; {@code ""}: keine. */
+    public static final List<String> CATEGORIES = List.of("", "base", "abbau", "survival", "dorf");
+
+    /** Die Farbe einer Kategorie; 0, wenn es keine ist. */
+    public static int categoryColor(String category) {
+        return switch (category == null ? "" : category) {
+            case "base" -> 0xFF4A90E2;
+            case "abbau" -> 0xFFE8913A;
+            case "survival" -> 0xFF4FBF45;
+            case "dorf" -> 0xFFF2CF55;
+            default -> 0;
+        };
+    }
+
+    /** Aus dem Kategorie-Wort, der Farbe des Servers, seinem Symbol und sonst {@code fallback}. */
+    public static int color(String category, String server, String icon, int fallback) {
+        if (categoryColor(category) != 0) return categoryColor(category);
+        if (server != null && server.matches("#[0-9a-fA-F]{6}")) return 0xFF000000 | Integer.parseInt(server.substring(1), 16);
+        if (server != null && !server.isEmpty()) {
+            int named = switch (server.toLowerCase(Locale.ROOT)) {
+                case "red" -> 0xFFFF5555;
+                case "green" -> 0xFF55FF55;
+                case "blue" -> 0xFF5555FF;
+                case "yellow" -> 0xFFFFFF55;
+                case "white" -> 0xFFFFFFFF;
+                default -> 0;
+            };
+            if (named != 0) return named;
+        }
+        int byIcon = categoryColor("dorf".equals(icon) ? "dorf" : "schaufel".equals(icon) ? "abbau" : "");
+        return byIcon != 0 ? byIcon : fallback;
+    }
+
+    /** Die Kategorie, deren Farbe genau die Serverfarbe ist; sonst {@code ""}. */
+    public static String categoryOf(String server) {
+        for (String category : CATEGORIES) {
+            if (!category.isEmpty() && hex(categoryColor(category)).equalsIgnoreCase(server)) return category;
+        }
+        return "";
+    }
+
+    public static String hex(int color) {
+        return String.format(Locale.ROOT, "#%06x", color & 0xFFFFFF);
+    }
+
+    /** Ein Kreis mit dunklem Rand um (0,0) bzw. ({@code x}, {@code y}); {@code radius} ohne Rand. */
+    public static void dot(GuiGraphicsExtractor g, int x, int y, int radius, int color, int rim) {
+        circle(g, x, y, radius + 1, rim);
+        circle(g, x, y, radius, color);
+    }
+
+    private static void circle(GuiGraphicsExtractor g, int x, int y, int r, int color) {
+        for (int dy = -r; dy < r; dy++) {
+            double mid = dy + 0.5;
+            int half = (int) Math.round(Math.sqrt(r * r - mid * mid));
+            g.fill(x - half, y + dy, x + half, y + dy + 1, color);
+        }
+    }
+
+    /** Der Marker eines Punkts: sein Symbol, sonst der Kreis. {@code marked}: unter der Maus bzw. anvisiert. */
+    public static void draw(GuiGraphicsExtractor g, int x, int y, int radius, int color, String icon, boolean marked) {
+        int rim = marked ? 0xFFFFFFFF : 0xFF101010;
+        if (Symbols.has(icon)) {
+            int size = radius * 2 + 4;
+            circle(g, x, y, size / 2 + 2, marked ? 0xFFFFFFFF : color);
+            circle(g, x, y, size / 2 + 1, 0xE0181C20);
+            Symbols.draw(g, icon, x - size / 2, y - size / 2, size);
+        } else {
+            dot(g, x, y, radius, color, rim);
+        }
+    }
+
+    /** Name und darunter eine graue Zeile, mittig ab der Höhe {@code top}. */
+    public static void label(GuiGraphicsExtractor g, Font font, int x, int top, String name, String below) {
+        int w = Math.max(font.width(name), font.width(below)) + 6;
+        g.fill(x - w / 2, top, x - w / 2 + w, top + 20, 0xA0101418);
+        g.text(font, name, x - font.width(name) / 2, top + 2, 0xFFFFFFFF);
+        g.text(font, below, x - font.width(below) / 2, top + 11, GRAY);
+    }
+}

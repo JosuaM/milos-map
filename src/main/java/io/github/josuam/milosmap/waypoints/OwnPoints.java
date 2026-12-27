@@ -11,21 +11,47 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Eigene Wegpunkte und Todespunkte ohne Kartenserver: eine Datei je Server im Ordner seiner Karte. Sie bleiben auf diesem
- * Rechner. Ohne Spielklassen, damit der Selbsttest sie prüfen kann.
+ * Private Wegpunkte, ihre Sets, Todespunkte und der Verlauf des Gelöschten, ganz ohne Kartenserver: eine Datei je Server im
+ * Ordner seiner Karte. Alles bleibt auf diesem Rechner. Ohne Spielklassen, damit der Selbsttest sie prüfen kann.
  */
 public final class OwnPoints {
     public static final String FILE = "own-points.json";
     /** So viele Todespunkte bleiben, die neuesten. */
     public static final int DEATHS = 5;
+    /** So viele gelöschte Punkte merkt sich der Verlauf. */
+    public static final int HISTORY = 100;
+    /** Das feste private Set; es läuft nie ab und lässt sich nicht löschen. */
+    public static final String PRIVATE = "local";
+    /** Laufzeiten eines Sets in Stunden; 0 = dauerhaft. */
+    public static final List<Integer> LIFETIMES = List.of(0, 1, 12, 24, 72);
 
-    /** Ein Punkt. {@code dimension}: {@code overworld}, {@code nether} oder {@code end}. */
-    public record Own(String name, String dimension, int x, int y, int z, boolean death) {}
+    /**
+     * Ein Punkt. {@code dimension}: {@code overworld}, {@code nether} oder {@code end}. {@code set} {@code null}: das private
+     * Set; {@code category} und {@code icon} dürfen fehlen (ältere Dateien).
+     */
+    public record Own(String name, String dimension, int x, int y, int z, boolean death, String set, String category, String icon) {
+        public Own(String name, String dimension, int x, int y, int z, boolean death) {
+            this(name, dimension, x, y, z, death, null, null, null);
+        }
 
-    private record Saved(List<Own> points) {}
+        public String setId() { return set == null ? PRIVATE : set; }
+    }
+
+    /** Ein selbst angelegtes privates Set. {@code until}: Ablauf in Millisekunden, 0 = dauerhaft. */
+    public record LocalSet(String id, String name, int hours, long until) {}
+
+    /**
+     * Ein Eintrag im Verlauf. {@code server}: die Kennung des Server-Sets, aus dem der Punkt kam, sonst {@code null};
+     * {@code setName}: wie das Set hieß; {@code color}: die Serverfarbe.
+     */
+    public record Gone(Own point, String setName, String server, String color, long at) {}
+
+    private record Saved(List<Own> points, List<LocalSet> sets, List<Gone> history) {}
 
     private final Path file;
     private final List<Own> points = new ArrayList<>();
+    private final List<LocalSet> sets = new ArrayList<>();
+    private final List<Gone> history = new ArrayList<>();
     private int revision;
 
     public OwnPoints(Path file) {
@@ -33,8 +59,10 @@ public final class OwnPoints {
         try {
             if (Files.isRegularFile(file)) {
                 Saved saved = new Gson().fromJson(Files.readString(file, StandardCharsets.UTF_8), Saved.class);
-                if (saved != null && saved.points() != null) {
-                    saved.points().stream().filter(p -> p != null && p.name() != null && p.dimension() != null).forEach(points::add);
+                if (saved != null) {
+                    if (saved.points() != null) saved.points().stream().filter(OwnPoints::whole).forEach(points::add);
+                    if (saved.sets() != null) saved.sets().stream().filter(s -> s != null && s.id() != null && s.name() != null).forEach(sets::add);
+                    if (saved.history() != null) saved.history().stream().filter(g -> g != null && whole(g.point())).forEach(history::add);
                 }
             }
         } catch (IOException | JsonParseException e) {
@@ -47,7 +75,17 @@ public final class OwnPoints {
         }
     }
 
+    private static boolean whole(Own p) {
+        return p != null && p.name() != null && p.dimension() != null;
+    }
+
     public List<Own> all() { return List.copyOf(points); }
+
+    /** Die selbst angelegten Sets, ohne das feste private. */
+    public List<LocalSet> sets() { return List.copyOf(sets); }
+
+    /** Der Verlauf, das Neueste zuerst. */
+    public List<Gone> history() { return List.copyOf(history); }
 
     public int revision() { return revision; }
 
@@ -55,17 +93,37 @@ public final class OwnPoints {
         return points.stream().filter(p -> p.dimension().equals(dimension)).toList();
     }
 
-    /** Ein neuer Wegpunkt; ohne Namen heißt er „{@code prefix} N“ mit der nächsten freien Zahl. */
+    public LocalSet set(String id) {
+        return sets.stream().filter(s -> s.id().equals(id)).findFirst().orElse(null);
+    }
+
+    /** Ein neuer Wegpunkt im privaten Set; ohne Namen heißt er „{@code prefix} N“ mit der nächsten freien Zahl. */
     public Own add(String name, String prefix, String dimension, int x, int y, int z) throws IOException {
-        String title = name;
-        for (int n = 1; title == null || title.isBlank(); n++) {
-            String free = prefix + " " + n;
-            if (points.stream().noneMatch(p -> p.name().equals(free))) title = free;
-        }
-        Own own = new Own(title, dimension, x, y, z, false);
+        return add(name, prefix, dimension, x, y, z, null, null, null);
+    }
+
+    public Own add(String name, String prefix, String dimension, int x, int y, int z, String set, String category, String icon)
+            throws IOException {
+        Own own = new Own(name == null || name.isBlank() ? freeName(prefix) : name, dimension, x, y, z, false,
+                PRIVATE.equals(set) ? null : set, category, icon);
         points.add(own);
         save();
         return own;
+    }
+
+    private String freeName(String prefix) {
+        for (int n = 1; ; n++) {
+            String free = prefix + " " + n;
+            if (points.stream().noneMatch(p -> p.name().equals(free))) return free;
+        }
+    }
+
+    public boolean replace(Own old, Own changed) throws IOException {
+        int at = points.indexOf(old);
+        if (at < 0) return false;
+        points.set(at, changed);
+        save();
+        return true;
     }
 
     public void died(String name, String dimension, int x, int y, int z) throws IOException {
@@ -74,17 +132,99 @@ public final class OwnPoints {
         save();
     }
 
+    /** Löscht einen Punkt; er steht danach im Verlauf. */
     public boolean remove(Own own) throws IOException {
         if (!points.remove(own)) return false;
+        keep(new Gone(own, setName(own.setId()), null, null, System.currentTimeMillis()));
         save();
         return true;
+    }
+
+    private String setName(String id) {
+        LocalSet set = set(id);
+        return set == null ? null : set.name();
+    }
+
+    /** Merkt einen Punkt, der auf dem Kartenserver gelöscht wurde. */
+    public void remember(Own point, String setName, String server, String color) throws IOException {
+        keep(new Gone(point, setName, server, color, System.currentTimeMillis()));
+        save();
+    }
+
+    private void keep(Gone gone) {
+        history.addFirst(gone);
+        while (history.size() > HISTORY) history.removeLast();
+    }
+
+    /** Nimmt einen Eintrag aus dem Verlauf (etwa nach dem Wiederanlegen auf dem Server). */
+    public boolean forget(Gone gone) throws IOException {
+        if (!history.remove(gone)) return false;
+        save();
+        return true;
+    }
+
+    /** Holt einen privaten Punkt zurück; gibt es sein Set nicht mehr, ins private. */
+    public Own restore(Gone gone) throws IOException {
+        if (!history.remove(gone)) return null;
+        Own p = gone.point();
+        Own back = set(p.setId()) != null || PRIVATE.equals(p.setId()) ? p
+                : new Own(p.name(), p.dimension(), p.x(), p.y(), p.z(), p.death(), null, p.category(), p.icon());
+        points.add(back);
+        save();
+        return back;
+    }
+
+    public LocalSet addSet(String name) throws IOException {
+        int n = 1;
+        while (set("local-" + n) != null) n++;
+        LocalSet set = new LocalSet("local-" + n, name, 0, 0);
+        sets.add(set);
+        save();
+        return set;
+    }
+
+    /** Die Laufzeit eines Sets, gerechnet ab {@code now}; 0 = dauerhaft. Das feste private Set hat keine. */
+    public boolean lifetime(String id, int hours, long now) throws IOException {
+        LocalSet set = set(id);
+        if (set == null) return false;
+        sets.set(sets.indexOf(set), new LocalSet(id, set.name(), hours, hours <= 0 ? 0 : now + hours * 3_600_000L));
+        save();
+        return true;
+    }
+
+    /** Löscht ein Set; seine Punkte stehen danach im Verlauf. */
+    public boolean removeSet(String id) throws IOException {
+        LocalSet set = set(id);
+        if (set == null) return false;
+        long now = System.currentTimeMillis();
+        for (Own p : List.copyOf(points)) {
+            if (!p.death() && p.setId().equals(id)) {
+                points.remove(p);
+                keep(new Gone(p, set.name(), null, null, now));
+            }
+        }
+        sets.remove(set);
+        save();
+        return true;
+    }
+
+    /** Räumt abgelaufene Sets weg (Punkte in den Verlauf) und nennt ihre Namen. */
+    public List<String> expire(long now) throws IOException {
+        List<String> gone = new ArrayList<>();
+        for (LocalSet set : List.copyOf(sets)) {
+            if (set.until() > 0 && set.until() <= now) {
+                removeSet(set.id());
+                gone.add(set.name());
+            }
+        }
+        return gone;
     }
 
     private void save() throws IOException {
         revision++;
         Files.createDirectories(file.getParent());
         Path temp = file.resolveSibling(FILE + ".tmp");
-        Files.writeString(temp, new Gson().toJson(new Saved(points)), StandardCharsets.UTF_8);
+        Files.writeString(temp, new Gson().toJson(new Saved(points, sets, history)), StandardCharsets.UTF_8);
         Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING);
     }
 }

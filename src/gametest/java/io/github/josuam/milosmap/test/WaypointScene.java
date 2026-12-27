@@ -32,7 +32,8 @@ import net.minecraft.client.resources.language.I18n;
  * Betreiberschlüssel des Testservers, damit der Spieler Besitzer wird.
  */
 final class WaypointScene {
-    private static final String SET = "Bahnhof von Vyt3xx";
+    /** Die Testsprache ist Englisch. */
+    private static final String SET = "Shared";
 
     private WaypointScene() {}
 
@@ -203,8 +204,8 @@ final class WaypointScene {
     private static void openMenu(ClientGameTestContext ctx) {
         double[] at = marker(ctx);
         click(ctx, InputConstants.MOUSE_BUTTON_RIGHT, at[0], at[1]);
-        List<String> entries = ctx.computeOnClient(mc -> ((MapScreen) mc.gui.screen()).menu().stream().filter(e -> !e.equals("task_here") && !e.equals("share") && !e.startsWith("own_")).toList()); // „Aufgabe hier“ prüft TaskScene, „Teilen“ ZoomScene
-        if (!entries.equals(List.of("wp_xaero", "copy", "wp_edit", "wp_move", "wp_couple", "wp_delete"))) throw new AssertionError("Menu on a waypoint: " + entries);
+        List<String> entries = ctx.computeOnClient(mc -> ((MapScreen) mc.gui.screen()).menu().stream().filter(e -> !e.equals("task_here") && !e.equals("share")).toList()); // „Aufgabe hier“ prüft TaskScene, „Teilen“ ZoomScene
+        if (!entries.equals(List.of("copy", "wp_edit", "wp_move", "wp_couple", "wp_xaero", "wp_delete"))) throw new AssertionError("Menu on a waypoint: " + entries);
     }
 
     private static void command(ClientGameTestContext ctx, String command) {
@@ -222,15 +223,16 @@ final class WaypointScene {
 
         // A new set and its first point, from the right click menu.
         click(ctx, InputConstants.MOUSE_BUTTON_RIGHT, width / 3, height / 2 + 30);
-        List<String> entries = ctx.computeOnClient(mc -> ((MapScreen) mc.gui.screen()).menu().stream().filter(e -> !e.equals("task_here") && !e.equals("share") && !e.startsWith("own_")).toList()); // „Aufgabe hier“ prüft TaskScene, „Teilen“ ZoomScene
-        if (!entries.equals(List.of("wp_here", "copy"))) {
+        List<String> entries = ctx.computeOnClient(mc -> ((MapScreen) mc.gui.screen()).menu().stream().filter(e -> !e.equals("task_here") && !e.equals("share")).toList()); // „Aufgabe hier“ prüft TaskScene, „Teilen“ ZoomScene
+        if (!entries.equals(List.of("copy", "wp_here"))) {
             ctx.takeScreenshot("wp-fehler");
             throw new AssertionError("Menu on the map: " + entries + ", " + ctx.computeOnClient(mc -> "store "
                     + (io.github.josuam.milosmap.MilosMapClient.store() != null) + ", layer " + io.github.josuam.milosmap.MilosMapClient.viewedLayer()));
         }
         press(ctx, "wp_here");
         type(ctx, "milosmap_waypoints.name", "Gleis 1");
-        type(ctx, "milosmap_waypoints.new_set", SET);
+        // Neu ist privat; einmal weiter ist „Geteilt“, das der Server noch nicht kennt.
+        press(ctx, "wp_form_set");
         ctx.takeScreenshot("wp-neu");
         press(ctx, "wp_save");
         ctx.waitFor(mc -> Members.objects().of("waypoint").size() == 1, 600);
@@ -279,13 +281,11 @@ final class WaypointScene {
         ctx.takeScreenshot("wp-chat");
         if (xaero.list("Meins").size() != 1) throw new AssertionError("The set fetch doubled it: " + xaero.lists);
 
-        // Delete with two clicks; the Xaero waypoint goes with it.
+        // Delete from the menu; the Xaero waypoint goes with it.
         ctx.setScreen(MapScreen::new);
         ctx.waitTicks(10);
         openMenu(ctx);
-        press(ctx, "wp_delete");
-        press(ctx, "wp_delete");
-        press(ctx, "wp_delete");
+        press(ctx, "wp_delete"); // löscht sofort, der Verlauf behält ihn
         ctx.waitFor(mc -> Members.objects().of("waypoint").isEmpty() && xaero.list("Meins").isEmpty(), 600);
         ctx.setScreen(() -> null);
     }

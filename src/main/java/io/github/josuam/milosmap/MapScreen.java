@@ -61,7 +61,7 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
             RIGHT = InputConstants.MOUSE_BUTTON_RIGHT;
     private static final int UI_TOP = 6, ICON = 20, ICON_GAP = 4, DROP_X = 6;
     /** Die Spalte rechts von unten nach oben; die Ecke darunter gehört dem kleinen Knopf für den Rest. */
-    private static final List<String> RAIL = List.of("waypoints", "tasks", "draw", "inbox", "admin");
+    private static final List<String> RAIL = List.of("waypoints", "tasks", "draw", "inbox", "admin", "stats");
     private static final List<String> MORE = List.of("share", "settings", "help", "deaths", "gallery");
     /** Die unterste Stelle der Spalte liegt so viel höher als die Ecke. */
     private static final int RAIL_LIFT = 32;
@@ -128,6 +128,10 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
     /** The menu of a right click while it is open, and where it stands. */
     private List<MapMenu.Entry> menu = List.of();
     private int menuX, menuY, menuW;
+    private MapMenu.Kind menuKind = MapMenu.Kind.FREE;
+    /** Die kurze Bestätigung oben („Koordinaten kopiert“) und bis wann sie steht. */
+    private String toast;
+    private long toastUntil;
     /** Where the right button went down, and the selection it may replace; a short press opens the menu instead. */
     private double rightX, rightY;
     private int[] rightBefore;
@@ -371,6 +375,7 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
 
     private boolean railAvailable(String id) {
         if (id.equals("draw")) return Settings.enabled && MilosMapClient.store() != null && Members.member();
+        if (id.equals("stats")) return Settings.enabled && io.github.josuam.milosmap.stats.StatsFeature.offered();
         return panel.tabs().stream().anyMatch(t -> t.id().equals(id));
     }
 
@@ -701,8 +706,27 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
         if (!wide) search.drawList(g, font, mx, my);
         drawRail(g, mx, my);
         drawMenu(g, mx, my);
+        drawToast(g);
         if (edgeTooltip != null) GuiStyle.tooltip(g, font, edgeTooltip, mx + 8, my + 8, width, height);
         Messung.karte(System.nanoTime() - started, blank, coarse);
+    }
+
+    @Override
+    public void toast(String words) {
+        toast = words;
+        toastUntil = System.currentTimeMillis() + 2500;
+    }
+
+    /** Die Bestätigung, die zuletzt gezeigt wurde (Spieltest). */
+    public String toasted() { return toast; }
+
+    private void drawToast(GuiGraphicsExtractor g) {
+        if (toast == null || System.currentTimeMillis() > toastUntil) return;
+        // Neben einem offenen Fenster, nicht darauf.
+        int free = panel.section() == null ? width : width - panel.width() - SidePanel.RAIL - 8;
+        int w = font.width(toast) + 12, x = Math.max(2, (free - w) / 2);
+        GuiStyle.panel(g, x, 46, w, 16);
+        g.text(font, toast, x + 6, 50, GuiStyle.GOOD);
     }
 
     /** Status und Hinweis neben dem Suchfeld; die Mini-Zeile darüber. */
@@ -1312,6 +1336,12 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
         for (String id : RAIL) {
             int[] at = rail(id);
             PanelTab tab = tab(id);
+            if (at != null && id.equals("stats")) {
+                boolean over = inside(mx, my, at[0], at[1], ICON, ICON);
+                GuiStyle.iconButton(g, at[0], at[1], "stats", over, false);
+                if (over) tip = text("milosmap_stats.menu");
+                continue;
+            }
             if (at == null || tab == null) continue;
             boolean over = inside(mx, my, at[0], at[1], ICON, ICON);
             GuiStyle.iconButton(g, at[0], at[1], tab.symbol(), over, panel.shows(tab));
@@ -1347,6 +1377,11 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
         if (id.equals("gallery")) {
             if (MilosMapClient.store() == null) return false;
             Minecraft.getInstance().setScreenAndShow(new GalleryScreen(this));
+            return true;
+        }
+        if (id.equals("stats")) {
+            if (!railAvailable(id)) return false;
+            io.github.josuam.milosmap.stats.StatsFeature.show();
             return true;
         }
         PanelTab tab = tab(id);
@@ -1694,11 +1729,15 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
         if (point.selection() != null) {
             entries.add("selection_clear", Component.translatable("milos_map.button.clear"), MapScreen::clearSelection);
         }
-        if (!dragged) {
-            entries.add("copy", Component.translatable("milos_map.menu.copy"),
-                    () -> Minecraft.getInstance().keyboardHandler.setClipboard(point.blockX() + " " + point.blockZ()));
-            io.github.josuam.milosmap.waypoints.OwnPointsFeature.addMenu(entries, point, this);
-        }
+        // Oben stehen immer die Koordinaten: die eines Markers, sonst die Stelle bzw. die Auswahl.
+        int[] rect = point.selection();
+        if (rect != null) entries.kind(MapMenu.Kind.ZONE);
+        String words = dragged ? Math.min(rect[0], rect[2]) + " " + Math.min(rect[1], rect[3]) + " – " + Math.max(rect[0], rect[2]) + " "
+                + Math.max(rect[1], rect[3]) : point.blockX() + " " + point.blockZ();
+        entries.coords(words, clipboard -> {
+            Minecraft.getInstance().keyboardHandler.setClipboard(clipboard);
+            toast(Component.translatable("milosmap_waypoints.copied", clipboard).getString());
+        });
         if (!dragged && Members.member()) {
             entries.add("share", Component.translatable("milos_map.menu.share"), () -> {
                 InboxPanel.compose(Component.translatable("milos_map.menu.share_text", String.valueOf(point.blockX()),
@@ -1707,9 +1746,10 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
             });
         }
         menu = entries.entries();
+        menuKind = entries.kind();
         if (menu.isEmpty()) return;
         menuW = 80;
-        for (MapMenu.Entry e : menu) menuW = Math.max(menuW, font.width(e.label()) + 14);
+        for (MapMenu.Entry e : menu) menuW = Math.max(menuW, font.width(e.label()) + (e.coords() ? 28 : 14));
         int h = menu.size() * MENU_ROW + 2;
         menuX = clamp((int) mouseX, 2, Math.max(2, width - menuW - 2));
         menuY = clamp((int) mouseY, 2, Math.max(2, height - h - 2));
@@ -1721,13 +1761,28 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
 
     private void drawMenu(GuiGraphicsExtractor g, int mx, int my) {
         if (menu.isEmpty()) return;
-        GuiStyle.panel(g, menuX, menuY, menuW, menu.size() * MENU_ROW + 2);
+        int h = menu.size() * MENU_ROW + 2;
+        GuiStyle.panel(g, menuX, menuY, menuW, h);
+        // Drei Farben: freie Karte grau (wie bisher), Zone blau, Marker türkisgrün.
+        if (menuKind != MapMenu.Kind.FREE) {
+            boolean zone = menuKind == MapMenu.Kind.ZONE;
+            g.fill(menuX + 2, menuY + 2, menuX + menuW - 2, menuY + h - 2, zone ? 0xF0101C34 : 0xF00E2A24);
+            g.outline(menuX, menuY, menuW, h, zone ? 0xFF4A80D0 : 0xFF3FB890);
+        }
         for (int i = 0; i < menu.size(); i++) {
             MapMenu.Entry e = menu.get(i);
             int top = menuY + 1 + i * MENU_ROW;
-            if (inside(mx, my, menuX + 1, top, menuW - 2, MENU_ROW)) g.fill(menuX + 2, top, menuX + menuW - 2, top + MENU_ROW, 0xFF2A3440);
-            if (e.danger() && (i == 0 || !menu.get(i - 1).danger())) g.fill(menuX + 4, top, menuX + menuW - 4, top + 1, 0xFF505050);
-            g.text(font, e.label(), menuX + 7, top + 4, e.danger() ? 0xFFFF8080 : GuiStyle.WHITE);
+            boolean over = inside(mx, my, menuX + 1, top, menuW - 2, MENU_ROW);
+            if (e.danger()) g.fill(menuX + 2, top, menuX + menuW - 2, top + MENU_ROW, over ? 0x80C04040 : 0x40A03030);
+            else if (over) g.fill(menuX + 2, top, menuX + menuW - 2, top + MENU_ROW, 0x60607890);
+            if (e.coords()) {
+                g.text(font, e.label(), menuX + 7, top + 4, GuiStyle.ACCENT);
+                Icons.draw(g, "copy", menuX + menuW - 17, top + 2);
+                g.fill(menuX + 4, top + MENU_ROW - 1, menuX + menuW - 4, top + MENU_ROW, 0xFF505050);
+                continue;
+            }
+            if (e.danger() && (i == 0 || !menu.get(i - 1).danger())) g.fill(menuX + 4, top, menuX + menuW - 4, top + 1, 0xFF805050);
+            g.text(font, e.label(), menuX + 7, top + 4, e.danger() ? 0xFFFFA0A0 : GuiStyle.WHITE);
         }
     }
 
@@ -1881,7 +1936,16 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
             GuiStyle.clickSound();
             follow(pressedHead.name());
         }
-        if (plainClick && e.button() == LEFT && !inSelection(e.x(), e.y()) && Settings.selection != null) clearSelection();
+        boolean taken = false;
+        if (plainClick && e.button() == LEFT && Settings.enabled) {
+            for (Feature feature : Features.all()) {
+                if (feature.clicked(this, e.x(), e.y())) {
+                    taken = true;
+                    break;
+                }
+            }
+        }
+        if (!taken && plainClick && e.button() == LEFT && !inSelection(e.x(), e.y()) && Settings.selection != null) clearSelection();
         plainClick = false;
         pressedHead = null;
         draggingMap = false;

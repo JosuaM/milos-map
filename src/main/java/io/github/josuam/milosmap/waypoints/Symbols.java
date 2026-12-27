@@ -1,0 +1,179 @@
+package io.github.josuam.milosmap.waypoints;
+
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import com.mojang.blaze3d.platform.NativeImage;
+import io.github.josuam.milosmap.MapPictures;
+import io.github.josuam.milosmap.MilosMapClient;
+import io.github.josuam.milosmap.core.MapStore;
+import io.github.josuam.milosmap.share.ShareClient;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
+
+/**
+ * Die eigenen Wegpunkt-Symbole der verbundenen Karte. Ein Punkt trägt nur ein Wort ({@code icon}, etwa {@code dorf}); die
+ * Bilder dazu holt die Mod von der Webseite der Karte und merkt sie sich im Ordner der Karte ({@code symbole/}), damit sie auch
+ * ohne Verbindung da sind.
+ *
+ * <p>Wo sie liegen: nennt der Kartenserver {@code ansehen.symbole}, steht dort die Liste
+ * {@code {"symbole":{"dorf":{"bild":"village.png"}}}} (Bildadressen relativ zur Liste). Ohne diese Angabe sucht die Mod die
+ * Liste als {@code ../icons/symbole.json} neben der Blockliste, und gibt es auch die nicht, nimmt sie die Dateinamen der
+ * Insel-Webseite (s26map/icons). Was sich nicht laden lässt, bleibt ein Kreis.
+ */
+public final class Symbols {
+    /** Die Symbole der Insel-Webseite, solange sie keine Liste mitbringt (mapstyle.js). */
+    private static final Map<String, String> KNOWN = Map.of("mob", "zombie_head.png", "rakete", "firework_rocket.png",
+            "gold", "gold_ingot.png", "schaufel", "shovel.png", "kaktus", "cactus.png", "farm", "hoe_shovel.png",
+            "dorf", "village.png", "eis", "ice.png", "end", "ender_eye.png");
+    private static final int MOST_LIST = 64 << 10, MOST_PICTURE = 256 << 10, MOST_SIDE = 256, MOST_SYMBOLS = 64;
+
+    /** Nur auf dem Spielthread. */
+    private static final Map<String, MapPictures.Picture> LOADED = new HashMap<>();
+    private static String source = "", folder = "";
+    private static int generation, revision;
+    /** Nur für den Spieltest: eine Liste auf diesem Rechner statt der des Kartenservers. */
+    private static String forTest;
+
+    private Symbols() {}
+
+    public static int revision() { return revision; }
+
+    public static boolean has(String key) {
+        return key != null && LOADED.containsKey(key);
+    }
+
+    /** Die Namen aller geladenen Symbole, sortiert. */
+    public static List<String> keys() {
+        List<String> keys = new ArrayList<>(LOADED.keySet());
+        keys.sort(null);
+        return keys;
+    }
+
+    static void draw(GuiGraphicsExtractor g, String key, int x, int y, int size) {
+        MapPictures.Picture picture = LOADED.get(key);
+        if (picture != null) picture.draw(g, x, y, size, size);
+    }
+
+    /** Je Sekunde: eine andere Karte oder Quelle lädt neu. */
+    static void tick() {
+        MapStore store = MilosMapClient.store();
+        String here = store == null ? "" : store.root().resolve("symbole").toString();
+        String from = here.isEmpty() ? "" : forTest != null ? forTest : sourceOf(ShareClient.mapAbout());
+        boolean changed = !here.equals(folder);
+        if (!changed && (from.isEmpty() || from.equals(source))) return;
+        if (changed) {
+            LOADED.values().forEach(MapPictures.Picture::close);
+            LOADED.clear();
+            revision++;
+        }
+        folder = here;
+        source = from;
+        int mine = ++generation;
+        if (here.isEmpty()) return;
+        Thread thread = new Thread(() -> load(mine, Path.of(here), from), "milosmap-symbole");
+        thread.setDaemon(true);
+        thread.start();
+    }
+
+    public static void useForTest(String list) {
+        forTest = list;
+        source = "";
+        tick();
+    }
+
+    /** Die Adresse der Liste aus der Antwort des Kartenservers; {@code ""}, wenn er keine nennt. */
+    static String sourceOf(String about) {
+        try {
+            JsonObject view = JsonParser.parseString(about).getAsJsonObject().getAsJsonObject("ansehen");
+            JsonElement named = view.get("symbole");
+            String address = named != null && named.isJsonPrimitive() ? named.getAsString()
+                    : URI.create(view.get("bloecke").getAsString()).resolve("../icons/symbole.json").toString();
+            return allowed(URI.create(address)) ? address : "";
+        } catch (RuntimeException e) {
+            return "";
+        }
+    }
+
+    private static boolean allowed(URI address) {
+        String host = address.getHost();
+        return "https".equals(address.getScheme()) && host != null
+                || "http".equals(address.getScheme()) && ("localhost".equals(host) || "127.0.0.1".equals(host));
+    }
+
+    /** Erst, was schon auf der Platte liegt; dann holen, was die Quelle nennt. */
+    private static void load(int mine, Path dir, String from) {
+        try {
+            if (Files.isDirectory(dir)) {
+                try (var files = Files.list(dir)) {
+                    for (Path file : files.filter(f -> f.toString().endsWith(".png")).limit(MOST_SYMBOLS).toList()) {
+                        String name = file.getFileName().toString();
+                        show(mine, name.substring(0, name.length() - 4), Files.readAllBytes(file));
+                    }
+                }
+            }
+            if (from.isEmpty()) return;
+            URI list = URI.create(from);
+            Map<String, URI> wanted = new LinkedHashMap<>();
+            byte[] answer = fetch(list, MOST_LIST);
+            if (answer != null) wanted.putAll(parse(new String(answer, StandardCharsets.UTF_8), list));
+            if (wanted.isEmpty()) KNOWN.forEach((key, file) -> wanted.put(key, list.resolve(file)));
+            Files.createDirectories(dir);
+            for (var entry : wanted.entrySet()) {
+                byte[] bytes = fetch(entry.getValue(), MOST_PICTURE);
+                if (bytes == null) continue;
+                if (show(mine, entry.getKey(), bytes)) Files.write(dir.resolve(entry.getKey() + ".png"), bytes);
+            }
+        } catch (Exception e) {
+            MilosMapClient.LOG.warn("Cannot load the waypoint symbols: {}", e.toString());
+        }
+    }
+
+    /** Die Liste lesen; Unbrauchbares fällt weg. */
+    static Map<String, URI> parse(String text, URI list) {
+        Map<String, URI> found = new LinkedHashMap<>();
+        try {
+            for (var entry : JsonParser.parseString(text).getAsJsonObject().getAsJsonObject("symbole").entrySet()) {
+                if (found.size() >= MOST_SYMBOLS || !entry.getKey().matches("[a-z0-9_-]{1,40}")) continue;
+                URI picture = list.resolve(entry.getValue().getAsJsonObject().get("bild").getAsString());
+                if (allowed(picture)) found.put(entry.getKey(), picture);
+            }
+        } catch (RuntimeException e) {
+            // Keine Liste, wie die Mod sie kennt.
+        }
+        return found;
+    }
+
+    private static byte[] fetch(URI address, int most) throws InterruptedException {
+        return MapPictures.fetch(address, most);
+    }
+
+    /** Liest das PNG (auf dem Ladefaden) und legt es auf dem Spielthread auf die Grafikkarte. */
+    private static boolean show(int mine, String key, byte[] bytes) {
+        if (!key.matches("[a-z0-9_-]{1,40}") || bytes.length < 24 || bytes[1] != 'P' || bytes[2] != 'N' || bytes[3] != 'G') return false;
+        try (NativeImage image = NativeImage.read(bytes)) {
+            int w = image.getWidth(), h = image.getHeight();
+            if (w < 1 || h < 1 || w > MOST_SIDE || h > MOST_SIDE) return false;
+            int[] argb = new int[w * h];
+            for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) argb[y * w + x] = image.getPixel(x, y);
+            Minecraft.getInstance().execute(() -> {
+                if (mine != generation) return;
+                MapPictures.Picture old = LOADED.put(key, MapPictures.picture("symbol/" + key + "_" + mine + "_" + revision, w, h, argb));
+                if (old != null) old.close();
+                revision++;
+            });
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+}

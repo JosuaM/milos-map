@@ -110,6 +110,17 @@ final class StatsScene {
             ctx.waitTicks(10);
             ctx.takeScreenshot("stats-meldungen");
             ctx.setScreen(() -> null);
+            // Der eigene Knopf rechts auf der Karte öffnet die Stats (nicht mehr das Rechtsklick-Menü).
+            ctx.setScreen(io.github.josuam.milosmap.MapScreen::new);
+            ctx.waitTicks(10);
+            ctx.takeScreenshot("stats-knopf");
+            ctx.runOnClient(mc -> {
+                var map = (io.github.josuam.milosmap.MapScreen) mc.gui.screen();
+                if (map.rail("stats") == null || !map.press("rail_stats", 0.5)) throw new AssertionError("No clan stats button on the map");
+            });
+            ctx.waitTicks(10);
+            if (ctx.computeOnClient(mc -> mc.gui.screen() instanceof io.github.josuam.milosmap.MapScreen)) throw new AssertionError("The button does not open the stats");
+            ctx.setScreen(() -> null);
         } finally {
             System.clearProperty("milosmap.statsUrl");
             server.stop(0);

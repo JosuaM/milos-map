@@ -36,6 +36,9 @@ public interface MapView {
 
     Font font();
 
+    /** Zeigt kurz eine Bestätigung über der Karte. */
+    default void toast(String words) {}
+
     /** Linke obere Ecke des Knopfs dieser Kennung in der Spalte rechts, oder {@code null}. */
     default int[] rail(String id) { return null; }
 

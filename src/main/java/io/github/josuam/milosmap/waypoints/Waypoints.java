@@ -12,7 +12,14 @@ import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.suggestion.SuggestionsBuilder;
 import io.github.josuam.milosmap.GuiStyle;
+import io.github.josuam.milosmap.Icons;
 import io.github.josuam.milosmap.MilosMapClient;
+import io.github.josuam.milosmap.ServerRules;
+import java.util.Arrays;
+import java.util.LinkedHashSet;
+import java.util.Set;
+import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
+import net.minecraft.client.KeyMapping;
 import io.github.josuam.milosmap.core.MapStore;
 import io.github.josuam.milosmap.Settings;
 import io.github.josuam.milosmap.SidePanel;
@@ -53,12 +60,28 @@ public final class Waypoints implements Feature {
     private static String synced = "";
     private static int ticks;
     /** Der Punkt, der gerade verschoben wird. */
-    private static String moving;
+    private static Spot moving;
     /** Vom Menü für den Reiter: diesen Punkt bearbeiten oder an dieser Stelle einen neuen anlegen. */
     static Edit pending;
 
-    /** {@code point} {@code null}: ein neuer Punkt an ({@code x}, {@code z}). */
-    record Edit(Points.Point point, String dimension, int x, int z) {}
+    /** {@code spot} {@code null}: ein neuer Punkt an ({@code x}, {@code z}). */
+    record Edit(Spot spot, String dimension, int x, int z) {}
+
+    /**
+     * Ein Punkt auf der Karte, privat ({@code own}) oder vom Kartenserver ({@code server}). {@code set}: die Kennung seines
+     * Sets ("local…" für private, leer bei Todespunkten).
+     */
+    record Spot(String name, int x, Integer y, int z, int color, String icon, boolean death, String set,
+            Points.Point server, OwnPoints.Own own) {}
+
+    /** Die Sets, die in der Welt stehen (Server, von Haus aus aus) bzw. nicht (private, von Haus aus an). */
+    static final String WORLD_ON = "waypoints.world.on", WORLD_OFF = "waypoints.world.off";
+    /** Das Set, das die Taste „Set öffnen“ zeigt; {@link #DEATHS_SET} die Todespunkte. */
+    static final String KEY_SET = "waypoints.keySet", DEATHS_SET = "deaths";
+    /** Vom Tastendruck für den Reiter: dieses Set aufgeklappt zeigen. */
+    static String openSet;
+
+    private KeyMapping openKey, setKey;
 
     // ----- Daten -------------------------------------------------------------------------------------------------------------
 
@@ -75,14 +98,24 @@ public final class Waypoints implements Feature {
         return !"off".equals(Settings.option("waypoints.world", "on"));
     }
 
-    /** Das Set, dessen Punkte in der Welt stehen; {@code null}: alle. Ein gelöschtes Set gilt wie keines. */
-    public static String activeSet() {
-        String id = Settings.option("waypoints.active", null);
-        return id != null && group(id) != null ? id : null;
+    private static Set<String> ids(String option) {
+        return new LinkedHashSet<>(Arrays.asList(Settings.option(option, "").split(",")));
     }
 
-    public static void setActiveSet(String id) {
-        Settings.setOption("waypoints.active", id);
+    /** Ob die Punkte dieses Sets im Spiel stehen (Welt und Minimap). */
+    static boolean inWorld(String set) {
+        boolean local = set.startsWith(OwnPoints.PRIVATE);
+        return ids(local ? WORLD_OFF : WORLD_ON).contains(set) != local;
+    }
+
+    static void setInWorld(String set, boolean on) {
+        boolean local = set.startsWith(OwnPoints.PRIVATE);
+        String option = local ? WORLD_OFF : WORLD_ON;
+        Set<String> ids = ids(option);
+        ids.remove("");
+        if (on != local) ids.add(set);
+        else ids.remove(set);
+        Settings.setOption(option, ids.isEmpty() ? null : String.join(",", ids));
     }
 
     private static final Cached<List<Points.Group>> GROUPS = new Cached<>();
@@ -96,6 +129,30 @@ public final class Waypoints implements Feature {
     static List<Points.Point> points() {
         if (!connected()) return List.of();
         return POINTS.get(() -> Points.points(Members.objects().of("waypoint"), groups()), Members.objects().revision(), Members.world());
+    }
+
+    /** Alle Punkte dieser Dimension: die privaten samt Todespunkten und die des Kartenservers. */
+    static List<Spot> spots(String dimension) {
+        if (dimension == null || ServerRules.blocked(ServerRules.Block.WAYPOINTS)) return List.of();
+        List<Spot> spots = new ArrayList<>();
+        OwnPoints own = OwnPointsFeature.points();
+        if (own != null) {
+            for (OwnPoints.Own p : own.in(dimension)) {
+                int color = p.death() ? OwnPointsFeature.DEATH : Marker.color(p.category(), null, p.icon(), OwnPointsFeature.COLOR);
+                spots.add(new Spot(p.name(), p.x(), p.y(), p.z(), color, p.icon() == null ? "" : p.icon(), p.death(),
+                        p.death() ? "" : p.setId(), null, p));
+            }
+        }
+        for (Points.Point point : points()) {
+            Points.Pos pos = point.at(dimension);
+            if (pos == null) continue;
+            spots.add(new Spot(point.title(), pos.x(), pos.y(), pos.z(), color(point), point.icon(), false, point.group(), point, null));
+        }
+        return spots;
+    }
+
+    static int color(Points.Point point) {
+        return Marker.color(null, point.color(), point.icon(), 0xFF000000 | Colors.rgb(Colors.of(point.color())));
     }
 
     static Points.Point point(String id) {
@@ -224,8 +281,32 @@ public final class Waypoints implements Feature {
     }
 
     @Override
+    public void init() {
+        openKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.milosmap_waypoints.open", InputConstants.UNKNOWN.getValue(), MilosMapClient.keyCategory));
+        setKey = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.milosmap_waypoints.open_set", InputConstants.UNKNOWN.getValue(), MilosMapClient.keyCategory));
+    }
+
+    /** Läuft abgelaufene private Sets in den Verlauf räumen. */
+    private static void expire() {
+        OwnPoints own = OwnPointsFeature.points();
+        if (own == null) return;
+        try {
+            for (String name : own.expire(System.currentTimeMillis())) say(Component.translatable("milosmap_waypoints.expired", name));
+        } catch (IOException e) {
+            MilosMapClient.LOG.warn("Cannot remove an expired set: {}", e.toString());
+        }
+    }
+
+    @Override
     public void tick(Minecraft mc) {
+        while (openKey.consumeClick()) MilosMapClient.requestMap("waypoints");
+        while (setKey.consumeClick()) {
+            openSet = Settings.option(KEY_SET, OwnPoints.PRIVATE);
+            MilosMapClient.requestMap("waypoints");
+        }
         if (++ticks % 20 != 0) return;
+        expire();
+        Symbols.tick();
         String scope = scope();
         if (scope == null || mc.level == null) {
             synced = "";
@@ -258,6 +339,7 @@ public final class Waypoints implements Feature {
         synced = "";
         moving = null;
         pending = null;
+        openSet = null;
     }
 
     // ----- Ändern ------------------------------------------------------------------------------------------------------------
@@ -274,56 +356,112 @@ public final class Waypoints implements Feature {
         });
     }
 
-    static void startMoving(String id) {
-        moving = id;
+    static void startMoving(Spot spot) {
+        moving = spot;
+    }
+
+    /**
+     * Löscht einen Punkt ohne Nachfrage; er steht danach im Verlauf. Geteilte darf nur das Team löschen.
+     */
+    static void delete(Spot spot, MapView view) {
+        OwnPoints own = OwnPointsFeature.points();
+        if (own == null) return;
+        if (spot.own() != null) {
+            try {
+                if (own.remove(spot.own())) view.toast(Component.translatable("milosmap_waypoints.own.removed", spot.name()).getString());
+            } catch (IOException e) {
+                say(Component.translatable("milosmap_waypoints.own.failed"));
+            }
+            view.rebuild();
+            return;
+        }
+        if (!Members.team()) {
+            view.toast(Component.translatable("milosmap_waypoints.no_right").getString());
+            return;
+        }
+        Points.Point point = spot.server();
+        Points.Group group = group(point.group());
+        send(Points.delete("waypoint", point.id(), point.rev()), answer -> {
+            remember(point, group, dimension());
+            view.toast(Component.translatable("milosmap_waypoints.own.removed", point.title()).getString());
+            view.rebuild();
+        });
+    }
+
+    /** Einen auf dem Server gelöschten Punkt für den Verlauf merken. */
+    static void remember(Points.Point point, Points.Group group, String dimension) {
+        OwnPoints own = OwnPointsFeature.points();
+        var sides = point.stored();
+        if (own == null || sides.isEmpty()) return;
+        String side = sides.containsKey(dimension) ? dimension : sides.keySet().iterator().next();
+        Points.Pos pos = sides.get(side);
+        try {
+            own.remember(new OwnPoints.Own(point.title(), side, pos.x(), pos.y() == null ? 64 : pos.y(), pos.z(), false, null,
+                    Marker.categoryOf(point.color()), point.icon()), group == null ? null : group.name(), point.group(), point.color());
+        } catch (IOException e) {
+            MilosMapClient.LOG.warn("Cannot keep the deleted waypoint: {}", e.toString());
+        }
     }
 
     // ----- Karte -------------------------------------------------------------------------------------------------------------
 
     /** Der Punkt, dessen Marker an dieser Stelle des Schirms liegt. */
-    private static Points.Point at(MapView view, double x, double y) {
-        String dimension = Points.dimensionOf(view.layer());
-        if (dimension == null || !shown()) return null;
-        Points.Point near = null;
+    private static Spot at(MapView view, double x, double y) {
+        if (!shown()) return null;
+        Spot near = null;
         double best = NEAR + 0.5;
-        for (Points.Point point : points()) {
-            Points.Pos pos = point.at(dimension);
-            if (pos == null) continue;
-            double away = Math.max(Math.abs(view.screenX(pos.x() + 0.5) - x), Math.abs(view.screenZ(pos.z() + 0.5) - y));
+        for (Spot spot : spots(Points.dimensionOf(view.layer()))) {
+            double away = Math.max(Math.abs(view.screenX(spot.x() + 0.5) - x), Math.abs(view.screenZ(spot.z() + 0.5) - y));
             if (away < best) {
                 best = away;
-                near = point;
+                near = spot;
             }
         }
         return near;
     }
 
+    private static boolean same(Spot a, Spot b) {
+        if (a == null || b == null) return false;
+        return a.own() != null ? a.own().equals(b.own()) : b.server() != null && a.server().id().equals(b.server().id());
+    }
+
     @Override
     public void draw(GuiGraphicsExtractor g, MapView view, int mouseX, int mouseY) {
-        String dimension = Points.dimensionOf(view.layer());
-        if (dimension == null || !shown() || !connected()) return;
-        Points.Point hovered = at(view, mouseX, mouseY);
-        for (Points.Point point : points()) {
-            Points.Pos pos = point.at(dimension);
-            if (pos == null) continue;
-            int x = (int) Math.round(view.screenX(pos.x() + 0.5)), y = (int) Math.round(view.screenZ(pos.z() + 0.5));
+        if (!shown()) return;
+        Spot hovered = at(view, mouseX, mouseY), top = null;
+        for (Spot spot : spots(Points.dimensionOf(view.layer()))) {
+            int x = (int) Math.round(view.screenX(spot.x() + 0.5)), y = (int) Math.round(view.screenZ(spot.z() + 0.5));
             if (x < -60 || y < -10 || x > view.width() + 60 || y > view.height() + 10) continue;
-            boolean marked = hovered != null && point.id().equals(hovered.id()) || point.id().equals(moving);
-            g.fill(x - 3, y - 3, x + 3, y + 3, marked ? GuiStyle.WHITE : 0xFF101010);
-            g.fill(x - 2, y - 2, x + 2, y + 2, 0xFF000000 | Colors.rgb(Colors.of(point.color())));
-            if (marked) {
-                int w = view.font().width(point.title());
-                g.fill(x - w / 2 - 2, y + 6, x + w / 2 + 2, y + 17, 0xB0000000);
-                g.text(view.font(), point.title(), x - w / 2, y + 8, GuiStyle.WHITE);
+            if (same(spot, hovered) || same(spot, moving)) {
+                top = spot;
+                continue;
             }
+            mark(g, x, y, spot, false);
         }
+        // Der Punkt unter der Maus liegt über allen.
+        if (top == null) return;
+        int x = (int) Math.round(view.screenX(top.x() + 0.5)), y = (int) Math.round(view.screenZ(top.z() + 0.5));
+        mark(g, x, y, top, true);
+        Marker.label(g, view.font(), x, y + 8, top.name(), words(top));
+    }
+
+    private static void mark(GuiGraphicsExtractor g, int x, int y, Spot spot, boolean marked) {
+        if (spot.death()) {
+            Marker.dot(g, x, y, 6, 0xFF202020, marked ? GuiStyle.WHITE : spot.color());
+            Icons.draw(g, "grave", x - 6, y - 6);
+        } else {
+            Marker.draw(g, x, y, 3, spot.color(), spot.icon(), marked);
+        }
+    }
+
+    static String words(Spot spot) {
+        return spot.x() + (spot.y() == null ? " " : " " + spot.y() + " ") + spot.z();
     }
 
     @Override
     public void drawOver(GuiGraphicsExtractor g, MapView view, int mouseX, int mouseY) {
-        Points.Point point = moving == null ? null : point(moving);
-        if (point == null) return;
-        String words = Component.translatable("milosmap_waypoints.moving", point.title()).getString();
+        if (moving == null) return;
+        String words = Component.translatable("milosmap_waypoints.moving", moving.name()).getString();
         int w = view.font().width(words) + 10, x = (view.width() - w) / 2;
         g.fill(x, 28, x + w, 42, 0xC0000000);
         g.text(view.font(), words, x + 5, 31, 0xFFFFD060);
@@ -332,58 +470,96 @@ public final class Waypoints implements Feature {
     @Override
     public boolean mousePressed(MapView view, MouseButtonEvent event) {
         if (moving == null || event.button() != InputConstants.MOUSE_BUTTON_LEFT) return false;
-        Points.Point point = point(moving);
+        Spot spot = moving;
         String dimension = Points.dimensionOf(view.layer());
         moving = null;
-        if (point == null || dimension == null) return false;
+        if (dimension == null) return false;
         GuiStyle.clickSound();
+        int x = (int) Math.floor(view.blockX(event.x())), z = (int) Math.floor(view.blockZ(event.y()));
+        if (spot.own() != null) {
+            OwnPoints.Own old = spot.own();
+            try {
+                OwnPoints own = OwnPointsFeature.points();
+                if (own != null) own.replace(old, new OwnPoints.Own(old.name(), dimension, x, old.y(), z, old.death(), old.set(),
+                        old.category(), old.icon()));
+            } catch (IOException e) {
+                say(Component.translatable("milosmap_waypoints.own.failed"));
+            }
+            view.rebuild();
+            return true;
+        }
+        Points.Point point = point(spot.server().id());
+        if (point == null) return true;
         Points.Pos old = point.at(dimension);
-        Points.Pos pos = new Points.Pos((int) Math.floor(view.blockX(event.x())), old == null ? null : old.y(), (int) Math.floor(view.blockZ(event.y())));
-        send(Points.change("waypoint", point.id(), point.rev(), Points.moved(point, dimension, pos)), null);
+        send(Points.change("waypoint", point.id(), point.rev(),
+                Points.moved(point, dimension, new Points.Pos(x, old == null ? null : old.y(), z))), null);
         return true;
+    }
+
+    /** Ein Linksklick auf einen Marker kopiert seine Koordinaten. */
+    @Override
+    public boolean clicked(MapView view, double x, double y) {
+        Spot spot = at(view, x, y);
+        if (spot == null) return false;
+        GuiStyle.clickSound();
+        copy(view, words(spot));
+        return true;
+    }
+
+    static void copy(MapView view, String words) {
+        Minecraft.getInstance().keyboardHandler.setClipboard(words);
+        view.toast(Component.translatable("milosmap_waypoints.copied", words).getString());
     }
 
     @Override
     public boolean keyPressed(MapView view, KeyEvent event) {
-        if (moving == null || event.key() != InputConstants.KEY_ESCAPE) return false;
-        moving = null;
+        if (moving != null && event.key() == InputConstants.KEY_ESCAPE) {
+            moving = null;
+            return true;
+        }
+        // Am Mac ist „Entfernen“ die Rücktaste.
+        if (event.key() != InputConstants.KEY_DELETE && event.key() != InputConstants.KEY_BACKSPACE) return false;
+        Minecraft mc = Minecraft.getInstance();
+        Spot spot = at(view, mc.mouseHandler.getScaledXPos(mc.getWindow()), mc.mouseHandler.getScaledYPos(mc.getWindow()));
+        if (spot == null) return false;
+        delete(spot, view);
         return true;
     }
 
     @Override
     public void menu(MapMenu menu, MapPoint at, MapView view) {
         String dimension = Points.dimensionOf(at.layer());
-        if (dimension == null || at.dragged() || !connected()) return;
-        Points.Point point = at(view, at.screenX(), at.screenY());
-        if (point == null) {
-            if (Members.team()) menu.add("wp_here", Component.translatable("milosmap_waypoints.menu.here"), () -> {
+        if (dimension == null || at.dragged() || ServerRules.blocked(ServerRules.Block.WAYPOINTS) || OwnPointsFeature.points() == null) return;
+        Spot spot = at(view, at.screenX(), at.screenY());
+        if (spot == null) {
+            menu.add("wp_here", Component.translatable("milosmap_waypoints.menu.here"), () -> {
                 pending = new Edit(null, dimension, at.blockX(), at.blockZ());
                 view.open("waypoints");
                 view.rebuild();
             });
             return;
         }
-        Points.Pos pos = point.at(dimension);
-        if (minimap.world() != null) menu.add("wp_xaero", Component.translatable("milosmap_waypoints.menu.xaero"), () -> ask(point));
-        menu.add("copy", Component.translatable("milos_map.menu.copy"),
-                () -> Minecraft.getInstance().keyboardHandler.setClipboard(words(pos)));
-        if (!Members.team()) return;
-        menu.add("wp_edit", Component.translatable("milosmap_waypoints.menu.edit"), () -> {
-            pending = new Edit(point, dimension, pos.x(), pos.z());
-            view.open("waypoints");
-            view.rebuild();
-        });
-        menu.add("wp_move", Component.translatable("milosmap_waypoints.menu.move"), () -> startMoving(point.id()));
-        if (!Points.END.equals(dimension)) {
-            menu.add("wp_couple", Component.translatable(point.coupled() ? "milosmap_waypoints.menu.decouple" : "milosmap_waypoints.menu.couple"),
-                    () -> send(Points.change("waypoint", point.id(), point.rev(),
-                            point.coupled() ? Points.decoupled(point) : Points.coupled(point, dimension)), null));
+        menu.kind(MapMenu.Kind.POINT);
+        menu.coords(words(spot), clipboard -> copy(view, clipboard));
+        boolean editable = spot.own() != null || Members.team();
+        if (editable && !spot.death()) {
+            menu.add("wp_edit", Component.translatable("milosmap_waypoints.menu.edit"), () -> {
+                pending = new Edit(spot, dimension, spot.x(), spot.z());
+                view.open("waypoints");
+                view.rebuild();
+            });
+            menu.add("wp_move", Component.translatable("milosmap_waypoints.menu.move"), () -> startMoving(spot));
         }
-        menu.danger("wp_delete", Component.translatable("milosmap_waypoints.menu.delete"), () -> {
-            pending = new Edit(point, dimension, pos.x(), pos.z());
-            view.open("waypoints");
-            view.rebuild();
-        });
+        Points.Point point = spot.server();
+        if (point != null) {
+            if (editable && !Points.END.equals(dimension)) {
+                menu.add("wp_couple", Component.translatable(point.coupled() ? "milosmap_waypoints.menu.decouple" : "milosmap_waypoints.menu.couple"),
+                        () -> send(Points.change("waypoint", point.id(), point.rev(),
+                                point.coupled() ? Points.decoupled(point) : Points.coupled(point, dimension)), null));
+            }
+            if (minimap.world() != null) menu.add("wp_xaero", Component.translatable("milosmap_waypoints.menu.xaero"), () -> ask(point));
+        }
+        if (editable) menu.danger("wp_delete", Component.translatable("milosmap_waypoints.menu.delete"), () -> delete(spot, view));
     }
 
     // ----- Chat und Befehle --------------------------------------------------------------------------------------------------

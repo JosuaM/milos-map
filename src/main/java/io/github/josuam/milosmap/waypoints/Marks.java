@@ -13,8 +13,12 @@ import java.util.List;
  * Kartenservers wie auf der großen Karte, nur gelesen.
  */
 public final class Marks {
-    /** {@code y} ist {@code null} ohne bekannte Höhe; {@code set} ist leer bei Todespunkten. */
-    public record Mark(int x, Integer y, int z, String name, int color, boolean death, String set) {}
+    /** {@code y} ist {@code null} ohne bekannte Höhe; {@code set} ist leer bei Todespunkten, {@code icon} leer ohne Symbol. */
+    public record Mark(int x, Integer y, int z, String name, int color, boolean death, String set, String icon) {
+        public Mark(int x, Integer y, int z, String name, int color, boolean death, String set) {
+            this(x, y, z, name, color, death, set, "");
+        }
+    }
 
     private static final Cached<List<Mark>> MARKS = new Cached<>();
 
@@ -31,17 +35,19 @@ public final class Marks {
         return forTest != null;
     }
 
-    /** Alles, was die große Karte auf dieser Dimension ({@code overworld}, {@code nether}, {@code end}) zeigt. */
+    /**
+     * Was im Spiel (Welt und Minimap) auf dieser Dimension ({@code overworld}, {@code nether}, {@code end}) steht: nur die
+     * dafür eingeschalteten Sets und, je nach Einstellung, die Todespunkte.
+     */
     public static List<Mark> in(String dimension) {
         if (ServerRules.blocked(ServerRules.Block.WAYPOINTS)) return List.of();
         if (forTest != null) return forTest;
         if (dimension == null) return List.of();
-        List<Mark> own = OwnPointsFeature.marks(dimension, Waypoints.shown(), Settings.deathsInWorld);
-        if (!Waypoints.connected()) return own;
-        boolean waypoints = Waypoints.shown(), deaths = Members.member() && "on".equals(Settings.option("deathLayer", "on"));
-        List<Mark> server = MARKS.get(() -> read(dimension, waypoints, deaths), dimension, Members.objects().revision(), Members.world(),
-                Members.role(), waypoints, deaths);
-        return joined(server, own);
+        boolean waypoints = Waypoints.shown(), own = Settings.deathsInWorld;
+        boolean deaths = Members.member() && "on".equals(Settings.option("deathLayer", "on"));
+        return MARKS.get(() -> read(dimension, waypoints, own, deaths), dimension, Members.objects().revision(), Members.world(),
+                Members.role(), waypoints, own, deaths, OwnPointsFeature.revision(), OwnPointsFeature.points(),
+                Settings.option(Waypoints.WORLD_ON, ""), Settings.option(Waypoints.WORLD_OFF, ""));
     }
 
     /** Ein eigener Todespunkt, den auch der Kartenserver kennt, steht nur einmal da. */
@@ -56,18 +62,17 @@ public final class Marks {
         return all;
     }
 
-    private static List<Mark> read(String dimension, boolean waypoints, boolean deaths) {
+    private static List<Mark> read(String dimension, boolean waypoints, boolean ownDeaths, boolean serverDeaths) {
         List<Mark> marks = new ArrayList<>();
         if (waypoints) {
-            for (Points.Point point : Waypoints.points()) {
-                Points.Pos pos = point.at(dimension);
-                if (pos != null) {
-                    marks.add(new Mark(pos.x(), pos.y(), pos.z(), point.title(), 0xFF000000 | Colors.rgb(Colors.of(point.color())),
-                            false, point.group()));
+            for (Waypoints.Spot spot : Waypoints.spots(dimension)) {
+                if (!spot.death() && Waypoints.inWorld(spot.set())) {
+                    marks.add(new Mark(spot.x(), spot.y(), spot.z(), spot.name(), spot.color(), false, spot.set(), spot.icon()));
                 }
             }
         }
-        if (deaths) marks.addAll(deaths(dimension));
+        if (ownDeaths) marks.addAll(OwnPointsFeature.marks(dimension));
+        if (serverDeaths) marks = new ArrayList<>(joined(deaths(dimension), marks));
         return List.copyOf(marks);
     }
 
@@ -75,14 +80,14 @@ public final class Marks {
     static List<Mark> deaths(String dimension) {
         if (ServerRules.blocked(ServerRules.Block.WAYPOINTS)) return List.of();
         if (forTest != null) return forTest.stream().filter(Mark::death).toList();
-        List<Mark> own = OwnPointsFeature.marks(dimension, false, true);
+        List<Mark> own = OwnPointsFeature.marks(dimension);
         if (!Members.member()) return own;
         List<Mark> marks = new ArrayList<>();
         for (var object : Members.objects().of("death")) {
             Tasks.Death death = Tasks.death(object);
             if (death != null && dimension.equals(death.dimension())
                     && (death.world() == null || Members.world() == null || death.world().equals(Members.world()))) {
-                marks.add(new Mark(death.x(), death.y(), death.z(), death.name(), 0xFFB03030, true, ""));
+                marks.add(new Mark(death.x(), death.y(), death.z(), death.name(), OwnPointsFeature.DEATH, true, ""));
             }
         }
         return joined(marks, own);

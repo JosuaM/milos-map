@@ -17,6 +17,7 @@ import io.github.josuam.milosmap.MapBridge;
 import io.github.josuam.milosmap.Settings;
 import io.github.josuam.milosmap.core.MapStore;
 import io.github.josuam.milosmap.core.Region;
+import io.github.josuam.milosmap.waypoints.Marker;
 import io.github.josuam.milosmap.waypoints.Marks;
 import io.github.josuam.milosmap.waypoints.Points;
 import net.minecraft.client.Minecraft;
@@ -249,13 +250,11 @@ public final class MinimapRenderer {
             if (spot == null) continue;
             at(g, spot, () -> {
                 if (mark.death()) {
-                    g.fill(-5, -5, 5, 5, mark.color());
-                    g.fill(-4, -4, 4, 4, 0xFF202020);
+                    Marker.dot(g, 0, 0, 4, 0xFF202020, mark.color());
                     g.pose().scale(0.6f, 0.6f);
                     Icons.draw(g, "grave", -6, -6);
                 } else {
-                    g.fill(-3, -3, 3, 3, 0xFF101010);
-                    g.fill(-2, -2, 2, 2, mark.color());
+                    Marker.draw(g, 0, 0, 2, mark.color(), mark.icon(), false);
                 }
             });
         }

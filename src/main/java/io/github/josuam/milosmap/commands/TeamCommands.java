@@ -60,6 +60,7 @@ public final class TeamCommands implements Feature {
     public void menu(MapMenu menu, MapPoint at, MapView view) {
         int[] rect = at.selection();
         if (rect == null || ShareClient.rights() == null) return;
+        menu.kind(MapMenu.Kind.ZONE);
         menu.add("zone_lock", Component.translatable("milosmap_admin.menu.lock"), () -> {
             AdminPanel.lockZone(rect);
             view.open("admin");

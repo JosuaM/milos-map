@@ -9,8 +9,10 @@ import static io.github.josuam.milosmap.SidePanel.ROW;
 
 import com.google.gson.JsonObject;
 import io.github.josuam.milosmap.GuiStyle;
+import io.github.josuam.milosmap.Icons;
 import io.github.josuam.milosmap.PictureViewScreen;
 import io.github.josuam.milosmap.SidePanel;
+import io.github.josuam.milosmap.feature.MapView;
 import io.github.josuam.milosmap.feature.PanelTab;
 import io.github.josuam.milosmap.feature.Requests;
 import io.github.josuam.milosmap.share.Members;
@@ -161,6 +163,15 @@ public final class TaskPanel extends PanelTab {
     }
 
     private void details(SidePanel panel, Tasks.Task t) {
+        // Die Koordinaten oben; ein Klick kopiert sie.
+        if (t.place() != null) {
+            String words = t.place()[0] + " " + t.place()[1];
+            panel.row("task_coords", PAD, INNER, 14, (g, left, top, w, hovered) -> {
+                g.text(panel.font(), words, left + 4, top + 3, hovered ? 0xFFFFD060 : GuiStyle.ACCENT);
+                Icons.draw(g, "copy", left + 8 + panel.font().width(words), top + 1);
+            }, at -> TaskFeature.copy((MapView) panel.screen(), words), null);
+            panel.gap(15);
+        }
         if (!t.description().isBlank()) panel.note(t.description(), GuiStyle.WHITE);
         List<String> pictures = Tasks.pictures(t);
         if (!pictures.isEmpty()) {

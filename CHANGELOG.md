@@ -1,5 +1,14 @@
 # Änderungen
 
+## 0.47.0
+**Großes Update**
+
+- Wegpunkte sind jetzt privat (nur auf deinem PC) oder geteilt. Alles Private geht auch ohne Verbindung.
+- Geteilte Sets siehst du im Spiel erst, wenn du beim Set auf das Auge klickst. Private Sets können nach 1, 12, 24 Stunden oder 3 Tagen verschwinden.
+- Neue runde Marker mit Farben je Kategorie und den Symbolen der Karten-Webseite.
+- Ein Klick auf einen Punkt kopiert die Koordinaten, die Entfernen-Taste löscht ihn, im Verlauf holst du ihn zurück.
+- Übersichtlichere Rechtsklick-Menüs; die Clan-Stats haben einen eigenen Knopf.
+
 ## 0.46.0
 **Großes Update**
 

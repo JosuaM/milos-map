@@ -94,18 +94,18 @@ final class GeruestScene {
         ctx.setScreen(MapScreen::new);
         ctx.waitTicks(10);
         List<String> tabs = ctx.computeOnClient(mc -> ((MapScreen) mc.gui.screen()).tabs());
-        if (!tabs.equals(List.of("trail", "share", "picture", "settings"))) throw new AssertionError("Buttons in the bar: " + tabs);
+        if (!tabs.equals(List.of("waypoints", "trail", "share", "picture", "settings"))) throw new AssertionError("Buttons in the bar: " + tabs);
         int width = ctx.computeOnClient(mc -> mc.getWindow().getGuiScaledWidth());
         int height = ctx.computeOnClient(mc -> mc.getWindow().getGuiScaledHeight());
         int[] before = {1, 2, 30, 40};
         Settings.selection = before.clone();
         double x = width / 2.0, y = height / 2.0 + 20;
         click(ctx, InputConstants.MOUSE_BUTTON_RIGHT, x, y);
-        if (!entries(ctx).equals(List.of("copy", "own_add"))) throw new AssertionError("Right click menu: " + entries(ctx));
+        if (!entries(ctx).equals(List.of("copy", "wp_here"))) throw new AssertionError("Right click menu: " + entries(ctx));
         if (!java.util.Arrays.equals(Settings.selection, before)) throw new AssertionError("A right click changed the selection");
         ctx.takeScreenshot("geruest-menu");
         String clipboard = ctx.computeOnClient(mc -> mc.keyboardHandler.getClipboard());
-        click(ctx, InputConstants.MOUSE_BUTTON_LEFT, x + 10, y + 8);
+        click(ctx, InputConstants.MOUSE_BUTTON_LEFT, x + 10, y + 8); // die Koordinaten oben
         String copied = ctx.computeOnClient(mc -> mc.keyboardHandler.getClipboard());
         ctx.runOnClient(mc -> mc.keyboardHandler.setClipboard(clipboard));
         if (!copied.matches("-?\\d+ -?\\d+")) throw new AssertionError("Coordinates not copied: " + copied);
