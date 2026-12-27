@@ -138,6 +138,11 @@ final class MapTextures {
     private static MapStore textureWarmStore;
     private static int textureWarmSize = -1;
 
+    /** Ein neues Seitenbild liegt auf der Platte: gemerktes „gibt es nicht“ gilt nicht mehr. */
+    static synchronized void sideStored(MapStore store, String texture) {
+        if (textureStore == store && textureCache != null) textureCache.sideStored(texture);
+    }
+
     /** Ein Texturzwischenlager je Welt: sonst lädt und skaliert jedes sichtbare Kartenstück dieselben PNGs erneut. */
     private static synchronized Textures texturesFor(MapStore store) {
         if (textureStore != store) {
@@ -217,7 +222,7 @@ final class MapTextures {
         int before = 0, after = 0;
         if (!tile || key.lod() == 1 && lit) {
             before = lit ? Light.margin(Settings.shadowLength) : ImageRenderer.MAX_SHADOW_REACH;
-            after = lit ? Light.margin(Settings.shadowLength) : Light.RING + 1; // die Morgensonne wirft von Osten
+            after = lit ? Light.margin(Settings.shadowLength) : 0; // die Morgensonne wirft von Osten
         }
         return store.changes(key.dimension(), x - before, z - before, x + side - 1 + after, z + side - 1 + after);
     }
@@ -636,7 +641,7 @@ final class MapTextures {
     private static long imageStamp(MapStore store, Key key, boolean lit, int strength, int length) {
         long stamp = key.lod() > 1 || !lit ? store.fileStamp(key.dimension(), key.rx(), key.rz()) : store.surroundingStamp(key.dimension(), key.rx(), key.rz());
         if (stamp == 0) return 0;
-        if (lit) stamp = stamp * 1_000_003 + Light.sun() * 1_000_000L + strength * 1000L + length;
+        if (lit) stamp = stamp * 1_000_003 + Light.LOOK * 100_000_000L + Light.sun() * 1_000_000L + strength * 1000L + length;
         return stamp * 31 + Overview.LOOK;
     }
 

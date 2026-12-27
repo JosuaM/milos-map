@@ -65,6 +65,9 @@ public final class ImageRenderer {
         public long pixelHeight() { return ((long) z2 - z1 + 1) * px; }
     }
 
+    /** Wie stark Wasser deckt: flach und was bis 16 Blöcke Tiefe dazukommt (im Spiel ist auch flaches Wasser kräftig blau). */
+    static final float WATER_SHALLOW = 0.85f, WATER_DEEPER = 0.10f;
+
     /** Progress callback; also lets the caller cancel. */
     public interface Progress {
         void report(double fraction);
@@ -135,7 +138,7 @@ public final class ImageRenderer {
         final Terrain terrain = new Terrain(store, dimension, pool, Math.floorDiv(r.x1() - MAX_SHADOW_REACH, Region.SIZE),
                 Math.floorDiv(r.x2() + Light.margin(r.shadowLength()), Region.SIZE), r.light()); // die Morgensonne wirft von Osten
         final int sun = Light.sun(); // einmal je Bild
-        final ThreadLocal<Light> lights = ThreadLocal.withInitial(() -> r.light() ? new Light(terrain::height, r.shadow(), r.shadowLength(), sun) : null);
+        final ThreadLocal<Light> lights = ThreadLocal.withInitial(() -> r.light() ? new Light(terrain::height, r.shadow(), r.shadowLength(), sun).detail(s) : null);
         Files.createDirectories(target.getParent());
         Path temp = target.resolveSibling(target.getFileName() + ".tmp");
         try (OutputStream fileOut = Files.newOutputStream(temp, StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
@@ -288,7 +291,7 @@ public final class ImageRenderer {
                     for (int x = 0; x < wide; x++) grid[z * wide + x] = (short) ground.height(x0 - margin + x, z0 - margin + z);
                 }
                 // Der Block 0/0 des Stücks liegt bei margin: die Stellen werden ab der linken oberen Ecke gezählt.
-                light = new Light(grid, wide, margin, shadow, shadowLength);
+                light = new Light(grid, wide, margin, shadow, shadowLength).detail(px);
             }
             for (int bz = 0; bz < blocks; bz++) {
                 for (int bx = 0; bx < blocks; bx++) {
@@ -388,6 +391,7 @@ public final class ImageRenderer {
 
     /** Work buffers of one worker for one block (s × s, premultiplied). */
     private static final class Scratch {
+        final Sides.Hit hit = new Sides.Hit();
         final float[] pr, pg, pb, pa;
         Scratch(int s) { pr = new float[s * s]; pg = new float[s * s]; pb = new float[s * s]; pa = new float[s * s]; }
     }
@@ -497,7 +501,7 @@ public final class ImageRenderer {
                 for (int below = Region.LAYERS - 1; below > layer; below--) {
                     if (region.paletteId[below][i] != 0) { depth = Math.max(1, region.height[layer][i] - region.height[below][i]); break; }
                 }
-                alphaFactor = 0.55f + 0.37f * Math.min(depth, 16) / 16f;
+                alphaFactor = WATER_SHALLOW + WATER_DEEPER * Math.min(depth, 16) / 16f;
                 darkness = (float) Math.max(0.40, Math.pow(0.94, depth));
             }
             for (int p = from; p < to; p++) {
@@ -523,11 +527,13 @@ public final class ImageRenderer {
                 for (int q = 0; q < s; q++) {
                     int p = py * s + q;
                     float u = (q + 0.5f) / s, l = light.light(u, v, rim), d = light.shade(u, v);
-                    pr[p] *= Light.red(l, d);
-                    pg[p] *= Light.green(l, d);
-                    pb[p] *= Light.blue(l, d);
+                    float white = 255f * pa[p];
+                    pr[p] = Light.lit(pr[p], Light.red(l, d), white);
+                    pg[p] = Light.lit(pg[p], Light.green(l, d), white);
+                    pb[p] = Light.lit(pb[p], Light.blue(l, d), white);
                 }
             }
+            if (s >= Sides.FROM) drawSides(palette, textures, terrain, bx, bz, h0, s, py0, py1, k);
             return true;
         }
         // Light from the north-west: higher edges get brighter, hollows and shadows darker.
@@ -556,5 +562,54 @@ public final class ImageRenderer {
             }
         }
         return true;
+    }
+
+    /**
+     * Die Süd- und Ostseiten höherer Nachbarn über dem Rand des Blocks ({@link Sides}). Gezeigt wird der unterste Block der
+     * Nachbarsäule (der feste); Bewuchs und Wasser darüber haben keine Seite.
+     */
+    private static void drawSides(Palette palette, Textures textures, Ground terrain, int bx, int bz, int h0, int s, int py0, int py1, Scratch k) {
+        float north = over(palette, terrain, bx, bz - 1, h0), west = over(palette, terrain, bx - 1, bz, h0), corner = over(palette, terrain, bx - 1, bz - 1, h0);
+        if (north <= 0 && west <= 0 && corner <= 0) return;
+        Sides.Hit hit = k.hit;
+        Textures.Side side = null;
+        int from = Integer.MIN_VALUE, tint = 0;
+        for (int py = py0; py < py1; py++) {
+            for (int q = 0; q < s; q++) {
+                if (!Sides.hit((q + 0.5f) / s, (py + 0.5f) / s, north, west, corner, hit)) continue;
+                int neighbour = hit.dx * 2 + hit.dz;
+                if (neighbour != from) {
+                    from = neighbour;
+                    int x = bx + hit.dx, z = bz + hit.dz, j = Region.index(x, z), layer = Region.LAYERS - 1;
+                    Region region = terrain.full(x, z);
+                    while (region.paletteId[layer][j] == 0) layer--;
+                    side = textures.side(region.paletteId[layer][j], s);
+                    tint = Tints.blended(terrain::full, region, x, z, layer);
+                }
+                int deep = (int) hit.depth;
+                float row = hit.depth - deep;
+                if (side.soil() && deep > 0) row = 0.5f + row / 2; // unter dem Grasrand nur noch Erde
+                // Die Ostseite läuft von Süden nach Norden, wie im Spiel.
+                int column = Math.min(s - 1, (int) ((hit.east ? 1 - hit.along : hit.along) * s));
+                int c = side.argb()[Math.min(s - 1, (int) (row * s)) * s + column];
+                float share = side.tinted()[Math.min(s - 1, (int) (row * s)) * s + column];
+                float light = (hit.east ? Sides.LIGHT_EAST : Sides.LIGHT_SOUTH) * (1 - Sides.DEEPER * hit.depth);
+                int p = py * s + q;
+                k.pr[p] = ((c >> 16) & 255) * light * (1 - share + share * ((tint >> 16) & 255) / 255f);
+                k.pg[p] = ((c >> 8) & 255) * light * (1 - share + share * ((tint >> 8) & 255) / 255f);
+                k.pb[p] = (c & 255) * light * (1 - share + share * (tint & 255) / 255f);
+                k.pa[p] = 1;
+            }
+        }
+    }
+
+    /** Um wie viel die feste Oberfläche dort höher liegt als {@code h0}; 0, wenn nicht, unbekannt oder unter Wasser. */
+    private static float over(Palette palette, Ground terrain, int x, int z, int h0) {
+        Region region = terrain.full(x, z);
+        if (region == null) return 0;
+        int i = Region.index(x, z);
+        if (!region.isKnown(i) || region.waterLayer(i, palette) >= 0) return 0;
+        int h = region.surfaceHeight(i, palette);
+        return h == Short.MIN_VALUE ? 0 : Math.max(0, h - h0);
     }
 }

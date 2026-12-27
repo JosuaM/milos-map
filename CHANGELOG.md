@@ -1,5 +1,15 @@
 # Änderungen
 
+## 0.50.0
+**Großes Update**
+
+- Neue Beleuchtung: Berge und Täler sehen aus wie auf einer Landkarte mit Relief, statt aus vielen einzelnen Schatten zu bestehen.
+- Nah herangezoomt siehst du die Seiten höherer Blöcke und weiche Ecken wie im Spiel.
+- Nachts leuchten Fackeln, Laternen, Lava und andere Leuchtblöcke auf der Karte, berechnet allein aus der Karte.
+- Weiter draußen ist die Karte schärfer.
+- Wasser ist kräftiger blau, wie im Spiel.
+- Die Karte auf der Webseite sieht jetzt genauso aus.
+
 ## 0.49.0
 **Großes Update**
 

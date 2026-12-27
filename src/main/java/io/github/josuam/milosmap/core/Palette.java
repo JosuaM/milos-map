@@ -143,6 +143,15 @@ public final class Palette {
         }
     }
 
+    /** Der richtige Blockname für einen Eintrag, der ihn noch nicht hatte. Das Aussehen von oben bleibt, wie es ist. */
+    public synchronized void rename(int id, String blockName) {
+        Entry old = id <= 0 || id >= entries.size() ? null : get(id);
+        if (old == null || old.blockName.equals(blockName)) return;
+        entries.set(id, new Entry(old.texture, old.flags, old.average, blockName));
+        unsaved = true;
+        flush();
+    }
+
     public int revision() { return revision; }
 
     private Path revisionFile() { return file.resolveSibling("palette.revision"); }

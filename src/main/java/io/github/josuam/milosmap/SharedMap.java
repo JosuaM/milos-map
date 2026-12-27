@@ -369,7 +369,9 @@ public final class SharedMap {
         private HttpClient http;
         private JsonObject index;
         private long indexAt, triedAt;
-        private BufferedImage baseAtlas, blockAtlas;
+        private BufferedImage baseAtlas, blockAtlas, sideAtlas;
+        /** Zusätze der Webseite: Blockseiten und die Blocknamen der Grundkarte. Fehlen sie (fremde Karte), geht es ohne. */
+        private JsonObject sides, baseNames;
         private JsonObject blocks;
         private final Map<String, Integer> blockPlaces = new HashMap<>();
         private final Map<Integer, SharedFormat.Named> named = new HashMap<>();
@@ -599,8 +601,50 @@ public final class SharedMap {
                 JsonArray names = list.getAsJsonArray("bloecke");
                 for (int i = 0; i < names.size(); i++) blockPlaces.put(names.get(i).getAsJsonArray().get(0).getAsString(), i);
                 blocks = list;
+                extras(folder);
             }
             return baseAtlas != null || later(now);
+        }
+
+        private void extras(String folder) throws InterruptedException {
+            String before = problem;
+            try {
+                byte[] text = get(folder + "seiten.json", 4 << 20);
+                if (text != null) {
+                    JsonObject list = JsonParser.parseString(new String(text, StandardCharsets.UTF_8)).getAsJsonObject();
+                    sideAtlas = image(folder + "seiten.png?v=" + list.get("v").getAsString(), "sides-" + list.get("v").getAsString() + ".png");
+                    if (sideAtlas != null) sides = list;
+                }
+                text = get(folder + "grund.json", 4 << 20);
+                if (text != null) baseNames = JsonParser.parseString(new String(text, StandardCharsets.UTF_8)).getAsJsonObject();
+            } catch (IOException | RuntimeException e) {
+                MilosMapClient.LOG.warn("No side pictures from the map's website", e);
+            }
+            problem = before;
+        }
+
+        /** Der Blockname zu einer Nummer der Webseite, oder {@code null}. */
+        private String nameOf(int number, int place) {
+            if (number >= SharedFormat.BLOCKS_FROM) return place < 0 ? null : blocks.getAsJsonArray("bloecke").get(place).getAsJsonArray().get(0).getAsString();
+            if (baseNames == null || !baseNames.get("atlas").getAsString().equals(index.get("atlas").getAsString())) return null;
+            JsonArray names = baseNames.getAsJsonArray("namen");
+            return number < names.size() && !names.get(number).isJsonNull() ? names.get(number).getAsString() : null;
+        }
+
+        /** Legt die Seitenansicht dieses Blocks neben seine Textur, wenn die Webseite eine hat ({@link io.github.josuam.milosmap.core.Sides}). */
+        private void side(String name, String texture) throws IOException {
+            if (sides == null || !sides.getAsJsonObject("seiten").has(name)) return;
+            int place = sides.getAsJsonObject("seiten").get(name).getAsInt(), cell = sides.get("cell").getAsInt(), cols = sides.get("cols").getAsInt();
+            if ((place / cols + 1) * cell > sideAtlas.getHeight()) return;
+            BufferedImage tile = new BufferedImage(cell, cell, BufferedImage.TYPE_INT_ARGB);
+            tile.setRGB(0, 0, cell, cell, sideAtlas.getRGB(place % cols * cell, place / cols * cell, cell, cell, null, 0, cell), 0, cell);
+            ByteArrayOutputStream png = new ByteArrayOutputStream();
+            ImageIO.write(tile, "png", png);
+            Path file = store.textureFile(Textures.SIDE + texture);
+            byte[] picture = png.toByteArray();
+            if (Files.isRegularFile(file) && java.util.Arrays.equals(Files.readAllBytes(file), picture)) return;
+            write(file, picture);
+            MapTextures.sideStored(store, texture);
         }
 
         /** Something every tile needs could not be had: ask again only after a pause, not on the next step. Always {@code false}. */
@@ -1017,7 +1061,11 @@ public final class SharedMap {
                 int r = average >> 16 & 255, g = average >> 8 & 255, b = average & 255;
                 gray.put(number, Math.max(r, Math.max(g, b)) - Math.min(r, Math.min(g, b)) < 20);
             }
-            short id = (short) store.palette.idFor(texture, flags, average, own != null && !own.name().isEmpty() ? own.name() : texture);
+            String name = own != null && !own.name().isEmpty() ? own.name() : nameOf(number, place);
+            if (name == null) name = texture;
+            side(name, texture);
+            short id = (short) store.palette.idFor(texture, flags, average, name);
+            store.palette.rename(id, name); // vor 0.50.0 stand hier nur die Nummer
             ids.put(number, id);
             return id;
         }

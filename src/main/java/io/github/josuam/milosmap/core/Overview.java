@@ -3,7 +3,7 @@ package io.github.josuam.milosmap.core;
 /** The overview map shown in the game: one pixel per block (or coarser), colours only, with simple relief. */
 public final class Overview {
     /** Steigt, wenn sich die Farben der Übersicht ändern: abgelegte Bilder werden dann neu gezeichnet (und bis dahin noch gezeigt). */
-    public static final int LOOK = 3;
+    public static final int LOOK = 4;
 
     private Overview() {}
 
@@ -35,7 +35,7 @@ public final class Overview {
         int f = Math.max(1, factor), n = Region.SIZE / f;
         int[] out = new int[n * n];
         boolean full = f == 1;
-        short[] levels = shading == null || full ? null : new short[n * n];
+        float[] levels = shading == null || full ? null : new float[n * n];
         // Vier Säulen je Bildpunkt genügen bei 4 × 4 (und kosten nur ein Viertel); bei 16 × 16 sind es sechzehn.
         int stride = f == 4 ? 2 : Math.max(1, f / 4);
         for (int oz = 0; oz < n; oz++) {
@@ -59,17 +59,20 @@ public final class Overview {
                 }
                 if (count > 0) out[oz * n + ox] = 0xFF000000 | ((sumR / count) << 16) | ((sumG / count) << 8) | (sumB / count);
                 // Im Kleinen zählen Höhen gedämpft, sonst wird aus jedem Hügel ein Gebirge.
-                if (levels != null) levels[oz * n + ox] = count > 0 ? (short) Math.round(level / count / Math.sqrt(f)) : Short.MIN_VALUE;
+                if (levels != null) levels[oz * n + ox] = count > 0 ? (float) (level / (double) count / Math.sqrt(f)) : Float.NaN;
             }
         }
         if (shading != null) light(region, palette, out, levels, n, shading);
         return out;
     }
 
-    /** Beleuchtet das fertige Bild. In voller Auflösung mit den Nachbarkacheln, sonst wird der Rand fortgesetzt. */
-    private static void light(Region region, Palette palette, int[] out, short[] levels, int n, Shading shading) {
+    /**
+     * Beleuchtet das fertige Bild. In voller Auflösung mit den Nachbarkacheln; vergröbert wird das Gelände über den Rand
+     * hinaus gerade fortgesetzt (gespiegelt um den Randwert), damit Hänge an der Kachelgrenze ihre Neigung behalten.
+     */
+    private static void light(Region region, Palette palette, int[] out, float[] levels, int n, Shading shading) {
         int margin = Light.margin(shading.length()), side = n + 2 * margin;
-        short[] grid = new short[side * side];
+        float[] grid = new float[side * side];
         if (levels == null) {
             short[][] tiles = new short[9][];
             tiles[4] = heights(region, palette);
@@ -77,27 +80,32 @@ public final class Overview {
             for (int z = -margin; z < n + margin; z++) {
                 for (int x = -margin; x < n + margin; x++) {
                     short[] tile = tiles[(Math.floorDiv(z, n) + 1) * 3 + Math.floorDiv(x, n) + 1];
-                    grid[(z + margin) * side + x + margin] = tile == null ? Short.MIN_VALUE : tile[Math.floorMod(z, n) * n + Math.floorMod(x, n)];
+                    short h = tile == null ? Short.MIN_VALUE : tile[Math.floorMod(z, n) * n + Math.floorMod(x, n)];
+                    grid[(z + margin) * side + x + margin] = h == Short.MIN_VALUE ? Float.NaN : h;
                 }
             }
         } else {
             for (int z = -margin; z < n + margin; z++) {
+                int ez = Math.max(0, Math.min(n - 1, z)), mz = Math.max(0, Math.min(n - 1, 2 * ez - z));
                 for (int x = -margin; x < n + margin; x++) {
-                    grid[(z + margin) * side + x + margin] = levels[Math.max(0, Math.min(n - 1, z)) * n + Math.max(0, Math.min(n - 1, x))];
+                    int ex = Math.max(0, Math.min(n - 1, x)), mx = Math.max(0, Math.min(n - 1, 2 * ex - x));
+                    float edge = levels[ez * n + ex], mirror = levels[mz * n + mx];
+                    grid[(z + margin) * side + x + margin] = ex == x && ez == z || Float.isNaN(mirror) ? edge : 2 * edge - mirror;
                 }
             }
         }
-        Light light = new Light(grid, side, margin, shading.strength(), shading.length());
         int scale = Region.SIZE / n;
+        Light light = new Light(grid, side, margin, scale, shading.strength(), shading.length());
         for (int z = 0; z < n; z++) {
             for (int x = 0; x < n; x++) {
-                int c = out[z * n + x], h = grid[(z + margin) * side + x + margin];
-                if (c == 0 || h == Short.MIN_VALUE) continue;
+                int c = out[z * n + x];
+                float h = grid[(z + margin) * side + x + margin];
+                if (c == 0 || Float.isNaN(h)) continue;
                 boolean water = region.waterLayer((z * scale + scale / 2) * Region.SIZE + x * scale + scale / 2, palette) >= 0;
                 light.at(x, z, h, water, false);
                 float l = light.light(0.5f, 0.5f, 0), s = light.shade(0.5f, 0.5f);
-                out[z * n + x] = 0xFF000000 | (clamp(((c >> 16) & 255) * Light.red(l, s)) << 16)
-                        | (clamp(((c >> 8) & 255) * Light.green(l, s)) << 8) | clamp((c & 255) * Light.blue(l, s));
+                out[z * n + x] = 0xFF000000 | (clamp(Light.lit((c >> 16) & 255, Light.red(l, s), 255)) << 16)
+                        | (clamp(Light.lit((c >> 8) & 255, Light.green(l, s), 255)) << 8) | clamp(Light.lit(c & 255, Light.blue(l, s), 255));
             }
         }
     }
@@ -135,7 +143,7 @@ public final class Overview {
                 for (int below = Region.LAYERS - 1; below > layer; below--) {
                     if (region.paletteId[below][i] != 0) { depth = Math.max(1, region.height[layer][i] - region.height[below][i]); break; }
                 }
-                alpha *= 0.55f + 0.37f * Math.min(depth, 16) / 16f;
+                alpha *= ImageRenderer.WATER_SHALLOW + ImageRenderer.WATER_DEEPER * Math.min(depth, 16) / 16f;
                 darkness = (float) Math.max(0.40, Math.pow(0.94, depth));
             }
             float rest = (1f - alpha) * darkness;

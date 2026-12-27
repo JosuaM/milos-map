@@ -19,7 +19,7 @@ import net.minecraft.world.level.block.state.BlockState;
 
 /**
  * Writes the pictures of all blocks of the running game as the map shows them from above (one per block and one for every state
- * that looks different, before the tint): {@code [{"name": "minecraft:stone", "flags": 1, "png": base64}]}. It is started by
+ * that looks different, before the tint): {@code [{"name": "minecraft:stone", "flags": 1, "png": base64, "side": base64}]} (the side only if it differs). It is started by
  * {@code ./gradlew exportBlockPictures} in a game without resource packs, so these are the pictures of the game itself, and
  * the script {@code texturen.mjs} puts them on the website. Game thread only; the mod does not use it while playing.
  */
@@ -50,6 +50,8 @@ public final class PictureExport {
                 entry.addProperty("name", tex.name());
                 entry.addProperty("flags", tex.flags());
                 entry.addProperty("png", Base64.getEncoder().encodeToString(Pictures.png(drawing.argb(), drawing.size())));
+                BlockLooks.Drawing side = looks.side(mc, state);
+                if (side != null) entry.addProperty("side", Base64.getEncoder().encodeToString(Pictures.png(side.argb(), side.size())));
                 list.add(entry);
             }
         }

@@ -380,9 +380,11 @@ public final class SelfTest {
         if (behind <= 0.05f || tower.shade(0.5f, 0.5f) != 0) throw new IllegalStateException("The shadow falls the wrong way");
         tower.at(0, 0, 72, false, true);
         if (tower.light(0.02f, 0.5f, 0.1f) <= tower.light(0.98f, 0.5f, 0.1f)) throw new IllegalStateException("A raised block has no edges");
-        Light pit = new Light((x, z) -> Math.abs(x) < 3 && Math.abs(z) < 3 ? 58 : 64, 40, 100);
+        Light pit = new Light((x, z) -> Math.abs(x) < 2 && Math.abs(z) < 2 ? 58 : 64, 40, 100);
         pit.at(0, 0, 58, false, false);
-        if (pit.light(0.5f, 0.5f, 0) >= 0.85f) throw new IllegalStateException("A pit is not darker");
+        if (pit.light(0.5f, 0.5f, 0) >= 0.95f) throw new IllegalStateException("A pit is not darker");
+        // Schnee brennt nicht aus: Aufhellen nähert sich Weiß nur an, Abdunkeln multipliziert, eben bleibt die Farbe.
+        if (Light.lit(250, 1.15f, 255) > 255 || Light.lit(250, 1, 255) != 250 || Light.lit(200, 0.5f, 255) != 100) throw new IllegalStateException("Light clips");
         Light missing = new Light((x, z) -> Short.MIN_VALUE, 40, 100);
         missing.at(0, 0, 64, false, true);
         if (missing.light(0.5f, 0.5f, 0.1f) != 1 || missing.shade(0.5f, 0.5f) != 0) throw new IllegalStateException("Unknown heights change the light");
@@ -447,10 +449,20 @@ public final class SelfTest {
             require(Math.abs(east - west) < 0.02f, "no hard edge on a slope at " + x + ": " + east + " / " + west);
         }
         Light platform = new Light((x, z) -> x < 0 ? 72 : 64, 0, 100);
-        for (int x = 2; x < 8; x++) { // direkt an der Wand darf es dunkler sein
+        for (int x = 2; x < 12; x++) { // direkt an der Wand darf es etwas dunkler sein, weiter weg gar nicht
             platform.at(x, 0, 64, false, true);
-            require(platform.light(0.5f, 0.5f, 0.1f) == 1, "no rim of shade beside a platform at " + x);
+            float beside = platform.light(0.5f, 0.5f, 0.1f);
+            require(x < 6 ? beside > 0.8f : beside == 1, "no rim of shade beside a platform at " + x + ": " + beside);
         }
+        // Ein Baum (schmaler als das Gelände) ändert das Relief ringsum nicht, ein langer Hang wird eine ruhige Fläche.
+        Light tree = new Light((x, z) -> Math.abs(x) < 2 && Math.abs(z) < 2 ? 70 : 64, 0, 100);
+        tree.at(-6, -6, 64, false, false);
+        require(tree.light(0.5f, 0.5f, 0) == 1, "a tree does not shade the ground around it");
+        Light ramp = new Light((x, z) -> 64 + Math.floorDiv(x, 3), 0, 100);
+        ramp.at(40, 0, 64 + 13, false, false);
+        float one = ramp.light(0.5f, 0.5f, 0);
+        ramp.at(41, 0, 64 + 13, false, false);
+        require(one > 1.02f && Math.abs(one - ramp.light(0.5f, 0.5f, 0)) < 0.03f, "a slope towards the light is evenly brighter: " + one);
         require(Light.sunStep(0) == Light.SUN_MORNING && Light.sunStep(23500) == Light.SUN_MORNING && Light.sunStep(6000) == Light.SUN_NOON
                 && Light.sunStep(10000) == Light.SUN_EVENING && Light.sunStep(18000) == Light.SUN_FIXED, "sun steps");
         Light.Heights tower = (x, z) -> x == 0 && z == 0 ? 72 : 64;

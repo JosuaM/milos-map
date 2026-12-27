@@ -2,7 +2,7 @@ package io.github.josuam.milosmap.share;
 
 import io.github.josuam.milosmap.share.core.Pictures;
 import io.github.josuam.milosmap.share.core.Tex;
-import io.github.josuam.milosmap.share.core.TopView;
+import io.github.josuam.milosmap.core.TopView;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
@@ -190,7 +190,18 @@ final class BlockLooks {
         return out;
     }
 
-    private Look fromAbove(Minecraft mc, BlockState state) {
+    /** Die Südseite eines festen Blocks für die Blockseiten der Karte ({@link TopView#side}); {@code null}: keine oder wie oben. */
+    Drawing side(Minecraft mc, BlockState state) {
+        Look look = of(mc, state);
+        if (look == null || (look.texture().flags() & (Tex.OPAQUE | Tex.LEAVES)) != Tex.OPAQUE || state.getBlock() instanceof LiquidBlock) return null;
+        int[] argb = TopView.side(model(mc, state).faces());
+        if (argb == null || Arrays.equals(argb, drawing(look.texture()).argb())) return null;
+        return new Drawing(argb, (int) Math.round(Math.sqrt(argb.length)));
+    }
+
+    private record Model(List<TopView.Face> faces, BlockTintSource tint) {}
+
+    private Model model(Minecraft mc, BlockState state) {
         BlockStateModel model = mc.getModelManager().getBlockStateModelSet().get(state);
         List<BlockStateModelPart> parts = new ArrayList<>();
         model.collectParts(RandomSource.create(42L), parts);
@@ -219,7 +230,13 @@ final class BlockLooks {
             }
             faces.add(new TopView.Face(pos, uv, pixels.argb(), pixels.size(), source != null));
         }
-        TopView.View view = TopView.draw(faces);
+        return new Model(faces, tint);
+    }
+
+    private Look fromAbove(Minecraft mc, BlockState state) {
+        Model model = model(mc, state);
+        BlockTintSource tint = model.tint();
+        TopView.View view = TopView.draw(model.faces());
         if (view == null) return null;
         int[] argb = view.argb();
         boolean opaque = Arrays.stream(argb).allMatch(c -> (c >>> 24) == 255);

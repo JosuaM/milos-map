@@ -42,6 +42,42 @@ public final class TopView {
         return upright(faces, size);
     }
 
+    /** Deckkraft eines Bildpunkts der Seitenansicht, der die Biomfarbe bekommt (der Grasrand der Erde); sonst 255. */
+    public static final int TINTED = 200;
+
+    /**
+     * Die Südseite eines Blocks, quadratisch: Nur für die Blockseiten der Karte ({@link Sides}). Bildpunkte, die das Biom färbt,
+     * haben die Deckkraft {@link #TINTED}. Was niedriger als ein Block ist (Stufen), rückt an die Oberkante; Lücken bekommen die
+     * dunklere Durchschnittsfarbe. {@code null}: von der Seite ist nichts zu sehen.
+     */
+    public static int[] side(List<Face> faces) {
+        int size = 16;
+        for (Face f : faces) size = Math.max(size, Math.min(64, f.size()));
+        int[] out = new int[size * size];
+        float[] depth = new float[size * size];
+        boolean[] tinted = new boolean[size * size];
+        java.util.Arrays.fill(depth, -Float.MAX_VALUE);
+        for (Face f : faces) {
+            float[][] turned = new float[4][];
+            for (int i = 0; i < 4; i++) turned[i] = new float[] {f.pos()[i][0], f.pos()[i][2], 1 - f.pos()[i][1]};
+            if (!pointsUp(turned)) continue;
+            Face face = new Face(turned, f.uv(), f.texture(), f.size(), f.tinted());
+            triangle(face, 0, 1, 2, out, depth, tinted, size);
+            triangle(face, 0, 2, 3, out, depth, tinted, size);
+        }
+        int first = -1;
+        for (int i = 0; i < out.length && first < 0; i++) if ((out[i] >>> 24) != 0) first = i / size;
+        if (first < 0) return null;
+        int average = Textures.averageColor(out);
+        int gap = 0xFF000000 | ((average >> 16) & 255) * 5 / 8 << 16 | ((average >> 8) & 255) * 5 / 8 << 8 | (average & 255) * 5 / 8;
+        int[] side = new int[size * size];
+        for (int i = 0; i < side.length; i++) {
+            int from = i + first * size, c = from < out.length ? out[from] : 0;
+            side[i] = (c >>> 24) < 16 ? gap : c & 0xFFFFFF | (tinted[from] ? TINTED : 255) << 24;
+        }
+        return side;
+    }
+
     /** Whether the face can be seen from above (its normal has a part pointing up). */
     static boolean pointsUp(float[][] p) {
         float ax = p[1][0] - p[0][0], az = p[1][2] - p[0][2];

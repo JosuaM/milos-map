@@ -150,6 +150,64 @@ public final class Textures {
         return result;
     }
 
+    /** Ordner der Seitenansichten unter {@code textures/}, danach der Name der Textur von oben. */
+    public static final String SIDE = "side/";
+
+    /** Eine Blockseite: Farben und wie viel davon die Biomfarbe bekommt (0 bis 1); {@code soil}: unter der ersten Lage ist Erde. */
+    record Side(int[] argb, float[] tinted, boolean soil) {}
+
+    private final Map<Long, Side> sides = new ConcurrentHashMap<>();
+
+    /** Die Seite eines Blocks mit {@code s × s} Bildpunkten; ohne eigenes Bild sieht sie aus wie die Oberseite (Stein, Laub, Bretter). */
+    Side side(int paletteId, int s) {
+        long key = ((long) paletteId << 16) | s;
+        Side known = sides.get(key);
+        if (known != null) return known;
+        Palette.Entry entry = store.palette.get(paletteId);
+        Image image = null;
+        try {
+            if (entry != null) image = raw(SIDE + entry.texture());
+        } catch (IOException e) {
+            // Gerade nicht lesbar: dieses Mal wie die Oberseite.
+            return top(paletteId, s, entry);
+        }
+        Side side;
+        if (image == null) {
+            side = top(paletteId, s, entry);
+        } else {
+            int[] argb = new int[s * s];
+            if (image.size > s) shrink(image, s, argb);
+            else for (int i = 0; i < argb.length; i++) argb[i] = image.argb[i / s * image.size / s * image.size + i % s * image.size / s];
+            float[] tinted = new float[argb.length];
+            for (int i = 0; i < argb.length; i++) tinted[i] = Math.max(0, Math.min(1, (255 - (argb[i] >>> 24)) / (float) (255 - TopView.TINTED)));
+            side = new Side(argb, tinted, soil(entry.blockName()));
+        }
+        sides.put(key, side);
+        return side;
+    }
+
+    private Side top(int paletteId, int s, Palette.Entry entry) {
+        float[] tinted = new float[s * s];
+        Arrays.fill(tinted, 1);
+        return new Side(scaled(paletteId, s), tinted, false);
+    }
+
+    /** Nach einer neu gespeicherten Seitenansicht: beim nächsten Bild wird sie gelesen. */
+    public void sideStored(String texture) {
+        if (raw.remove(SIDE + texture) != null) sides.clear();
+    }
+
+    /** Blöcke mit Bewuchs nur auf der Oberseite: Darunter liegt Erde, nicht noch einmal derselbe Block. */
+    static boolean soil(String blockName) {
+        String name = blockName == null ? "" : blockName.substring(blockName.indexOf(':') + 1);
+        int slash = name.indexOf('/');
+        if (slash >= 0) name = name.substring(0, slash);
+        return switch (name) {
+            case "grass_block", "podzol", "mycelium", "dirt_path", "farmland", "crimson_nylium", "warped_nylium" -> true;
+            default -> false;
+        };
+    }
+
     /** Die Flächen aller Einträge zum Stand {@code revision} der Palette; 0: noch nicht gemessen. */
     private record Flats(int revision, int[] argb) {}
 

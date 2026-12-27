@@ -132,6 +132,10 @@ if (hasProperty('voll')) {
 if (hasProperty('optik')) {
     tasks.matching { it.name == 'runClientGameTest' }.configureEach { systemProperty 'milosmap.optik', 'true' }
 }
+// -Pwelt: eine normale Welt abfliegen, von oben fotografieren und die Aufzeichnung nach build/optik/welt legen (test/WeltScene).
+if (hasProperty('welt')) {
+    tasks.matching { it.name == 'runClientGameTest' }.configureEach { systemProperty 'milosmap.welt', file('build/optik/welt').absolutePath }
+}
 // -Pvergleich: statt des normalen Tests Tempo und Zusammenspiel mit anderen Karten-Mods (test/XaeroScene).
 // -PfremdMods=<Ordner> legt dessen JARs (etwa Xaeros Minimap und World Map) zum Spieltest dazu.
 if (hasProperty('vergleich')) {
@@ -187,6 +191,22 @@ tasks.register('selfTest', JavaExec) {
     classpath = sourceSets.main.runtimeClasspath
     mainClass = 'io.github.josuam.milosmap.core.SelfTest'
     args layout.buildDirectory.dir('selftest').get().asFile.absolutePath
+}
+
+// Die Optik ohne Spiel ansehen: zeichnet die mit -Pwelt aufgezeichnete Welt in allen Zoomstufen nach build/optik/bilder
+// (optik/Probe; -Pnur=p16 oder l4 nur diese Stufe, -Pnach=<Ordnername> anderes Ziel).
+sourceSets { optik { java.srcDir 'src/optik/java'; compileClasspath += sourceSets.main.output; runtimeClasspath += sourceSets.main.output } }
+tasks.register('optik', JavaExec) {
+    classpath = sourceSets.optik.runtimeClasspath
+    mainClass = 'io.github.josuam.milosmap.optik.Probe'
+    args file('build/optik/welt').absolutePath, file("build/optik/${findProperty('nach') ?: 'bilder'}").absolutePath, (findProperty('nur') ?: '').toString()
+}
+
+// Die Zahlen von Licht, Blockseiten und Nachtlicht für den Abgleich mit der Webseite (tools/karte/licht-abgleich.mjs).
+tasks.register('lichtblatt', JavaExec) {
+    classpath = sourceSets.optik.runtimeClasspath
+    mainClass = 'io.github.josuam.milosmap.core.LightSheet'
+    args file('build/optik/licht.json').absolutePath
 }
 
 // Symbole und Texte, die der Code beim Namen nennt, müssen da sein: sonst steht im Spiel die Fehltextur oder der rohe Schlüssel.

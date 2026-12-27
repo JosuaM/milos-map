@@ -644,13 +644,24 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
 
         coarse += drawPieces(g, store, dimension, left, right, topEdge, bottomEdge, pixels);
         BiomeLayer.drawBorders(g, dimension, left, right, topEdge, bottomEdge, anchorX, anchorZ, zoom);
-        g.pose().popMatrix();
-        // Nacht auf der Karte: nur die Kartenbilder werden dunkler, Marker und Köpfe kommen danach.
+        // Nacht auf der Karte: nur die Kartenbilder werden dunkler, Marker und Köpfe kommen danach. Wo etwas leuchtet
+        // (Fackeln, Laternen, Lava), bleibt die Karte hell. Weit herausgezoomt wären die Lichter kleiner als ein Bildpunkt.
         Long clock = DayNightFeature.ticks(this);
-        if (clock != null) {
-            int shade = Math.round(DayNightFeature.darkness(clock) * 0x6B);
-            if (shade > 0) g.fill(0, 0, width, height, shade << 24 | 0x000818);
+        float dark = clock == null ? 0 : DayNightFeature.darkness(clock);
+        int shade = Math.round(dark * 255), tone = 0xFF000000 | shade * 0x010101;
+        boolean lamps = shade > 0 && pixels >= 0.25 && Settings.lightingOn();
+        if (lamps) {
+            for (int rz = (int) Math.floor(topEdge / Region.SIZE); rz * (double) Region.SIZE <= bottomEdge; rz++) {
+                for (int rx = (int) Math.floor(left / Region.SIZE); rx * (double) Region.SIZE <= right; rx++) {
+                    int x0 = rx * Region.SIZE - anchorX, z0 = rz * Region.SIZE - anchorZ;
+                    Identifier veil = NightVeil.get(store, dimension, rx, rz);
+                    if (veil != null) Compat.darken(g, veil, x0, z0, Region.SIZE, Region.SIZE, NightVeil.SIDE, NightVeil.SIDE, tone);
+                    else Compat.darken(g, NightVeil.plain(), x0, z0, Region.SIZE, Region.SIZE, 1, 1, tone);
+                }
+            }
         }
+        g.pose().popMatrix();
+        if (shade > 0 && !lamps) Compat.darken(g, NightVeil.plain(), 0, 0, width, height, 1, 1, tone);
         BiomeLayer.fetch(dimension, left, right, topEdge, bottomEdge);
         // Beide rechnen ab dem linken Rand; im verschobenen Kartenbild liegt der um den Rest weiter rechts.
         double fromX = left + shiftX() / zoom, fromZ = topEdge + shiftZ() / zoom;
@@ -955,7 +966,7 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
      * Liefert, wie viele sichtbare Stücke noch fehlen.
      */
     private int drawPieces(GuiGraphicsExtractor g, MapStore store, String layer, double left, double right, double topEdge, double bottomEdge, double pixels) {
-        if (pixels < 1.5) return 0;
+        if (pixels <= COARSEST) return 0;
         int px = MapBridge.detailPx(pixels), side = MapTextures.pieceBlocks(px);
         int x1 = Math.floorDiv((int) Math.floor(left), side), x2 = Math.floorDiv((int) Math.floor(right), side);
         int z1 = Math.floorDiv((int) Math.floor(topEdge), side), z2 = Math.floorDiv((int) Math.floor(bottomEdge), side);
@@ -998,7 +1009,7 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
     }
 
     /** Ein Bildpunkt einer Kachel darf höchstens so viele Bildschirmpunkte breit sein; darüber sieht die Karte grob aus. */
-    private static final double COARSEST = 1.5;
+    private static final double COARSEST = 1.25;
 
     /**
      * Blöcke je Bildpunkt einer Kachel (1, 2, 4, 8 oder 16) bei {@code pixels} Bildschirmpunkten je Block. Gemessen am

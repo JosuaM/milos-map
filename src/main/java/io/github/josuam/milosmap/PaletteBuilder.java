@@ -68,7 +68,7 @@ final class PaletteBuilder {
 
     /** {@code null} if the block cannot be seen from above (air, invisible blocks). */
     Info info(Minecraft mc, BlockState state) {
-        if (!upgraded) { upgraded = true; upgradeOldPictures(mc); upgradeGrayColors(mc); upgradeCrops(); }
+        if (!upgraded) { upgraded = true; upgradeOldPictures(mc); upgradeGrayColors(mc); upgradeCrops(); upgradeSides(mc); }
         Info info = cache.get(state);
         if (info == null) {
             long start = System.nanoTime();
@@ -113,6 +113,7 @@ final class PaletteBuilder {
         Identifier name = sprite.contents().name();
         String texture = name.getNamespace() + "/" + name.getPath();
         int average = saveTexture(mc, name, texture, sprite);
+        if ((flags & (Palette.OPAQUE | Palette.LEAVES)) == Palette.OPAQUE && !(state.getBlock() instanceof LiquidBlock)) saveSide(mc, state, texture);
         int id = store.palette.idFor(texture, flags, average, blockName(state));
         if (id == 0) return null;
         return new Info(id, tint, (flags & Palette.OPAQUE) != 0 || (flags & Palette.LEAVES) != 0);
@@ -136,6 +137,7 @@ final class PaletteBuilder {
         int flags = opaque ? Palette.OPAQUE : 0;
         String texture = saveGenerated(argb, view.size());
         if (texture == null) return null;
+        if (opaque) saveSide(mc, state, texture);
         int id = store.palette.idFor(texture, flags, Textures.averageColor(argb), blockName(state));
         if (id == 0) return null;
         return new Info(id, tint, opaque);
@@ -143,7 +145,63 @@ final class PaletteBuilder {
 
     private record Picture(TopView.View view, BlockTintSource tint) {}
 
+    /** Die Flächen eines Blockmodells und woher sein Biomton kommt. */
+    private record Model(List<TopView.Face> faces, BlockTintSource tint) {}
+
     private Picture picture(Minecraft mc, BlockState state) {
+        Model model = model(mc, state);
+        TopView.View view = TopView.draw(model.faces());
+        return view == null ? null : new Picture(view, model.tint());
+    }
+
+    /**
+     * Legt die Südseite des Blocks für die Blockseiten der nahen Karte ab ({@code textures/side/…}), wenn sie anders aussieht als
+     * die Oberseite (Gras, Stämme, Bücherregale). Für jede Textur einmal.
+     */
+    private void saveSide(Minecraft mc, BlockState state, String texture) {
+        Path target = store.textureFile(Textures.SIDE + texture);
+        try {
+            if (Files.isRegularFile(target)) return;
+            int[] side = TopView.side(model(mc, state).faces());
+            if (side == null) return;
+            int size = (int) Math.round(Math.sqrt(side.length));
+            int[] topSize = new int[1];
+            int[] top = Files.isRegularFile(store.textureFile(texture)) ? Textures.readSquare(store.textureFile(texture), topSize) : null;
+            if (top != null && topSize[0] == size && java.util.Arrays.equals(top, side)) return;
+            Files.createDirectories(target.getParent());
+            Path temp = target.resolveSibling(target.getFileName() + ".tmp");
+            try (OutputStream out = Files.newOutputStream(temp); PngWriter png = new PngWriter(out, size, size)) {
+                for (int y = 0; y < size; y++) png.writeRow(side, y * size);
+            }
+            Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING);
+            MapTextures.sideStored(store, texture);
+        } catch (IOException | RuntimeException e) {
+            // Ohne Seitenbild zeigt die Karte dort die Oberseite; das darf den Scan nicht stoppen.
+        }
+    }
+
+    /** Einmal je Welt: Seitenbilder für alles, was schon aufgezeichnet ist (vor Fassung 0.50.0 gab es keine). */
+    private void upgradeSides(Minecraft mc) {
+        Path done = store.root().resolve("palette.v5");
+        if (Files.exists(done)) return;
+        for (int id = 1; id < store.palette.size(); id++) {
+            Palette.Entry entry = store.palette.get(id);
+            if (entry == null || !entry.isOpaque() || entry.isLeaves() || entry.isWater() || entry.texture().startsWith("web/")) continue;
+            try {
+                BlockState state = BuiltInRegistries.BLOCK.getValue(Identifier.parse(entry.blockName())).defaultBlockState();
+                if (!state.isAir() && !(state.getBlock() instanceof LiquidBlock)) saveSide(mc, state, entry.texture());
+            } catch (RuntimeException e) {
+                MilosMapClient.LOG.warn("Could not draw the side of {}", entry.blockName(), e);
+            }
+        }
+        try {
+            Files.createFile(done);
+        } catch (IOException e) {
+            MilosMapClient.LOG.warn("Could not note the side pictures", e);
+        }
+    }
+
+    private Model model(Minecraft mc, BlockState state) {
         BlockStateModel model = mc.getModelManager().getBlockStateModelSet().get(state);
         List<BlockStateModelPart> parts = new ArrayList<>();
         model.collectParts(RandomSource.create(42L), parts);
@@ -172,8 +230,7 @@ final class PaletteBuilder {
             }
             faces.add(new TopView.Face(pos, uv, pixels[0], pixels[1][0], source != null));
         }
-        TopView.View view = TopView.draw(faces);
-        return view == null ? null : new Picture(view, tint);
+        return new Model(faces, tint);
     }
 
     /** {pixels, {side length}} of a sprite of the current resource pack; empty if not readable. */
