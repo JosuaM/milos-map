@@ -1,0 +1,228 @@
+package io.github.josuam.kartenvergleich;
+
+import com.mojang.blaze3d.platform.InputConstants;
+import java.lang.management.GarbageCollectorMXBean;
+import java.lang.management.ManagementFactory;
+import java.util.ArrayDeque;
+import java.util.Arrays;
+import java.util.OptionalLong;
+import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
+import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.client.InactivityFpsLimit;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.Screenshot;
+import net.minecraft.client.gui.screens.TitleScreen;
+import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.input.MouseButtonInfo;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.LevelSettings;
+import net.minecraft.world.level.WorldDataConfiguration;
+import net.minecraft.world.level.levelgen.WorldOptions;
+import net.minecraft.world.level.levelgen.presets.WorldPresets;
+
+/**
+ * Fährt in einem normalen Spiel (kein Spieltest, volle Bildrate) immer dieselbe Strecke ab und misst: stehen, fliegen, Karte
+ * öffnen, schieben, zoomen. Kennt keine der Karten-Mods, bedient sie nur über ihre Kartentaste und die Maus. Dadurch läuft derselbe Ablauf
+ * mit genau einer Karten-Mod oder ganz ohne: {@code ./gradlew runVergleich -Pmit=milo|xaero|nichts} (siehe build.gradle).
+ */
+public final class Vergleich implements ClientModInitializer {
+    private interface Step { void run(Minecraft mc); }
+
+    private static final com.sun.management.ThreadMXBean THREADS = (com.sun.management.ThreadMXBean) ManagementFactory.getThreadMXBean();
+    private static final com.sun.management.OperatingSystemMXBean OS = (com.sun.management.OperatingSystemMXBean) ManagementFactory.getOperatingSystemMXBean();
+    private static final String WITH = System.getProperty("vergleich.mit", "nichts");
+    private static final ArrayDeque<Step> STEPS = new ArrayDeque<>();
+    /** Raster des Mausrads von der Ausgangsstufe bis nah heran. */
+    private static final int NEAR = Integer.getInteger("vergleich.nah", 6);
+    private static int wait;
+    private static boolean planned;
+
+    private static final long[] FRAMES = new long[400_000];
+    private static int frames;
+    private static volatile long lastFrame;
+    private static long cpuRender, cpuAll, allocated, gc, wall;
+    private static volatile boolean measuring;
+
+    @Override
+    public void onInitializeClient() {
+        boolean milo = FabricLoader.getInstance().isModLoaded("milos_map");
+        boolean xaero = FabricLoader.getInstance().isModLoaded("xaerominimap") || FabricLoader.getInstance().isModLoaded("xaeroworldmap");
+        if (milo != WITH.equals("milo") || xaero != WITH.equals("xaero")) {
+            throw new IllegalStateException("Falsche Mods geladen für „" + WITH + "“: milos_map " + milo + ", Xaero " + xaero);
+        }
+        ClientTickEvents.END_CLIENT_TICK.register(Vergleich::tick);
+        Thread game = Thread.currentThread(), watch = new Thread(() -> watch(game), "vergleich-ruckler");
+        watch.setDaemon(true);
+        watch.start();
+    }
+
+    /** Hängt ein Bild länger als 40 ms, zeigt der Stapel des Spielthreads, woran. */
+    private static void watch(Thread game) {
+        long shown = 0;
+        while (true) {
+            try { Thread.sleep(5); } catch (InterruptedException e) { return; }
+            long frame = lastFrame, since = System.nanoTime() - frame;
+            if (!measuring || frame == shown || since < 40_000_000L) continue;
+            shown = frame;
+            StringBuilder stack = new StringBuilder("[Ruckler] " + WITH + ", schon " + since / 1_000_000 + " ms:");
+            StackTraceElement[] all = game.getStackTrace();
+            for (int i = 0; i < Math.min(14, all.length); i++) stack.append("\n    ").append(all[i]);
+            System.out.println(stack);
+        }
+    }
+
+    public static void frame() {
+        long now = System.nanoTime();
+        if (measuring && frames < FRAMES.length) FRAMES[frames++] = now - lastFrame;
+        lastFrame = now;
+    }
+
+    private static void tick(Minecraft mc) {
+        if (!planned) {
+            // Beim allerersten Start steht die Frage nach der Bedienungshilfe davor.
+            if (mc.gui.screen() != null && !(mc.gui.screen() instanceof TitleScreen) && mc.isGameLoadFinished() && ++wait > 40) mc.gui.setScreen(new TitleScreen());
+            if (!(mc.gui.screen() instanceof TitleScreen) || !mc.isGameLoadFinished()) return;
+            planned = true;
+            mc.options.enableVsync().set(false);
+            mc.options.framerateLimit().set(260);
+            mc.options.inactivityFpsLimit().set(InactivityFpsLimit.MINIMIZED);
+            mc.options.pauseOnLostFocus = false; // sonst mäße ein Klick in ein anderes Fenster das Pausenmenü
+            mc.options.renderDistance().set(12);
+            mc.options.tutorialStep = net.minecraft.client.tutorial.TutorialSteps.NONE;
+            plan();
+            mc.createWorldOpenFlows().createFreshLevel("vergleich",
+                    new LevelSettings("vergleich", GameType.SPECTATOR, LevelSettings.DifficultySettings.DEFAULT, true, WorldDataConfiguration.DEFAULT),
+                    WorldOptions.defaultWithRandomSeed().withSeed(OptionalLong.of(20261227L)), WorldPresets::createNormalWorldDimensions, mc.gui.screen());
+            wait = 20;
+            return;
+        }
+        if (mc.player == null || mc.level == null) return;
+        if (wait-- > 0) return;
+        Step step = STEPS.poll();
+        if (step != null) step.run(mc);
+    }
+
+    private static void then(int ticks, Step step) {
+        STEPS.add(mc -> { step.run(mc); wait = ticks; });
+    }
+
+    private static void plan() {
+        then(40, mc -> command(mc, "gamerule doDaylightCycle false"));
+        then(300, mc -> { mc.gui.setScreen(null); command(mc, "tp @a 0 140 0 -90 40"); });
+        measure("stehen", 120);
+        STEPS.add(mc -> start());
+        for (int i = 1; i <= 120; i++) {
+            int x = i * 8;
+            then(2, mc -> command(mc, "tp @a " + x + " 140 0 -90 40"));
+        }
+        STEPS.add(mc -> report(mc, "fliegen"));
+        then(40, mc -> {});
+        measure("danach stehen", 80);
+        then(0, mc -> { mc.gui.setScreen(null); start(); key(mc); });
+        then(60, mc -> {});
+        STEPS.add(mc -> report(mc, "Karte öffnen (3 s)"));
+        then(40, mc -> picture(mc, "karte"));
+        measure("Karte offen", 60);
+        drag("Karte schieben");
+        STEPS.add(mc -> { move(mc, 0.5, 0.5); start(); });
+        for (int i = 0; i < 48; i++) {
+            int dir = (i / 6) % 2 == 0 ? 1 : -1;
+            then(2, mc -> mc.mouseHandler.onScroll(mc.getWindow().handle(), 0, dir));
+        }
+        STEPS.add(mc -> report(mc, "Karte zoomen"));
+        then(40, mc -> picture(mc, "karte-zoom"));
+        // Nah heran, wo unsere Karte räumlich zeichnet.
+        for (int i = 0; i < NEAR; i++) then(2, mc -> mc.mouseHandler.onScroll(mc.getWindow().handle(), 0, 1));
+        then(60, mc -> {});
+        measure("nah stehen", 60);
+        drag("nah schieben");
+        then(40, mc -> picture(mc, "karte-nah"));
+        then(40, mc -> mc.gui.setScreen(null));
+        then(10, mc -> picture(mc, "hud"));
+        then(20, mc -> System.gc());
+        then(0, mc -> {
+            var memory = ManagementFactory.getMemoryMXBean();
+            System.out.printf("[Vergleich] %s | Speicher nach Aufräumen: Heap %d MB, außerhalb %d MB, Direktpuffer %d MB%n", WITH,
+                    memory.getHeapMemoryUsage().getUsed() >> 20, memory.getNonHeapMemoryUsage().getUsed() >> 20,
+                    ManagementFactory.getPlatformMXBeans(java.lang.management.BufferPoolMXBean.class).stream().mapToLong(b -> Math.max(0, b.getMemoryUsed())).sum() >> 20);
+        });
+        then(0, mc -> mc.stop());
+    }
+
+    /** Schieben wie ein Mensch: ziehen, absetzen, weiter; hin und zurück. */
+    private static void drag(String name) {
+        STEPS.add(mc -> start());
+        for (int round = 0; round < 6; round++) {
+            int dir = round % 2 == 0 ? 1 : -1;
+            then(0, mc -> { move(mc, 0.5 - dir * 0.35, 0.5); button(mc, 1); });
+            for (int i = 1; i <= 25; i++) {
+                double at = 0.5 - dir * 0.35 + dir * 0.7 * i / 25;
+                then(0, mc -> move(mc, at, 0.5));
+            }
+            then(0, mc -> button(mc, 0));
+        }
+        STEPS.add(mc -> report(mc, name));
+    }
+
+    private static void measure(String name, int ticks) {
+        then(ticks, mc -> start());
+        STEPS.add(mc -> report(mc, name));
+    }
+
+    private static void start() {
+        frames = 0;
+        wall = System.nanoTime();
+        cpuRender = THREADS.getCurrentThreadCpuTime();
+        cpuAll = OS.getProcessCpuTime();
+        allocated = THREADS.getTotalThreadAllocatedBytes();
+        gc = gcMillis();
+        measuring = true;
+    }
+
+    private static void report(Minecraft mc, String name) {
+        measuring = false;
+        double seconds = (System.nanoTime() - wall) / 1e9;
+        long[] sorted = Arrays.copyOf(FRAMES, frames);
+        Arrays.sort(sorted);
+        double render = (THREADS.getCurrentThreadCpuTime() - cpuRender) / 1e9, all = (OS.getProcessCpuTime() - cpuAll) / 1e9;
+        System.out.printf("[Vergleich] %s | %s: %.0f FPS, Bild Mittel %.2f / 95%% %.2f / 99%% %.2f / max %.0f ms; Spielthread %.2f ms je Bild, %.0f %%; übrige Threads %.0f %%; angelegt %.0f MB/s, GC %d ms%n",
+                WITH, name, frames / seconds, seconds * 1000 / Math.max(1, frames), at(sorted, 0.95), at(sorted, 0.99), at(sorted, 1),
+                render * 1000 / Math.max(1, frames), render / seconds * 100, (all - render) / seconds * 100,
+                (THREADS.getTotalThreadAllocatedBytes() - allocated) / 1048576.0 / seconds, gcMillis() - gc);
+    }
+
+    private static double at(long[] sorted, double part) {
+        return sorted.length == 0 ? 0 : sorted[(int) Math.min(sorted.length - 1, sorted.length * part)] / 1e6;
+    }
+
+    private static long gcMillis() {
+        return ManagementFactory.getGarbageCollectorMXBeans().stream().mapToLong(GarbageCollectorMXBean::getCollectionTime).sum();
+    }
+
+    private static void command(Minecraft mc, String line) {
+        var server = mc.getSingleplayerServer();
+        server.execute(() -> server.getCommands().performPrefixedCommand(server.createCommandSourceStack(), line));
+    }
+
+    private static void key(Minecraft mc) {
+        KeyEvent event = new KeyEvent(WITH.equals("milo") ? InputConstants.KEY_K : InputConstants.KEY_M, 0, 0, false);
+        mc.keyboardHandler.keyPress(mc.getWindow().handle(), InputConstants.PRESS, event);
+        mc.keyboardHandler.keyPress(mc.getWindow().handle(), InputConstants.RELEASE, event);
+    }
+
+    private static void move(Minecraft mc, double x, double y) {
+        double px = x * mc.getWindow().getScreenWidth(), py = y * mc.getWindow().getScreenHeight();
+        mc.mouseHandler.onMove(mc.getWindow().handle(), px, py, 0, 0);
+    }
+
+    private static void button(Minecraft mc, int action) {
+        mc.mouseHandler.onButton(mc.getWindow().handle(), new MouseButtonInfo(0, 0), action);
+    }
+
+    private static void picture(Minecraft mc, String name) {
+        // Steht wirklich die Karte offen? Eine Begrüßung davor machte die Zahlen wertlos.
+        System.out.println("[Vergleich] " + WITH + " | " + name + " zeigt " + (mc.gui.screen() == null ? "das Spiel" : mc.gui.screen().getClass().getSimpleName()));
+        Screenshot.grab(mc.gameDirectory, WITH + "-" + name + ".png", mc.gameRenderer.mainRenderTarget(), 1, text -> {});
+    }
+}

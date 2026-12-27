@@ -1,5 +1,6 @@
 package io.github.josuam.milosmap.mixin;
 
+import io.github.josuam.milosmap.MilosMapClient;
 import io.github.josuam.milosmap.share.ChangeWatcher;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.block.state.BlockState;
@@ -15,6 +16,8 @@ abstract class LevelChunkMixin {
     @Inject(method = "setBlockState", at = @At("HEAD"))
     private void milosMap$beforeChange(BlockPos pos, BlockState state, int flags, CallbackInfoReturnable<BlockState> ci) {
         LevelChunk chunk = (LevelChunk) (Object) this;
-        if (chunk.getLevel().isClientSide()) ChangeWatcher.before(chunk, pos);
+        if (!chunk.getLevel().isClientSide()) return;
+        MilosMapClient.blockChanging(chunk, pos);
+        ChangeWatcher.before(chunk, pos);
     }
 }

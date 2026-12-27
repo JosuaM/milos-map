@@ -320,6 +320,13 @@ public final class Settings {
         return null;
     }
 
+    /** Kennzahl aller Höhen-Ausschnitte: eine andere heißt, dass irgendwo ein anderer Teil der Welt zu sehen ist. */
+    static synchronized int cuts() {
+        int hash = 1;
+        for (Preset p : presets) if (p.sliced()) hash = hash * 31 + p.hashCode();
+        return hash;
+    }
+
     public static synchronized void removePreset(int index) {
         if (index >= 0 && index < presets.size()) presets.remove(index);
         save();

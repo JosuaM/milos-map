@@ -98,17 +98,8 @@ public final class Region {
      * Seegras oder Tang, die früher ohne Wasserschicht aufgenommen wurden (sonst zählte der Meeresgrund: schwarze Punkte).
      */
     public int waterLayer(int i, Palette palette) {
-        for (int layer = 0; layer < LAYERS - 1; layer++) {
-            if (paletteId[layer][i] == 0) continue;
-            Palette.Entry entry = palette.get(paletteId[layer][i]);
-            if (entry == null) continue;
-            if (entry.isWater() || layer == 0 && growsInWater(entry.blockName())) return layer;
-        }
+        for (int layer = 0; layer < LAYERS - 1; layer++) if (palette.showsWater(paletteId[layer][i], layer)) return layer;
         return -1;
-    }
-
-    private static boolean growsInWater(String block) {
-        return block.endsWith("seagrass") || block.endsWith(":kelp") || block.endsWith(":kelp_plant");
     }
 
     /**

@@ -1,5 +1,14 @@
 # Änderungen
 
+## 0.52.0
+**Großes Update**
+
+- Die offene Karte läuft viel flüssiger: Minecraft zeichnet die Welt dahinter nur noch gelegentlich, zu sehen war sie dort ohnehin nicht.
+- Verschieben, Zoomen und die nahe räumliche Ansicht laufen ohne Ruckeln.
+- Kartenbilder sind bis zu doppelt so schnell fertig und brauchen weniger Speicher. Die Karte sieht genauso aus wie vorher.
+- Die Aufzeichnung beim Laufen und Fliegen kostet weniger, lange Ruckler dabei sind weg.
+- Achievements verdecken die offene Karte wirklich nicht mehr: Sie erscheinen, sobald du sie schließt.
+
 ## 0.51.0
 **Großes Update**
 

@@ -58,4 +58,61 @@ public final class Tints {
         }
         return n == 0 ? tint : ((r / n) << 16) | ((g / n) << 8) | (b / n);
     }
+
+    /** Kantenlänge der Felder, in denen {@link Fields} die Farben auf einmal bestimmt. */
+    static final int FIELD = 16;
+
+    /**
+     * Die gemischten Farben einer Kachel, Feld für Feld. Fast überall hat ein Block ringsum nur eine Biomfarbe, dann ist sie
+     * schon die gemischte: das zeigt ein Blick auf das Feld samt Rand. Nur an Biomgrenzen wird je Säule gemischt.
+     */
+    static final class Fields {
+        private final Region region;
+        private final int[] seen, first;
+        private int round;
+
+        Fields(Region region, Palette palette) {
+            this.region = region;
+            seen = new int[palette.size()];
+            first = new int[seen.length];
+        }
+
+        /** Füllt {@code out} (FIELD × FIELD) für das Feld ab {@code x0, z0} (Blöcke in der Kachel). */
+        void read(int layer, int x0, int z0, int[] out) {
+            short[] ids = region.paletteId[layer];
+            int[] tints = region.tint[layer];
+            int now = ++round; // seen[id]: now = bisher eine Farbe, -now = mehrere, alles andere = in diesem Feld noch nicht gesehen
+            int x1 = Math.min(Region.SIZE, x0 + FIELD + RADIUS), z1 = Math.min(Region.SIZE, z0 + FIELD + RADIUS);
+            int lastId = 0, lastTint = 0; // meist steht nebenan dasselbe: dann ist nichts zu tun
+            for (int z = Math.max(0, z0 - RADIUS); z < z1; z++) {
+                for (int j = z * Region.SIZE + Math.max(0, x0 - RADIUS), end = z * Region.SIZE + x1; j < end; j++) {
+                    int id = ids[j];
+                    if (id == 0) continue;
+                    int tint = tints[j];
+                    if (id == lastId && tint == lastTint || id >= seen.length) continue;
+                    lastId = id;
+                    lastTint = tint;
+                    if (seen[id] == now) {
+                        if (first[id] != tint) seen[id] = -now;
+                    } else if (seen[id] != -now) {
+                        seen[id] = now;
+                        first[id] = tint;
+                    }
+                }
+            }
+            for (int z = 0; z < FIELD; z++) {
+                for (int x = 0; x < FIELD; x++) {
+                    int id = ids[(z0 + z) * Region.SIZE + x0 + x];
+                    if (id == 0) continue;
+                    out[z * FIELD + x] = id < seen.length && seen[id] == now ? first[id]
+                            : blended(this::own, region, region.rx * Region.SIZE + x0 + x, region.rz * Region.SIZE + z0 + z, layer);
+                }
+            }
+        }
+
+        /** Über den Rand der Kachel hinaus wird nicht gemischt. */
+        private Region own(int x, int z) {
+            return Math.floorDiv(x, Region.SIZE) == region.rx && Math.floorDiv(z, Region.SIZE) == region.rz ? region : null;
+        }
+    }
 }

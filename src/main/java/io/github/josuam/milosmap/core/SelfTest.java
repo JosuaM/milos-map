@@ -199,6 +199,10 @@ public final class SelfTest {
             }
         }
         // Chunk times: known chunks of an older map get the age of their tile; a new look is remembered.
+        // Ordner auf der Platte: was früher ein Muster ersetzte, muss genau so heißen.
+        for (String name : new String[] {"minecraft:overworld", "a-b_c.D9", "", "\uD83C\uDF34 Süd/Insel", "\uD83C", "x\uDF34y"}) {
+            if (!MapStore.folderName(name).equals(name.replaceAll("[^A-Za-z0-9_.-]", "_"))) throw new IllegalStateException("Folder name of " + name);
+        }
         Files.deleteIfExists(reloaded.root().resolve(MapStore.folderName("minecraft:overworld")).resolve("t.0.0.bin")); // from an earlier run
         ChunkTimes times = new ChunkTimes(reloaded);
         if (times.seconds("minecraft:overworld", 0, 0) == 0 || times.seconds("minecraft:overworld", 20, 20) != 0) throw new IllegalStateException("Times of an old map wrong");

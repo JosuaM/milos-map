@@ -12,6 +12,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -34,19 +35,25 @@ import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.material.Fluids;
 
 /**
- * Remembers what you see from above while you play. Newly loaded chunks are read right away; chunks near the player are read
- * again in turn (so that new buildings reach the map). Each game tick has a small time budget.
+ * Merkt sich beim Spielen, was von oben zu sehen ist. Neu geladene Chunks werden gleich gelesen. Danach meldet das Spiel jede
+ * Blockänderung ({@link #changed}), und nur diese Säulen werden noch einmal gelesen: Wo sich nichts tut, kostet die Aufnahme
+ * nichts. Zur Sicherheit geht ein sehr langsamer Rundgang (ein Chunk je Tick) trotzdem alles Geladene durch. Alles im Spielthread
+ * mit einem kleinen Zeitbudget je Tick.
  */
 final class ChunkScanner {
     private static final long BUDGET_IDLE = 1_000_000L;   // 1 ms per tick for the quiet re-check
     private static final long BUDGET_NEW = 2_500_000L;    // 2.5 ms per tick while new chunks are waiting
     private static final long BUDGET_BACKLOG = 6_000_000L; // 6 ms per tick on a large backlog (e.g. after teleporting)
     private static final int BACKLOG_FROM = 24;           // this many waiting chunks count as a backlog
-    private static final int REFRESH_RADIUS = 32;         // chunks around the player that are checked for changes all the time
-    private static final int REFRESH_INTERVAL = 100;      // rebuild the list every 5 seconds
-    private static final int FULL_READ_AFTER_TICKS = 3600; // read a chunk completely again at least every 3 minutes
-    private static final int NEAR_RADIUS = 2;             // the chunks around the player, where you build
-    private static final int NEAR_INTERVAL = 20;          // they are checked every second, so that a new block is noticed at once
+    /** Chunks um den Spieler, die der Rundgang höchstens umfasst. */
+    private static final int ROUND_RADIUS = 32;
+    /** So viele Ticks nach der ersten Änderung wird nachgesehen: Was zusammen gebaut wird, wird auch zusammen gelesen. */
+    private static final int CHANGED_WAIT = 5;
+    /**
+     * Am Rand des Geladenen fehlen einem Chunk Nachbarn, und seine Biomfarben wären falsch. Meist kommen sie gleich: So lange wartet
+     * er, statt zweimal ganz gelesen zu werden.
+     */
+    private static final int EDGE_WAIT = 40;
 
     /** Liest Kartenkacheln von der Platte (und durch Verdrängung fällige Schreibarbeit) abseits des Spielthreads. */
     private static final ExecutorService REGION_LOADS = Executors.newSingleThreadExecutor(r -> {
@@ -60,13 +67,24 @@ final class ChunkScanner {
     private final PaletteBuilder palette;
     private final ArrayDeque<ChunkPos> queue = new ArrayDeque<>();
     private final Set<Long> queued = new HashSet<>();
-    /** Die nahen Chunks der laufenden Sekunde, über die nächsten Ticks verteilt statt auf einmal teuer. */
-    private final ArrayDeque<ChunkPos> nearQueue = new ArrayDeque<>();
-    private final Set<Long> nearQueued = new HashSet<>();
-    private List<ChunkPos> refreshList = new ArrayList<>();
-    private int refreshPos;
-    private ChunkPos listCenter;
-    private int lastListBuild;
+    /** Chunks am Rand des Geladenen und der Tick, ab dem sie auch ohne alle Nachbarn gelesen werden. */
+    private final Map<Long, Integer> edge = new LinkedHashMap<>();
+    /** Chunks in der Schlange, die vergeblich auf ihre Nachbarn gewartet haben. */
+    private final Set<Long> late = new HashSet<>();
+    /** Geänderte Säulen je Chunk, seit dem Tick {@code since}. */
+    private static final class Changed {
+        final long[] columns = new long[4];
+        final int since;
+        Changed(int since) { this.since = since; }
+    }
+    private final Map<Long, Changed> changed = new LinkedHashMap<>();
+    private List<ChunkPos> round = List.of();
+    private int roundPos;
+    /** Der Rundgang läuft zügig (mit dem ganzen Budget): am Anfang und wenn eine Zeit lang niemand hingesehen hat. */
+    private boolean hurry = true;
+    /** Was zuletzt vor diesem Tick gelesen wurde, wird beim nächsten Vorbeikommen ganz gelesen. */
+    private int fullBefore;
+    private int cuts;
     /** Per chunk: fingerprint of the surface at the last read and the tick of that read. Game thread only. */
     private final Map<Long, long[]> state = new HashMap<>();
     /** Chunks whose biome colours were read while a neighbour was still missing; they are read again once all are there. */
@@ -110,13 +128,12 @@ final class ChunkScanner {
         if (level.dimensionType().hasCeiling()) adoptOldGround(dim, wanted.get(1));
         queue.clear();
         queued.clear();
-        nearQueue.clear();
-        nearQueued.clear();
-        refreshList = new ArrayList<>();
-        refreshPos = 0;
+        edge.clear();
+        late.clear();
+        changed.clear();
         ticks = 0;
-        lastListBuild = 0;
-        listCenter = null;
+        fullBefore = 0;
+        startRound(true);
         state.clear();
         untinted.clear();
         waitingForRegion.clear();
@@ -133,40 +150,91 @@ final class ChunkScanner {
         }
     }
 
-    void chunkLoaded(ChunkPos pos) {
-        state.remove(pos.pack()); // a freshly loaded chunk is always read completely
-        if (active != null && active.pos.pack() == pos.pack()) active = null;
-        if (queued.add(pos.pack())) queue.add(pos);
+    void chunkLoaded(ClientLevel level, ChunkPos pos) {
+        long key = pos.pack();
+        state.remove(key); // a freshly loaded chunk is always read completely
+        changed.remove(key);
+        if (active != null && active.pos.pack() == key) active = null;
+        if (queued.add(key)) queue.add(pos);
+        // Hat ein Nachbar nur auf diesen Chunk gewartet, stimmen seine Biomfarben jetzt.
+        for (int dz = -1; dz <= 1; dz++) {
+            for (int dx = -1; dx <= 1; dx++) {
+                if (dx == 0 && dz == 0) continue;
+                ChunkPos next = new ChunkPos(pos.x() + dx, pos.z() + dz);
+                long k = next.pack();
+                if ((edge.containsKey(k) || untinted.contains(k)) && surrounded(level, next) && queued.add(k)) queue.add(next);
+            }
+        }
+    }
+
+    void chunkUnloaded(ChunkPos pos) {
+        long key = pos.pack();
+        state.remove(key);
+        untinted.remove(key);
+        changed.remove(key);
+        edge.remove(key);
+    }
+
+    /** Gleich ändert sich ein Block. Läuft bei jeder Änderung eines geladenen Chunks: nur merken, nichts lesen. */
+    void changed(int x, int z) {
+        long key = ChunkPos.pack(x >> 4, z >> 4);
+        if (!state.containsKey(key) && (active == null || active.pos.pack() != key)) return; // wird ohnehin noch ganz gelesen
+        Changed chunk = changed.get(key);
+        if (chunk == null) changed.put(key, chunk = new Changed(ticks));
+        int column = (z & 15) << 4 | x & 15;
+        chunk.columns[column >> 6] |= 1L << column;
+    }
+
+    private void changedAgain(long key, long[] columns) {
+        Changed chunk = changed.computeIfAbsent(key, k -> new Changed(ticks));
+        for (int i = 0; i < columns.length; i++) chunk.columns[i] |= columns[i];
+    }
+
+    /** Eine Zeit lang hat niemand zugesehen (Karte aus, Welt noch nicht erkannt): alles Geladene wird noch einmal ganz gelesen. */
+    void missedSome() {
+        fullBefore = ticks + 1;
+        startRound(true);
+    }
+
+    private void startRound(boolean quickly) {
+        round = List.of();
+        roundPos = 0;
+        hurry |= quickly;
     }
 
     /**
-     * Einmal je Spieltick. Neue Chunks kommen zuerst (mit mehr Zeit bei einem großen Rückstau); mit dem Rest des Budgets
-     * wird der Reihe nach geprüft, ob geladene Chunks sich geändert haben. Unveränderte Chunks kosten fast nichts. Ein geänderter
-     * Chunk wird Spalte für Spalte gelesen und darf im nächsten Tick fortgesetzt werden: Ein teurer Chunk blockiert den Spielthread nicht mehr am Stück.
+     * Einmal je Spieltick. Neue Chunks kommen zuerst (mit mehr Zeit bei einem großen Rückstau), dann geänderte Säulen, dann ein
+     * Schritt des Rundgangs. Ein Chunk wird Spalte für Spalte gelesen und darf im nächsten Tick fortgesetzt werden: Ein teurer
+     * Chunk blockiert den Spielthread nicht am Stück.
      */
     void tick(Minecraft mc, ClientLevel level) {
         if (mc.player == null) return;
         long tickStart = System.nanoTime();
         ticks++;
-        ChunkPos here = mc.player.chunkPosition();
-        boolean listDone = refreshPos >= refreshList.size();
-        boolean movedAway = listCenter == null || Math.abs(here.x() - listCenter.x()) >= 4 || Math.abs(here.z() - listCenter.z()) >= 4;
-        // A new round only starts after a pause; whoever walked far gets a list around the new place right away.
-        if (movedAway || (listDone && ticks - lastListBuild >= REFRESH_INTERVAL) || ticks - lastListBuild >= 6 * REFRESH_INTERVAL) buildRefreshList(mc, level);
+        // Ein Höhen-Ausschnitt wurde gewählt oder verändert: dort ist jetzt anderes zu sehen, ohne dass sich ein Block ändert.
+        int cutsNow = Settings.cuts();
+        if (cutsNow != cuts) {
+            cuts = cutsNow;
+            startRound(true);
+        }
+        if (roundPos >= round.size()) {
+            if (!round.isEmpty()) hurry = false;
+            buildRound(mc, level);
+        }
+        for (var waiting = edge.entrySet().iterator(); waiting.hasNext();) {
+            var entry = waiting.next();
+            if (entry.getValue() > ticks) break;
+            late.add(entry.getKey());
+            if (queued.add(entry.getKey())) queue.add(ChunkPos.unpack(entry.getKey()));
+            waiting.remove();
+        }
 
         long start = System.nanoTime();
         // Chunks, die auf ihre Kartenkachel warten, sind auch offene Arbeit: nach einem Teleport ist die Schlange lange vorher leer.
         int open = queue.size() + waitingForRegion.size();
         long budget = open >= BACKLOG_FROM ? BUDGET_BACKLOG : open == 0 ? BUDGET_IDLE : BUDGET_NEW;
         long end = start + budget;
-        if (ticks % NEAR_INTERVAL == 0) {
-            for (int dz = -NEAR_RADIUS; dz <= NEAR_RADIUS; dz++) {
-                for (int dx = -NEAR_RADIUS; dx <= NEAR_RADIUS; dx++) {
-                    ChunkPos p = new ChunkPos(here.x() + dx, here.z() + dz);
-                    if (nearQueued.add(p.pack())) nearQueue.add(p);
-                }
-            }
-        }
+        int steps = hurry ? Integer.MAX_VALUE : 1;
         boolean nothingReady = false; // die Wartenden je Tick nur einmal vergeblich durchsehen
         while (System.nanoTime() < end) {
             if (active != null) {
@@ -191,7 +259,7 @@ final class ChunkScanner {
                     preloadRegions(entry.getValue()); // after a failed read the next tick tries again
                 }
                 if (ready != null) {
-                    safeRead(mc, level, ready, false);
+                    safeRead(mc, level, ready, false, null);
                     continue;
                 }
                 nothingReady = true;
@@ -199,17 +267,20 @@ final class ChunkScanner {
             if (!queue.isEmpty()) {
                 ChunkPos p = queue.poll();
                 queued.remove(p.pack());
-                safeRead(mc, level, p, true);
+                if (!atEdge(level, p)) safeRead(mc, level, p, true, null);
                 continue;
             }
-            if (!nearQueue.isEmpty()) {
-                ChunkPos p = nearQueue.poll();
-                nearQueued.remove(p.pack());
-                safeRead(mc, level, p, false);
-                continue;
+            if (!changed.isEmpty()) {
+                var first = changed.entrySet().iterator().next();
+                if (ticks - first.getValue().since >= CHANGED_WAIT) {
+                    changed.remove(first.getKey());
+                    safeRead(mc, level, ChunkPos.unpack(first.getKey()), false, first.getValue().columns);
+                    continue;
+                }
             }
-            if (refreshPos < refreshList.size()) {
-                safeRead(mc, level, refreshList.get(refreshPos++), false);
+            if (roundPos < round.size() && steps-- > 0) {
+                ChunkPos p = round.get(roundPos++);
+                if (!edge.containsKey(p.pack())) safeRead(mc, level, p, false, null);
                 continue;
             }
             break;
@@ -223,32 +294,41 @@ final class ChunkScanner {
         if (reportedErrors++ < 5) MilosMapClient.LOG.warn("Could not scan chunk {}", p, e);
     }
 
-    private void safeRead(Minecraft mc, ClientLevel level, ChunkPos p, boolean fresh) {
+    /** Ob dieser neue Chunk noch auf Nachbarn warten soll. */
+    private boolean atEdge(ClientLevel level, ChunkPos p) {
+        long key = p.pack();
+        if (surrounded(level, p) || late.remove(key)) {
+            edge.remove(key);
+            return false;
+        }
+        if (!state.containsKey(key)) edge.putIfAbsent(key, ticks + EDGE_WAIT);
+        return true;
+    }
+
+    private void safeRead(Minecraft mc, ClientLevel level, ChunkPos p, boolean fresh, long[] columns) {
         try {
-            readChunk(mc, level, p, fresh);
+            readChunk(mc, level, p, fresh, columns);
         } catch (RuntimeException e) {
             failed(p, e);
         }
     }
 
-    private void buildRefreshList(Minecraft mc, ClientLevel level) {
+    private void buildRound(Minecraft mc, ClientLevel level) {
         ChunkPos center = mc.player.chunkPosition();
         List<ChunkPos> list = new ArrayList<>();
-        Set<Long> present = new HashSet<>();
-        for (int dz = -REFRESH_RADIUS; dz <= REFRESH_RADIUS; dz++) {
-            for (int dx = -REFRESH_RADIUS; dx <= REFRESH_RADIUS; dx++) {
-                ChunkPos p = new ChunkPos(center.x() + dx, center.z() + dz);
-                ChunkAccess c = level.getChunk(p.x(), p.z(), ChunkStatus.FULL, false);
-                if (c instanceof LevelChunk) { list.add(p); present.add(p.pack()); }
+        int radius = Math.min(ROUND_RADIUS, mc.options.getEffectiveRenderDistance() + 1);
+        for (int dz = -radius; dz <= radius; dz++) {
+            for (int dx = -radius; dx <= radius; dx++) {
+                if (level.getChunk(center.x() + dx, center.z() + dz, ChunkStatus.FULL, false) instanceof LevelChunk) {
+                    list.add(new ChunkPos(center.x() + dx, center.z() + dz));
+                }
             }
         }
-        list.sort(Comparator.comparingInt(p -> (p.x() - center.x()) * (p.x() - center.x()) + (p.z() - center.z()) * (p.z() - center.z())));
-        state.keySet().retainAll(present); // forget unloaded chunks
-        untinted.retainAll(present);
-        refreshList = list;
-        refreshPos = 0;
-        listCenter = center;
-        lastListBuild = ticks;
+        if (hurry) {
+            list.sort(Comparator.comparingInt(p -> (p.x() - center.x()) * (p.x() - center.x()) + (p.z() - center.z()) * (p.z() - center.z())));
+        }
+        round = list;
+        roundPos = 0;
     }
 
     /** Das genaue Lesen eines Chunks, über mehrere Ticks verteilt. Jede Spalte ist unabhängig; die Arrays werden nur hier wiederverwendet. */
@@ -269,10 +349,13 @@ final class ChunkScanner {
         long nanos, worstPiece;
         /** Der Tick der Schnellprüfung: was im selben Tick folgt, läuft ohne Pause weiter. */
         final int startedTick;
+        /** Nur diese Säulen, {@code null}: alle. */
+        final long[] columns;
 
         ScanWork(ChunkPos pos, long[] now, boolean surrounded, boolean recompute, Region[] regions, int[] upperLimits, int[] minLimits,
-                boolean[] scanLayer, BlockAndTintGetter biomeColors, long nanos, int startedTick) {
+                boolean[] scanLayer, BlockAndTintGetter biomeColors, long nanos, int startedTick, long[] columns) {
             this.startedTick = startedTick;
+            this.columns = columns;
             this.pos = pos;
             this.now = now;
             this.surrounded = surrounded;
@@ -290,8 +373,9 @@ final class ChunkScanner {
     /**
      * Der Schnellcheck eines Chunks: Er nimmt den Fingerabdruck jeder Schicht auf und merkt sich die Sichtung. Nur ein geänderter
      * (oder fälliger) Chunk wird ein {@link ScanWork}; ein unveränderter ist hier fertig und kostet einen Bruchteil einer Millisekunde.
+     * {@code columns}: Das Spiel hat Änderungen genau dieser Säulen gemeldet; dann werden nur sie gelesen, ohne Schnellcheck.
      */
-    private void readChunk(Minecraft mc, ClientLevel level, ChunkPos p, boolean fresh) {
+    private void readChunk(Minecraft mc, ClientLevel level, ChunkPos p, boolean fresh, long[] columns) {
         long chunkStart = System.nanoTime();
         ChunkAccess access = level.getChunk(p.x(), p.z(), ChunkStatus.FULL, false);
         if (!(access instanceof LevelChunk chunk)) return;
@@ -301,7 +385,8 @@ final class ChunkScanner {
         // Near a neighbour that has not arrived yet the biome is unknown (it would count as plains).
         boolean surrounded = surrounded(level, p);
         boolean repaint = surrounded && untinted.contains(p.pack());
-        boolean full = previous == null || fresh || repaint || ticks - previous[0] > FULL_READ_AFTER_TICKS;
+        boolean full = previous == null || fresh || repaint || previous[0] < fullBefore;
+        if (full) columns = null;
         boolean recompute = previous == null || fresh || repaint;
         int count = layers.size();
         int rx = Math.floorDiv(p.x(), 32), rz = Math.floorDiv(p.z(), 32);
@@ -316,7 +401,9 @@ final class ChunkScanner {
         }
         if (waiting) {
             // Eine Kachel von mehreren Megabyte wird nie im Spielthread entpackt. Der Chunk kommt dran, sobald das langsame Lesen fertig ist.
-            waitingForRegion.put(p.pack(), p);
+            // Gemeldete Säulen bleiben gemeldet: Der Fingerabdruck allein sähe eine Änderung ohne neue Höhe vielleicht nicht.
+            if (columns == null) waitingForRegion.put(p.pack(), p);
+            else changedAgain(p.pack(), columns);
             return;
         }
         long[] now = new long[count + 1];
@@ -335,7 +422,8 @@ final class ChunkScanner {
                 upperLimit = Math.min(upperLimit, cut[1]);
                 lowerLimit = Math.max(lowerLimit, cut[0]);
             }
-            now[n + 1] = fingerprint(chunk, p, upperLimit, lowerLimit, maxY, cut);
+            // Bei gemeldeten Säulen bleibt der alte Fingerabdruck: der Rundgang liest den Chunk dann einmal ganz nach.
+            now[n + 1] = columns != null ? previous[n + 1] : fingerprint(chunk, p, upperLimit, lowerLimit, maxY, cut);
             int rxTime = regions[n].rx, rzTime = regions[n].rz;
             long seenAt = System.currentTimeMillis() / 1000;
             if (times.loaded(layerId, rxTime, rzTime) != null) {
@@ -347,7 +435,7 @@ final class ChunkScanner {
             }
             upperLimits[n] = upperLimit;
             minLimits[n] = lowerLimit;
-            scanLayer[n] = full || previous == null || previous[n + 1] != now[n + 1];
+            scanLayer[n] = full || columns != null || previous[n + 1] != now[n + 1];
             if (scanLayer[n]) read = true;
         }
         long elapsed = System.nanoTime() - chunkStart;
@@ -360,7 +448,7 @@ final class ChunkScanner {
             Messung.scanChunkPiece(elapsed);
             return;
         }
-        active = new ScanWork(p, now, surrounded, recompute, regions, upperLimits, minLimits, scanLayer, BiomeColors.of(level, p, surrounded), elapsed, ticks);
+        active = new ScanWork(p, now, surrounded, recompute, regions, upperLimits, minLimits, scanLayer, BiomeColors.of(level, p, surrounded), elapsed, ticks, columns);
     }
 
     /** Ob alle Schichtkacheln dieses Chunks schon im Speicher sind. */
@@ -458,7 +546,7 @@ final class ChunkScanner {
                 work.layer++;
                 continue;
             }
-            if (!scanColumn(mc, chunk, work, end)) break;
+            if ((work.columns == null || (work.columns[work.column >> 6] >>> work.column & 1) != 0) && !scanColumn(mc, chunk, work, end)) break;
             work.column++;
             if (work.column >= 256) {
                 work.column = 0;
@@ -480,7 +568,7 @@ final class ChunkScanner {
         for (int n = 0; n < work.regions.length; n++) {
             if (store.cachedRegion(layers.get(n), rx, rz) == work.regions[n]) continue;
             active = null;
-            state.remove(work.pos.pack());
+            state.remove(work.pos.pack()); // ohne Stand wird er danach ganz gelesen
             waitingForRegion.put(work.pos.pack(), work.pos);
             return true;
         }

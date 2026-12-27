@@ -84,10 +84,16 @@ public final class MapStore {
         return out;
     }
 
-    private static final Pattern UNSAFE = Pattern.compile("[^A-Za-z0-9_.-]");
-
-    /** Turns a dimension name like {@code minecraft:overworld} into a folder name. */
-    public static String folderName(String dimension) { return UNSAFE.matcher(dimension).replaceAll("_"); }
+    /** Turns a dimension name like {@code minecraft:overworld} into a folder name. Asked many times per frame, so no pattern. */
+    public static String folderName(String dimension) {
+        StringBuilder out = new StringBuilder(dimension.length());
+        for (int i = 0, c; i < dimension.length(); i += Character.charCount(c)) {
+            c = dimension.codePointAt(i); // ein Emoji zählt als ein Zeichen
+            boolean safe = c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '.' || c == '-';
+            out.append(safe ? (char) c : '_');
+        }
+        return out.toString();
+    }
 
     /** All layers that have recorded tiles, on disk or in memory. */
     public List<String> layers() {

@@ -9,6 +9,7 @@ import io.github.josuam.milosmap.share.core.Worlds;
 import com.google.gson.JsonObject;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HexFormat;
 import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
@@ -39,10 +40,15 @@ final class MapSync {
     private static final int SHOWN_SINCE_071 = 0x5bd1e995;
     /** Mixed into the hash of blocks in another than their usual state: they only show as they look since 0.7.2. */
     private static final int SHOWN_SINCE_072 = 0x1b873593;
-    /** How far around the player chunks are looked at again and again. Every chunk is looked at once anyway, when it is loaded. */
+    /**
+     * How far around the player chunks are looked at again: soon after a block in them changed ({@link #touched}), and very slowly
+     * in turn to be sure. Every chunk is looked at once anyway, when it is loaded.
+     */
     private static final int RADIUS_MIN = 4, RADIUS_MAX = 12;
     /** Per tick at least this many chunks are looked at, more as long as the slice of time lasts. */
-    private static final int NEW_MIN = 4, NEW_MAX = 32, AGAIN_MIN = 2, AGAIN_MAX = 24, SENDS_MAX = 4;
+    private static final int NEW_MIN = 4, NEW_MAX = 32, AGAIN_MAX = 24, SENDS_MAX = 4;
+    /** A changed chunk is looked at this long after the first change: by then its columns have gone out live. */
+    private static final long TOUCHED_MS = 2000;
     private static final long NEW_NANOS = 3_000_000, AGAIN_NANOS = 500_000;
     /** How many columns the background lane holds at most: the rest waits packed. */
     private static final int HAND_OVER = 4000;
@@ -59,6 +65,11 @@ final class MapSync {
     /** Chunks that were loaded, or got a neighbour, and have not been looked at since. */
     private static final LinkedHashSet<Long> fresh = new LinkedHashSet<>();
     private static ClientLevel freshLevel;
+    /** Chunks in which a block changed, and when that began. */
+    private static final Map<Long, Long> touched = new LinkedHashMap<>();
+    /** So many chunks around the player are still gone through quickly: something other than a block has changed. */
+    private static int hurry;
+    private static long lastTick;
     /** By name and properties, not by the game's numbers: every player must get the same hash for the same blocks. */
     private static final Map<BlockState, Integer> stateHashes = new IdentityHashMap<>();
     /** The level being shared, {@code null} while none is. */
@@ -106,10 +117,15 @@ final class MapSync {
     private static void unloading(ClientLevel world, LevelChunk chunk) {
         int cx = chunk.getPos().getMinBlockX() >> 4, cz = chunk.getPos().getMinBlockZ() >> 4;
         long key = Reconciler.key(cx, cz);
-        boolean missed = fresh.remove(key);
+        boolean missed = fresh.remove(key) | touched.remove(key) != null;
         if (world != level) return;
         if (missed && !Settings.mini && ChangeWatcher.watching() && surrounded(cx, cz)) look(Minecraft.getInstance(), chunk, cx, cz, System.currentTimeMillis());
         of(dimension).detach(key);
+    }
+
+    /** A block in this chunk is about to change. */
+    static void touched(ClientLevel world, int cx, int cz) {
+        if (world == level) touched.putIfAbsent(Reconciler.key(cx, cz), System.currentTimeMillis());
     }
 
     /** A column of the level being shared goes out live. */
@@ -122,6 +138,7 @@ final class MapSync {
         stock.clear();
         toSend.clear();
         fresh.clear();
+        touched.clear();
         freshLevel = null;
         connection = 0;
         level = null;
@@ -157,10 +174,14 @@ final class MapSync {
             stock.values().forEach(Reconciler::detachAll);
             level = mc.level;
             dimension = ChangeWatcher.dimension(level);
+            touched.clear();
             loadedAlready(mc);
         }
-        where = shared;
         long time = System.currentTimeMillis();
+        // Other areas count now, or nobody watched for a while: every chunk nearby may have to be judged anew.
+        if (where != shared || time - lastTick > 1000) hurry = AROUND.length;
+        lastTick = time;
+        where = shared;
         lookAround(mc, time);
         if (now == 0) return;
         if (now != connection) {
@@ -208,7 +229,7 @@ final class MapSync {
         return stock.computeIfAbsent(name, n -> new Reconciler());
     }
 
-    /** First the chunks that are new, then round and round those near the player, for what changed in them. */
+    /** First the chunks that are new, then those in which something changed, then one of the others near the player. */
     private static void lookAround(Minecraft mc, long time) {
         long until = System.nanoTime() + NEW_NANOS;
         Iterator<Long> it = fresh.iterator();
@@ -223,11 +244,24 @@ final class MapSync {
         int radius = Math.max(RADIUS_MIN, Math.min(RADIUS_MAX, mc.options.getEffectiveRenderDistance()));
         int around = WITHIN[radius];
         until = System.nanoTime() + AGAIN_NANOS;
-        for (int n = 0; n < AGAIN_MAX && (n < AGAIN_MIN || System.nanoTime() < until); n++) {
-            int[] offset = AROUND[next = (next + 1) % around];
-            int x = cx + offset[0], z = cz + offset[1];
-            if (level.getChunk(x, z, ChunkStatus.FULL, false) instanceof LevelChunk chunk && surrounded(x, z)) look(mc, chunk, x, z, time);
+        int looked = 0;
+        for (Iterator<Map.Entry<Long, Long>> changed = touched.entrySet().iterator(); changed.hasNext() && looked < AGAIN_MAX && System.nanoTime() < until;) {
+            var entry = changed.next();
+            if (time - entry.getValue() < TOUCHED_MS) break;
+            int x = (int) (entry.getKey() >> 32), z = (int) (long) entry.getKey();
+            if (Math.max(Math.abs(x - cx), Math.abs(z - cz)) > radius) continue; // its turn comes when you get near
+            changed.remove();
+            looked++;
+            again(mc, x, z, time);
         }
+        do {
+            int[] offset = AROUND[next = (next + 1) % around];
+            again(mc, cx + offset[0], cz + offset[1], time);
+        } while (hurry > 0 && --hurry > 0 && ++looked < AGAIN_MAX && System.nanoTime() < until);
+    }
+
+    private static void again(Minecraft mc, int x, int z, long time) {
+        if (level.getChunk(x, z, ChunkStatus.FULL, false) instanceof LevelChunk chunk && surrounded(x, z)) look(mc, chunk, x, z, time);
     }
 
     private static void look(Minecraft mc, LevelChunk chunk, int x, int z, long time) {
@@ -336,7 +370,7 @@ final class MapSync {
                 hash = (hash ^ 0xFF) * 0x100000001b3L;
             }
         }
-        return String.format("%016x", hash == 0 ? 1 : hash);
+        return HexFormat.of().toHexDigits(hash == 0 ? 1 : hash);
     }
 
     /**

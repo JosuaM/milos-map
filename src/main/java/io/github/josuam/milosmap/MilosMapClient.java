@@ -40,6 +40,8 @@ import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.KeyMapping;
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -108,7 +110,10 @@ public final class MilosMapClient implements ClientModInitializer {
 
         ClientChunkEvents.CHUNK_LOAD.register((level, chunk) -> {
             if (!prepare(Minecraft.getInstance(), level) || Settings.mini) return;
-            scanner.chunkLoaded(chunk.getPos());
+            scanner.chunkLoaded(level, chunk.getPos());
+        });
+        ClientChunkEvents.CHUNK_UNLOAD.register((level, chunk) -> {
+            if (scanner != null && level == Minecraft.getInstance().level) scanner.chunkUnloaded(chunk.getPos());
         });
         Biomes.init();
         ClientLifecycleEvents.CLIENT_STARTED.register(mc -> {
@@ -382,7 +387,20 @@ public final class MilosMapClient implements ClientModInitializer {
         return raw.replaceAll("[^A-Za-z0-9_.-]", "_");
     }
 
+    /** Ob die Aufnahme im letzten Tick lief. Sonst sind ihr vielleicht Änderungen entgangen. */
+    private static boolean recording;
+
+    /** Vom Mixin, kurz bevor sich ein Block in einem Chunk der Spielwelt ändert. */
+    public static void blockChanging(LevelChunk chunk, BlockPos pos) {
+        ChunkScanner s = scanner;
+        if (s == null || !recording) return;
+        Minecraft mc = Minecraft.getInstance();
+        if (chunk.getLevel() == mc.level && mc.isSameThread()) s.changed(pos.getX(), pos.getZ());
+    }
+
     private static void tick(Minecraft mc) {
+        boolean recorded = recording;
+        recording = false; // erst wieder, wenn dieser Tick bis zur Aufnahme kommt
         ServerRules.tick(mc);
         AutoJoin.tick(mc);
         Features.each(feature -> feature.tick(mc));
@@ -427,6 +445,8 @@ public final class MilosMapClient implements ClientModInitializer {
         XaeroTables.tick(mc, level, store);
         // Mini: die Karte bleibt offen zum Ansehen, aufgezeichnet und vorbereitet wird nichts.
         if (Settings.mini) return;
+        if (!recorded) scanner.missedSome();
+        recording = true;
         scanner.tick(mc, level);
         if (++ticks % SAVE_INTERVAL_TICKS == 0) {
             MapStore s = store;

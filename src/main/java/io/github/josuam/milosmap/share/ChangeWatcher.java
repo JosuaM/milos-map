@@ -12,7 +12,6 @@ import java.util.Set;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
-import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.level.block.Block;
@@ -107,6 +106,7 @@ public final class ChangeWatcher {
                 flush();
                 level = mc.level;
             }
+            MapSync.touched(level, pos.getX() >> 4, pos.getZ() >> 4);
             long key = (long) pos.getX() << 32 | pos.getZ() & 0xFFFFFFFFL;
             long now = System.currentTimeMillis();
             Pending known = pending.get(key);

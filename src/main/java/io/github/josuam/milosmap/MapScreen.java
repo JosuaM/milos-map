@@ -511,6 +511,23 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
     @Override
     public boolean isPauseScreen() { return false; }
 
+    /** Die Karte füllt das ganze Fenster: Welt und Weichzeichner des Spiels dahinter sähe niemand. */
+    @Override
+    public void extractBackground(GuiGraphicsExtractor g) { minecraft.gui.hud.extractDeferredSubtitles(); }
+
+    /** So oft zeichnet das Spiel die Welt hinter der Karte trotzdem: dabei baut es neue Chunks, die beim Schließen dastehen sollen. */
+    private static final long WORLD_EVERY_NANOS = 250_000_000L;
+    private static long worldDrawn;
+
+    /** Einmal je Bild gefragt: ob die Welt in diesem Bild wegbleibt, weil die Karte sie ganz verdeckt. */
+    public static boolean hidesWorld() {
+        if (!(Minecraft.getInstance().gui.screen() instanceof MapScreen)) return false;
+        long now = System.nanoTime();
+        if (now - worldDrawn < WORLD_EVERY_NANOS) return true;
+        worldDrawn = now;
+        return false;
+    }
+
     @Override
     public void tick() {
         // Wer Schaden bekommt, muss sofort wieder ins Spiel sehen.
@@ -1596,14 +1613,16 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
         };
     }
 
+    private final Map<String, ItemStack> dimensionBlocks = new HashMap<>();
+
     /** Das Symbol einer Dimension: der echte Block aus dem geladenen Texture-Pack, andere Welten das eigene Zeichen. */
     private void drawDimensionIcon(GuiGraphicsExtractor g, String dimension, int x, int y) {
-        ItemStack stack = switch (dimension) {
+        ItemStack stack = dimensionBlocks.computeIfAbsent(dimension, d -> switch (d) {
             case "minecraft_overworld" -> new ItemStack(Items.GRASS_BLOCK);
             case "minecraft_the_nether" -> new ItemStack(Items.NETHERITE_BLOCK);
             case "minecraft_the_end" -> new ItemStack(Items.END_STONE);
             default -> ItemStack.EMPTY;
-        };
+        });
         if (stack.isEmpty()) Icons.draw(g, dimensionIcon(dimension), x, y);
         else g.item(stack, x - 2, y - 2);
     }

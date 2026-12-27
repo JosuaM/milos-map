@@ -56,7 +56,8 @@ public final class DayNightFeature implements Feature {
     /** {@code HH:mm}; Tick 0 ist 6 Uhr. */
     public static String clock(long ticks) {
         long minutes = (Math.floorMod(ticks, 24000L) * 60 / 1000 + 6 * 60) % (24 * 60);
-        return String.format("%02d:%02d", minutes / 60, minutes % 60);
+        long h = minutes / 60, m = minutes % 60;
+        return (h < 10 ? "0" : "") + h + (m < 10 ? ":0" : ":") + m;
     }
 
     @Override

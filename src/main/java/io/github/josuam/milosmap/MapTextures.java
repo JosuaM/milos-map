@@ -273,6 +273,7 @@ final class MapTextures {
             generation++;
             for (Entry e : ENTRIES.values()) release(mc, e);
             ENTRIES.clear();
+            resized = true;
             UPLOADS.clear();
             UPLOADS_WARM.clear();
             textureStore = null;
@@ -608,6 +609,7 @@ final class MapTextures {
                     if (!there && e.id != null) { // die Kachel gibt es nicht mehr: auch kein altes Bild davon zeigen
                         release(mc, e);
                         e.size = 0;
+                        resized = true;
                     }
                     if (!there || ++e.failedReads >= 3) e.empty = true;
                     if (!there) e.failedReads = 0;
@@ -748,6 +750,7 @@ final class MapTextures {
             e.texture = GpuImage.smooth(id, MilosMapClient.MOD_ID + " " + name, OVERVIEW, OVERVIEW, argb);
             e.id = id;
             e.size = OVERVIEW;
+            resized = true;
         }
         e.source = file;
         e.failedReads = 0;
@@ -906,6 +909,7 @@ final class MapTextures {
             e.id = id;
             e.size = image.width();
             e.height = image.height();
+            resized = true;
         }
         e.mesh = image.mesh();
         e.state = state;
@@ -913,9 +917,17 @@ final class MapTextures {
         e.early = warm && key.px() != 0;
     }
 
+    /** Bildpunkte aller Einträge, und ob sich seit dem Zählen eine Größe geändert hat. */
+    private static long pixelsHeld;
+    private static boolean resized;
+
     private static void trim(Minecraft mc) {
-        long pixels = 0;
-        for (Entry e : ENTRIES.values()) pixels += (long) e.size * Math.max(e.size, e.height);
+        if (resized) { // läuft mehrmals je Bild, Größen ändern sich nur beim Hochladen
+            resized = false;
+            pixelsHeld = 0;
+            for (Entry e : ENTRIES.values()) pixelsHeld += (long) e.size * Math.max(e.size, e.height);
+        }
+        long pixels = pixelsHeld;
         Messung.texturen(pixels, ENTRIES.size());
         long most = viewOpen ? MAX_PIXELS_OPEN : MAX_PIXELS;
         if (pixels <= most && ENTRIES.size() <= 2048) return;
@@ -930,6 +942,7 @@ final class MapTextures {
             pixels -= (long) entry.getValue().size * Math.max(entry.getValue().size, entry.getValue().height);
             release(mc, entry.getValue());
             ENTRIES.remove(entry.getKey());
+            resized = true;
         }
     }
 }

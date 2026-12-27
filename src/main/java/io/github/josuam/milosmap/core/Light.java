@@ -1,5 +1,6 @@
 package io.github.josuam.milosmap.core;
 
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -89,16 +90,18 @@ public final class Light {
             this.wide = wide;
             this.high = high;
             int open = cell <= 1 ? OPEN : cell == 2 ? 1 : 0;
-            float[] spare = new float[heights.length], ground = heights;
+            Work work = Work.of(wide, high);
+            Filter filter = work.filter;
+            float[] spare = work.spare, ground = heights;
             if (open > 0) {
-                ground = new float[heights.length];
-                extreme(heights, spare, open, true, true);
-                extreme(spare, ground, open, false, true);
-                extreme(ground, spare, open, true, false);
-                extreme(spare, ground, open, false, false);
+                ground = work.ground;
+                filter.extreme(heights, spare, open, true, true);
+                filter.extreme(spare, ground, open, false, true);
+                filter.extreme(ground, spare, open, true, false);
+                filter.extreme(spare, ground, open, false, false);
             }
             // Neigung nach Osten und Süden, je Schritt begrenzt (eine Wand ist kein Hang), dann geglättet.
-            float[] east = new float[heights.length], south = new float[heights.length];
+            float[] east = work.east, south = work.south;
             for (int z = 0; z < high; z++) {
                 for (int x = 0; x < wide; x++) {
                     int i = z * wide + x;
@@ -108,14 +111,14 @@ public final class Light {
                 }
             }
             for (float[] slope : new float[][] {east, south}) {
-                blur(slope, spare, 2, true);
-                blur(spare, slope, 2, false);
+                filter.blur(slope, spare, 2, true);
+                filter.blur(spare, slope, 2, false);
             }
-            float[] around = new float[heights.length];
-            blur(heights, spare, 2, true);
-            blur(spare, around, 2, false);
-            blur(around, spare, 2, true);
-            blur(spare, around, 2, false);
+            float[] around = work.around;
+            filter.blur(heights, spare, 2, true);
+            filter.blur(spare, around, 2, false);
+            filter.blur(around, spare, 2, true);
+            filter.blur(spare, around, 2, false);
             base = new float[heights.length];
             for (int z = 0; z < high; z++) {
                 for (int x = 0; x < wide; x++) {
@@ -137,42 +140,113 @@ public final class Light {
             if (other < 0 || Float.isNaN(ground[other])) return 0;
             return clamp(ground[i] - ground[other], -STEP, STEP);
         }
+    }
+
+    /** Arbeitsfelder für ein {@link Field}: jedes wird ganz überschrieben, bevor es gelesen wird. Je Rechenfaden bleiben die letzten liegen. */
+    private static final class Work {
+        /** Größere Felder (ganze Kacheln) sind selten und würden je Faden mehrere MB festhalten. */
+        private static final int KEPT_MOST = 1 << 16;
+        private static final ThreadLocal<Work> KEPT = new ThreadLocal<>();
+
+        final Filter filter;
+        final float[] spare, ground, east, south, around;
+
+        private Work(int wide, int high) {
+            filter = new Filter(wide, high);
+            int n = wide * high;
+            spare = new float[n];
+            ground = new float[n];
+            east = new float[n];
+            south = new float[n];
+            around = new float[n];
+        }
+
+        static Work of(int wide, int high) {
+            Work work = KEPT.get();
+            if (work != null && work.filter.wide == wide && work.filter.high == high) return work;
+            work = new Work(wide, high);
+            if (wide * high <= KEPT_MOST) KEPT.set(work);
+            return work;
+        }
+    }
+
+    /**
+     * Glätten und kleinster/größter Wert über einem Höhenfeld. Beide gehen je Abstand einmal durch ganze Zeilen statt je Feld
+     * durch seine Nachbarn: So liest der Prozessor der Reihe nach und rechnet mehrere Felder auf einmal. Die Reihenfolge der
+     * Summanden bleibt, damit jede Rundung dieselbe ist. Unbekanntes ({@code NaN}) bleibt unbekannt und zählt nirgends mit.
+     */
+    private static final class Filter {
+        private final int wide, high;
+        /** Arbeitsfelder: die Werte ohne Lücken, wo überhaupt einer steht, und das Gewicht der Summe. */
+        private final float[] known, counts, weights;
+
+        Filter(int wide, int high) {
+            this.wide = wide;
+            this.high = high;
+            known = new float[wide * high];
+            counts = new float[known.length];
+            weights = new float[known.length];
+        }
 
         /** Kleinster oder größter Wert im Umkreis {@code r} längs einer Achse. */
-        private void extreme(float[] from, float[] to, int r, boolean least, boolean along) {
-            int step = along ? 1 : wide, count = along ? wide : high, lines = along ? high : wide, line = along ? wide : 1;
-            for (int l = 0; l < lines; l++) {
-                for (int k = 0; k < count; k++) {
-                    int i = l * line + k * step;
-                    if (Float.isNaN(from[i])) { to[i] = Float.NaN; continue; }
-                    float best = from[i];
-                    for (int d = Math.max(-r, -k); d <= r && k + d < count; d++) {
-                        float v = from[i + d * step];
-                        if (least ? v < best : v > best) best = v;
-                    }
-                    to[i] = best;
+        void extreme(float[] from, float[] to, int r, boolean least, boolean along) {
+            float none = least ? Float.POSITIVE_INFINITY : Float.NEGATIVE_INFINITY;
+            for (int i = 0; i < known.length; i++) known[i] = Float.isNaN(from[i]) ? none : from[i];
+            System.arraycopy(known, 0, to, 0, to.length);
+            for (int d = -r; d <= r; d++) {
+                if (d == 0) continue;
+                int offset = along ? d : d * wide;
+                for (int z = firstRow(d, along), end = endRow(d, along); z < end; z++) {
+                    int first = z * wide + first(d, along), last = z * wide + end(d, along);
+                    if (least) lower(to, known, first, last, offset);
+                    else raise(to, known, first, last, offset);
                 }
             }
+            keepGaps(from, to);
         }
 
         /** Mittel im Umkreis {@code r} längs einer Achse, zur Mitte hin stärker gewichtet. */
-        private void blur(float[] from, float[] to, int r, boolean along) {
-            int step = along ? 1 : wide, count = along ? wide : high, lines = along ? high : wide, line = along ? wide : 1;
-            for (int l = 0; l < lines; l++) {
-                for (int k = 0; k < count; k++) {
-                    int i = l * line + k * step;
-                    if (Float.isNaN(from[i])) { to[i] = Float.NaN; continue; }
-                    float sum = 0, weights = 0;
-                    for (int d = Math.max(-r, -k); d <= r && k + d < count; d++) {
-                        float v = from[i + d * step];
-                        if (Float.isNaN(v)) continue;
-                        int weight = r + 1 - Math.abs(d);
-                        sum += v * weight;
-                        weights += weight;
-                    }
-                    to[i] = sum / weights;
+        void blur(float[] from, float[] to, int r, boolean along) {
+            for (int i = 0; i < known.length; i++) {
+                boolean gap = Float.isNaN(from[i]);
+                known[i] = gap ? 0 : from[i];
+                counts[i] = gap ? 0 : 1;
+            }
+            Arrays.fill(to, 0);
+            Arrays.fill(weights, 0);
+            for (int d = -r; d <= r; d++) {
+                int weight = r + 1 - Math.abs(d), offset = along ? d : d * wide;
+                for (int z = firstRow(d, along), end = endRow(d, along); z < end; z++) {
+                    int first = z * wide + first(d, along), last = z * wide + end(d, along);
+                    add(to, known, first, last, offset, weight);
+                    add(weights, counts, first, last, offset, weight);
                 }
             }
+            for (int i = 0; i < to.length; i++) to[i] /= weights[i];
+            keepGaps(from, to);
+        }
+
+        // Der Bereich, in dem der Nachbar im Abstand d noch im Feld liegt.
+        private int first(int d, boolean along) { return along ? Math.max(0, -d) : 0; }
+        private int end(int d, boolean along) { return along ? Math.min(wide, wide - d) : wide; }
+        private int firstRow(int d, boolean along) { return along ? 0 : Math.max(0, -d); }
+        private int endRow(int d, boolean along) { return along ? high : Math.min(high, high - d); }
+
+        // Die innersten Schleifen einzeln: so kurz übersetzt Java sie in Befehle für mehrere Werte zugleich.
+        private static void lower(float[] to, float[] from, int first, int last, int offset) {
+            for (int i = first; i < last; i++) to[i] = Math.min(to[i], from[i + offset]);
+        }
+
+        private static void raise(float[] to, float[] from, int first, int last, int offset) {
+            for (int i = first; i < last; i++) to[i] = Math.max(to[i], from[i + offset]);
+        }
+
+        private static void add(float[] to, float[] from, int first, int last, int offset, float weight) {
+            for (int i = first; i < last; i++) to[i] += from[i + offset] * weight;
+        }
+
+        private static void keepGaps(float[] from, float[] to) {
+            for (int i = 0; i < to.length; i++) if (Float.isNaN(from[i])) to[i] = Float.NaN;
         }
     }
 
@@ -188,8 +262,11 @@ public final class Light {
 
     private final Field field;
     private final int side, margin;
-    /** Höchster Wert im Feld: weiter weg kann nichts mehr Schatten werfen, was darunter bleibt. */
-    private final float highest;
+    /** Je Kästchen von TOPS Feldern der höchste Wert, den eine Schattenprobe von dort erreicht: was darüber liegt, bleibt hell. */
+    private final float[] highest;
+    private static final int TOPS = 16;
+    /** Der Wert aus {@link #highest} für den eingestellten Block. */
+    private float top;
     /** Versatz der Schattenproben je Schritt, für die Lagen 0,25, 0,5 und 0,75 im Block. */
     private final int[][] stepX, stepZ;
     private final int reach;
@@ -252,7 +329,7 @@ public final class Light {
         this.darkest = 0.65f * Math.max(0, Math.min(100, strength)) / 100f;
         if (grid == null) {
             field = null;
-            highest = 0;
+            highest = null;
             stepX = stepZ = null;
             windows = new LinkedHashMap<>(64, 0.75f, true) {
                 @Override
@@ -262,9 +339,7 @@ public final class Light {
         }
         windows = null;
         field = new Field(grid, side, grid.length / side, cell);
-        float top = Float.NEGATIVE_INFINITY;
-        for (float h : grid) if (h > top) top = h;
-        this.highest = top;
+        this.highest = tops(from);
         stepX = new int[3][reach + 1];
         stepZ = new int[3][reach + 1];
         for (int at = 0; at < 3; at++) {
@@ -273,6 +348,32 @@ public final class Light {
                 stepZ[at][t] = (int) Math.floor(0.25f * (at + 1) - from[1] * t);
             }
         }
+    }
+
+    /** Die Proben laufen dem Licht {@code from} entgegen, darum zählen nur die Kästchen auf dieser Seite. */
+    private float[] tops(float[] from) {
+        int across = (side + TOPS - 1) / TOPS, down = (field.high + TOPS - 1) / TOPS, far = (reach + TOPS) / TOPS;
+        float[] own = new float[across * down], out = new float[own.length];
+        Arrays.fill(own, Float.NEGATIVE_INFINITY);
+        for (int z = 0; z < field.high; z++) {
+            for (int x = 0; x < side; x++) {
+                float h = field.heights[z * side + x];
+                int cell = z / TOPS * across + x / TOPS;
+                if (h > own[cell]) own[cell] = h;
+            }
+        }
+        for (int z = 0; z < down; z++) {
+            for (int x = 0; x < across; x++) {
+                float most = Float.NEGATIVE_INFINITY;
+                for (int cz = from[1] > 0 ? Math.max(0, z - far) : z; cz <= (from[1] > 0 ? z : Math.min(down - 1, z + far)); cz++) {
+                    for (int cx = from[0] > 0 ? Math.max(0, x - far) : x; cx <= (from[0] > 0 ? x : Math.min(across - 1, x + far)); cx++) {
+                        most = Math.max(most, own[cz * across + cx]);
+                    }
+                }
+                out[z * across + x] = most;
+            }
+        }
+        return out;
     }
 
     private static float[] floats(short[] grid) {
@@ -302,6 +403,7 @@ public final class Light {
         }
         this.h0 = top;
         this.water = water;
+        this.top = highest[(z + margin) / TOPS * ((side + TOPS - 1) / TOPS) + (x + margin) / TOPS];
         west = known(x - 1, z);
         east = known(x + 1, z);
         north = known(x, z - 1);
@@ -455,7 +557,7 @@ public final class Light {
         for (int t = 1; t <= reach; t++) {
             float fade = 1 - 0.45f * t / reach, floor = h0 + t * rise;
             // Weiter draußen ist nichts Stärkeres mehr möglich.
-            if (most >= fade || floor + CAST_FROM >= highest) break;
+            if (most >= fade || floor + CAST_FROM >= top) break;
             float h = height(x + stepX[u][t], z + stepZ[v][t]);
             if (Float.isNaN(h)) continue;
             float over = h - floor - CAST_FROM;

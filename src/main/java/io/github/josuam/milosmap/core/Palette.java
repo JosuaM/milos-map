@@ -33,6 +33,8 @@ public final class Palette {
     /** Read without a lock (several drawing threads); written rarely, under the lock of {@link #idFor}. */
     private final List<Entry> entries = new CopyOnWriteArrayList<>();
     private final Map<String, Integer> ids = new HashMap<>();
+    /** Je Nummer, ob sie eine Wasseroberfläche zeigt ({@link #showsWater}): das fragt jede Säule jedes Kartenbilds. */
+    private volatile byte[] waters = new byte[256];
     /** A line could not be written: the file no longer matches the ids and is written again as a whole, never appended to. */
     private boolean unsaved;
     /** Steigt, wenn ein vorhandener Eintrag anders aussieht: abgelegte Kartenbilder gelten dann nicht mehr. */
@@ -59,6 +61,7 @@ public final class Palette {
                 try {
                     Entry e = new Entry(parts[0], Integer.parseInt(parts[1]), Integer.parseInt(parts[2]), parts[3]);
                     entries.add(e);
+                    noteWater(entries.size() - 1, e);
                     ids.put(key(e.texture, e.flags), entries.size() - 1);
                 } catch (NumberFormatException ignored) {
                     // Skip a damaged line, but keep its id occupied so that all following ids stay correct.
@@ -66,6 +69,26 @@ public final class Palette {
                 }
             }
         }
+    }
+
+    /** Wasser zählt in jeder Schicht; Seegras und Tang nur ganz oben (früher ohne Wasserschicht aufgenommen). */
+    private static final byte WATER_ALWAYS = 1, WATER_ON_TOP = 2;
+
+    /** Nach jedem Eintrag, nur unter der Sperre (oder im Konstruktor). */
+    private void noteWater(int id, Entry entry) {
+        byte[] known = waters;
+        if (id >= known.length) known = java.util.Arrays.copyOf(known, Math.max(id + 1, known.length * 2));
+        String block = entry.blockName;
+        known[id] = entry.isWater() ? WATER_ALWAYS
+                : block.endsWith("seagrass") || block.endsWith(":kelp") || block.endsWith(":kelp_plant") ? WATER_ON_TOP : 0;
+        waters = known; // erst damit sehen es die zeichnenden Fäden
+    }
+
+    /** Ob ein Block mit dieser Nummer in dieser Schicht eine Wasseroberfläche ist. */
+    boolean showsWater(int id, int layer) {
+        byte[] known = waters;
+        if (id <= 0 || id >= known.length) return false;
+        return known[id] == WATER_ALWAYS || layer == 0 && known[id] == WATER_ON_TOP;
     }
 
     private static boolean endsWithLineBreak(Path file) throws IOException {
@@ -86,6 +109,7 @@ public final class Palette {
         if (entries.size() >= Short.MAX_VALUE) return 0;
         entries.add(new Entry(texture, flags, average, blockName));
         int id = entries.size() - 1;
+        noteWater(id, entries.get(id));
         ids.put(key(texture, flags), id);
         if (unsaved) {
             flush();
@@ -134,6 +158,7 @@ public final class Palette {
         if (old == null) return;
         ids.remove(key(old.texture, old.flags));
         entries.set(id, new Entry(texture, flags, average, old.blockName));
+        noteWater(id, entries.get(id));
         ids.putIfAbsent(key(texture, flags), id);
         unsaved = true; // if this write fails, a later one repeats it
         writeAll();
@@ -148,6 +173,7 @@ public final class Palette {
         Entry old = id <= 0 || id >= entries.size() ? null : get(id);
         if (old == null || old.blockName.equals(blockName)) return;
         entries.set(id, new Entry(old.texture, old.flags, old.average, blockName));
+        noteWater(id, entries.get(id));
         unsaved = true;
         flush();
     }

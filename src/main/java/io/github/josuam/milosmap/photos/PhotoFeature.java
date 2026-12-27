@@ -14,6 +14,7 @@ import io.github.josuam.milosmap.GuiStyle;
 import io.github.josuam.milosmap.Icons;
 import io.github.josuam.milosmap.MilosMapClient;
 import io.github.josuam.milosmap.PictureViewScreen;
+import io.github.josuam.milosmap.Quads;
 import io.github.josuam.milosmap.Settings;
 import io.github.josuam.milosmap.SidePanel;
 import io.github.josuam.milosmap.commands.Cmd;
@@ -337,9 +338,11 @@ public final class PhotoFeature implements Feature {
             int rim = marked ? GuiStyle.WHITE : m.object == null ? 0xFF9FB0C0 : GuiStyle.ACCENT;
             // Die Blickrichtung als kurzer Zeiger.
             double angle = Math.toRadians(m.yaw);
-            DrawingFeature.segment(g, view, new double[] {x, y}, new double[] {x - Math.sin(angle) * 13, y + Math.cos(angle) * 13}, 2, rim);
-            g.fill(x - 7, y - 7, x + 7, y + 7, rim);
-            g.fill(x - 6, y - 6, x + 6, y + 6, 0xFF202020);
+            Quads frame = Quads.within(g, x - 16, y - 16, 32, 32);
+            DrawingFeature.segment(frame, view, new double[] {x, y}, new double[] {x - Math.sin(angle) * 13, y + Math.cos(angle) * 13}, 2, rim);
+            frame.rect(x - 7, y - 7, x + 7, y + 7, rim);
+            frame.rect(x - 6, y - 6, x + 6, y + 6, 0xFF202020);
+            frame.draw(g);
             Icons.draw(g, "image", x - 6, y - 6);
         }
     }

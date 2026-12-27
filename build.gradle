@@ -3,8 +3,7 @@ plugins {
     id 'maven-publish'
 }
 
-// The normal target is minecraft_version. What differs between Minecraft versions lives in src/mc<version>/java;
-// older versions are legacy and are not part of normal builds.
+// The normal target is minecraft_version. What differs between Minecraft versions lives in src/mc<version>/java.
 def mc = (findProperty('mc') ?: project.minecraft_version).toString()
 def isMain = mc == project.minecraft_version
 def apiVersion = isMain ? project.fabric_api_version : project.property("fabric_api_version_${mc}")
@@ -58,6 +57,8 @@ processResources {
 }
 
 tasks.withType(Jar).configureEach { exclude 'com/terraformersmc/**' }
+// Die Selbsttests laufen nur beim Bauen.
+tasks.named('jar') { exclude '**/*SelfTest*.class' }
 
 java {
     withSourcesJar()
@@ -202,6 +203,13 @@ tasks.register('optik', JavaExec) {
     args file('build/optik/welt').absolutePath, file("build/optik/${findProperty('nach') ?: 'bilder'}").absolutePath, (findProperty('nur') ?: '').toString()
 }
 
+// Zeiten und Prüfsummen des Zeichnens über derselben Welt (optik/Tempo): vor und nach einem Umbau vergleichen.
+tasks.register('zeichentempo', JavaExec) {
+    classpath = sourceSets.optik.runtimeClasspath
+    mainClass = 'io.github.josuam.milosmap.optik.Tempo'
+    args file('build/optik/welt').absolutePath
+}
+
 // Die Zahlen von Licht, Blockseiten und Nachtlicht für den Abgleich mit der Webseite (tools/karte/licht-abgleich.mjs).
 tasks.register('lichtblatt', JavaExec) {
     classpath = sourceSets.optik.runtimeClasspath
@@ -232,7 +240,22 @@ tasks.register('namenPruefen') {
         if (fehler) throw new GradleException(fehler.unique().join('\n'))
     }
 }
-tasks.named('check') { dependsOn 'namenPruefen' }
+// Eine Mixin-Klasse, die in keiner Liste steht, tut im Spiel nichts, und niemand merkt es.
+tasks.register('mixinsPruefen') {
+    def quellen = fileTree('src') { include '**/*.java' }, listen = fileTree('src') { include '**/*.mixins.json' }
+    inputs.files(quellen, listen)
+    doLast {
+        def eingetragen = listen.files.collectMany { datei ->
+            def liste = new groovy.json.JsonSlurper().parse(datei)
+            ['mixins', 'client', 'server'].collectMany { liste[it] ?: [] }.collect { liste['package'] + '.' + it }
+        } as Set
+        def vergessen = quellen.files.findAll { it.text =~ /(?m)^@Mixin\(/ }
+                .collect { (it.text =~ /(?m)^package ([\w.]+);/)[0][1] + '.' + it.name[0..<-5] }.findAll { !(it in eingetragen) }
+        if (vergessen) throw new GradleException('In keiner Mixin-Liste: ' + vergessen.join(', '))
+    }
+}
+
+tasks.named('check') { dependsOn 'namenPruefen', 'mixinsPruefen' }
 // -Pextras: nur die Szene mit Drehen, Gitter, Zeilen und eigenen Wegpunkten.
 if (hasProperty('extras')) {
     tasks.matching { it.name == 'runClientGameTest' }.configureEach { systemProperty 'milosmap.extras', 'true' }
@@ -240,4 +263,34 @@ if (hasProperty('extras')) {
 // -Pradar: nur die Spieltest-Szene mit den Kreaturen.
 if (hasProperty('radar')) {
     tasks.matching { it.name == 'runClientGameTest' }.configureEach { systemProperty 'milosmap.radar', 'true' }
+}
+
+// Vergleich mit Xaero, jede Karten-Mod für sich in einem eigenen Spiel: ./gradlew runVergleich -Pmit=milo|xaero|nichts
+// (für xaero dazu -PxaeroMods=<Ordner mit dessen JARs>). Die jeweils andere Mod liegt dann gar nicht im Klassenpfad;
+// der Lauf bricht ab, wenn doch (Vergleich.java).
+sourceSets {
+    vergleich {
+        compileClasspath += sourceSets.main.compileClasspath
+        runtimeClasspath += sourceSets.main.runtimeClasspath - sourceSets.main.output
+    }
+}
+def mit = (findProperty('mit') ?: 'nichts').toString()
+if (mit == 'milo') sourceSets.vergleich.runtimeClasspath += sourceSets.main.output
+if (mit == 'xaero') sourceSets.vergleich.runtimeClasspath += fileTree(dir: findProperty('xaeroMods') ?: 'fehlt', include: '*.jar')
+loom {
+    mods {
+        kartenvergleich { sourceSet sourceSets.vergleich }
+    }
+    runs {
+        vergleich {
+            client()
+            source sourceSets.vergleich
+            runDir "build/run/vergleich-${mit}"
+            vmArg '-Xmx4g'
+            vmArg "-Dvergleich.mit=${mit}"
+            // -Pjfr=<Datei>: womit die Threads ihre Zeit verbringen (danach: jfr view hot-methods <Datei>)
+            if (findProperty('jfr')) vmArg "-XX:StartFlightRecording=filename=${findProperty('jfr')},settings=profile"
+            programArgs '--width', '1600', '--height', '900'
+        }
+    }
 }

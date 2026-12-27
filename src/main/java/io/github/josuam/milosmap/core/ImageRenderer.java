@@ -233,15 +233,19 @@ public final class ImageRenderer {
     // ----- A piece of the map in memory (the zoomed-in map in the game) ----------------------------------------------------
 
     /** What a block is drawn from: the tile it lies in and the surface height at a position. */
-    private interface Ground {
+    private interface Ground extends Tints.Tiles {
         Region full(int x, int z);
         int height(int x, int z);
+        @Override default Region at(int x, int z) { return full(x, z); }
     }
 
     /** Draws a square of {@code blocks} × {@code blocks}; the tiles come from the store's shared cache. */
     public static final class Piece {
         private final MapStore store;
         private final Textures textures;
+        /** Das flache Bild vor dem Zusammensetzen in {@link #raised}, von Stück zu Stück wiederverwendet. */
+        private int[] kept = new int[0];
+
         public Piece(MapStore store) {
             this(store, new Textures(store));
         }
@@ -254,17 +258,15 @@ public final class ImageRenderer {
 
         /** Die Kacheln unter einem Stück und so weit darüber hinaus nach Nordwesten bzw. Südosten. */
         private Ground ground(String layer, int x0, int z0, int blocks, int before, int past) {
-            Map<Long, Region> near = new HashMap<>();
-            for (int rz = Math.floorDiv(z0 - before, Region.SIZE); rz <= Math.floorDiv(z0 + blocks + past, Region.SIZE); rz++) {
-                for (int rx = Math.floorDiv(x0 - before, Region.SIZE); rx <= Math.floorDiv(x0 + blocks + past, Region.SIZE); rx++) {
-                    Region r = store.viewRegion(layer, rx, rz);
-                    if (r != null) near.put(((long) rx << 32) ^ (rz & 0xFFFFFFFFL), r);
-                }
-            }
+            int rx0 = Math.floorDiv(x0 - before, Region.SIZE), rz0 = Math.floorDiv(z0 - before, Region.SIZE);
+            int across = Math.floorDiv(x0 + blocks + past, Region.SIZE) - rx0 + 1, down = Math.floorDiv(z0 + blocks + past, Region.SIZE) - rz0 + 1;
+            Region[] near = new Region[across * down];
+            for (int n = 0; n < near.length; n++) near[n] = store.viewRegion(layer, rx0 + n % across, rz0 + n / across);
             return new Ground() {
                 @Override
                 public Region full(int x, int z) {
-                    return near.get(((long) Math.floorDiv(x, Region.SIZE) << 32) ^ (Math.floorDiv(z, Region.SIZE) & 0xFFFFFFFFL));
+                    int rx = Math.floorDiv(x, Region.SIZE) - rx0, rz = Math.floorDiv(z, Region.SIZE) - rz0;
+                    return rx < 0 || rz < 0 || rx >= across || rz >= down ? null : near[rz * across + rx];
                 }
 
                 @Override
@@ -283,7 +285,10 @@ public final class ImageRenderer {
 
         /** Wie {@link #draw}, dazu das Netz; {@code null}: abgebrochen. */
         public Raised raised(String layer, int x0, int z0, int blocks, int px, int shadow, int shadowLength, boolean lit, BooleanSupplier cancelled) {
-            int[] flat = draw(layer, x0, z0, blocks, px, shadow, shadowLength, lit, cancelled);
+            int pixels = blocks * px * blocks * px;
+            if (kept.length == pixels) Arrays.fill(kept, 0);
+            else kept = new int[pixels];
+            int[] flat = draw(kept, layer, x0, z0, blocks, px, shadow, shadowLength, lit, cancelled);
             if (flat == null) return null;
             int margin = Relief3d.MARGIN, wide = blocks + 2 * margin;
             Ground ground = ground(layer, x0, z0, blocks, margin, margin);
@@ -341,7 +346,7 @@ public final class ImageRenderer {
                     if (id == 0) return -1;
                 } else {
                     id = textures.below(own, depth);
-                    if (id == own) tint = Tints.blended(ground::full, region, x, z, layer);
+                    if (id == own) tint = Tints.blended(ground, region, x, z, layer);
                 }
                 boolean top = part == Relief3d.Part.FLOOR && depth == 0;
                 long key = ((long) id << 25) | (long) (tint & 0xFFFFFF) << 1 | (top ? 1 : 0);
@@ -362,10 +367,14 @@ public final class ImageRenderer {
 
         /** Wie oben; {@code cancelled} wird zwischen den Blöcken gefragt und beendet das Stück dann ohne Bild ({@code null}). */
         public int[] draw(String layer, int x0, int z0, int blocks, int px, int shadow, int shadowLength, boolean lit, BooleanSupplier cancelled) {
+            return draw(new int[blocks * px * blocks * px], layer, x0, z0, blocks, px, shadow, shadowLength, lit, cancelled);
+        }
+
+        /** In ein leeres Bild. */
+        private int[] draw(int[] out, String layer, int x0, int z0, int blocks, int px, int shadow, int shadowLength, boolean lit, BooleanSupplier cancelled) {
             int past = lit ? Light.margin(shadowLength) : 0; // die Beleuchtung schaut auch nach Osten und Süden
             Ground ground = ground(layer, x0, z0, blocks, MAX_SHADOW_REACH, past);
             int side = blocks * px;
-            int[] out = new int[side * side];
             Scratch k = new Scratch(px);
             Light light = null;
             if (lit) {
@@ -384,7 +393,12 @@ public final class ImageRenderer {
                     Region region = ground.full(x0 + bx, z0 + bz);
                     if (!drawBlock(store.palette, textures, ground, region, x0 + bx, z0 + bz, px, 0, px, shadow, shadowLength, light, x0, z0, k)) continue;
                     // Weit herausgezoomt ergäbe das wiederholte Muster auf großen gleichen Flächen ein Raster: dort eine Farbe.
-                    if (px <= FLAT_UP_TO && uniform(store.palette, ground, x0 + bx, z0 + bz)) flatten(k, px * px);
+                    if (px <= FLAT_UP_TO && uniform(store.palette, ground, x0 + bx, z0 + bz)) {
+                        flatten(k, px * px);
+                        int plain = argb(k, 0), at = bz * px * side + bx * px;
+                        for (int py = 0; py < px; py++, at += side) Arrays.fill(out, at, at + px, plain);
+                        continue;
+                    }
                     for (int py = 0; py < px; py++) {
                         for (int q = 0; q < px; q++) out[(bz * px + py) * side + bx * px + q] = argb(k, py * px + q);
                     }
@@ -430,11 +444,16 @@ public final class ImageRenderer {
 
     /** Alle Bildpunkte des Blocks bekommen ihren Mittelwert. */
     private static void flatten(Scratch k, int count) {
-        for (float[] channel : new float[][] {k.pr, k.pg, k.pb, k.pa}) {
-            float sum = 0;
-            for (int p = 0; p < count; p++) sum += channel[p];
-            Arrays.fill(channel, 0, count, sum / count);
-        }
+        flatten(k.pr, count);
+        flatten(k.pg, count);
+        flatten(k.pb, count);
+        flatten(k.pa, count);
+    }
+
+    private static void flatten(float[] channel, int count) {
+        float sum = 0;
+        for (int p = 0; p < count; p++) sum += channel[p];
+        Arrays.fill(channel, 0, count, sum / count);
     }
 
     // ----- Tiles for a website ---------------------------------------------------------------------------------------------
@@ -575,7 +594,7 @@ public final class ImageRenderer {
             Palette.Entry entry = palette.get(id);
             if (entry == null) continue;
             int[] tex = textures.scaled(id, s);
-            int tint = Tints.blended(terrain::full, region, bx, bz, layer);
+            int tint = Tints.blended(terrain, region, bx, bz, layer);
             float tr = ((tint >> 16) & 255) / 255f, tg = ((tint >> 8) & 255) / 255f, tb = (tint & 255) / 255f;
             float alphaFactor = 1f;
             float darkness = 1f;

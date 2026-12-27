@@ -8,6 +8,7 @@ import io.github.josuam.milosmap.waypoints.Points;
 import io.github.josuam.milosmap.GuiStyle;
 import io.github.josuam.milosmap.MilosMapClient;
 import io.github.josuam.milosmap.MapScreen;
+import io.github.josuam.milosmap.Quads;
 import io.github.josuam.milosmap.Settings;
 import io.github.josuam.milosmap.core.MapStore;
 import io.github.josuam.milosmap.core.Names;
@@ -212,15 +213,17 @@ public final class TrailFeature implements Feature {
         for (List<History.Entry> route : routes) {
             if (!here(route.get(0), view)) continue;
             double[] last = null;
+            Quads lines = new Quads(g);
             for (int i = 0; i < route.size(); i++) {
                 History.Entry e = route.get(i);
                 double[] at = {view.screenX(e.x() + 0.5), view.screenZ(e.z() + 0.5)};
                 // Punkte, die auf demselben Fleck liegen, braucht niemand.
                 if (last != null && i < route.size() - 1 && Math.hypot(at[0] - last[0], at[1] - last[1]) < 3) continue;
-                if (last != null) DrawingFeature.segment(g, view, last, at, 2, ROUTE);
+                if (last != null) DrawingFeature.segment(lines, view, last, at, 2, ROUTE);
                 else if (route.size() == 1) dot(g, view, at, ROUTE, false);
                 last = at;
             }
+            lines.draw(g);
         }
         for (History.Entry e : entries) {
             if (e.type().equals(History.MOVE) || !here(e, view)) continue;

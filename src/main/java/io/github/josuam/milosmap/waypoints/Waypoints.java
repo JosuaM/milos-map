@@ -133,8 +133,10 @@ public final class Waypoints implements Feature {
         if (!connected()) return List.of();
         List<Points.Group> groups = groups();
         List<Points.Point> points = POINTS.get(() -> Points.points(Members.objects().of("waypoint"), groups), Members.objects().revision(), Members.world());
-        return points.stream().allMatch(p -> groups.stream().anyMatch(g -> g.id().equals(p.group()))) ? points
-                : points.stream().filter(p -> groups.stream().anyMatch(g -> g.id().equals(p.group()))).toList();
+        Set<String> known = new java.util.HashSet<>();
+        for (Points.Group group : groups) known.add(group.id());
+        for (Points.Point p : points) if (!known.contains(p.group())) return points.stream().filter(q -> known.contains(q.group())).toList();
+        return points;
     }
 
     /** Alle Punkte dieser Dimension: die privaten samt Todespunkten und die des Kartenservers. */
@@ -416,10 +418,13 @@ public final class Waypoints implements Feature {
 
     /** Der Punkt, dessen Marker an dieser Stelle des Schirms liegt. */
     private static Spot at(MapView view, double x, double y) {
-        if (!shown()) return null;
+        return shown() ? at(view, spots(Points.dimensionOf(view.layer())), x, y) : null;
+    }
+
+    private static Spot at(MapView view, List<Spot> spots, double x, double y) {
         Spot near = null;
         double best = NEAR + 0.5;
-        for (Spot spot : spots(Points.dimensionOf(view.layer()))) {
+        for (Spot spot : spots) {
             double away = Math.max(Math.abs(view.screenX(spot.x() + 0.5) - x), Math.abs(view.screenZ(spot.z() + 0.5) - y));
             if (away < best) {
                 best = away;
@@ -437,8 +442,9 @@ public final class Waypoints implements Feature {
     @Override
     public void draw(GuiGraphicsExtractor g, MapView view, int mouseX, int mouseY) {
         if (!shown()) return;
-        Spot hovered = at(view, mouseX, mouseY), top = null;
-        for (Spot spot : spots(Points.dimensionOf(view.layer()))) {
+        List<Spot> spots = spots(Points.dimensionOf(view.layer()));
+        Spot hovered = at(view, spots, mouseX, mouseY), top = null;
+        for (Spot spot : spots) {
             int x = (int) Math.round(view.screenX(spot.x() + 0.5)), y = (int) Math.round(view.screenZ(spot.z() + 0.5));
             if (x < -60 || y < -10 || x > view.width() + 60 || y > view.height() + 10) continue;
             if (same(spot, hovered) || same(spot, moving)) {

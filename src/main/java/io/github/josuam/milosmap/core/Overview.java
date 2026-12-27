@@ -38,17 +38,13 @@ public final class Overview {
         float[] levels = shading == null || full ? null : new float[n * n];
         // Vier Säulen je Bildpunkt genügen bei 4 × 4 (und kosten nur ein Viertel); bei 16 × 16 sind es sechzehn.
         int stride = f == 4 ? 2 : Math.max(1, f / 4);
-        for (int oz = 0; oz < n; oz++) {
+        if (full) blocks(region, palette, textures, shading == null, out);
+        else for (int oz = 0; oz < n; oz++) {
             for (int ox = 0; ox < n; ox++) {
-                if (full) {
-                    int c = column(region, palette, textures, ox, oz, true, shading == null);
-                    if (c != 0) out[oz * n + ox] = c;
-                    continue;
-                }
                 int sumR = 0, sumG = 0, sumB = 0, count = 0, level = 0;
                 for (int sz = 0; sz < f; sz += stride) {
                     for (int sx = 0; sx < f; sx += stride) {
-                        int c = column(region, palette, textures, ox * f + sx, oz * f + sz, false, shading == null);
+                        int c = column(region, palette, textures, ox * f + sx, oz * f + sz, region.tint, (oz * f + sz) * Region.SIZE + ox * f + sx, shading == null);
                         if (c == 0) continue;
                         sumR += (c >> 16) & 255;
                         sumG += (c >> 8) & 255;
@@ -66,6 +62,23 @@ public final class Overview {
         return out;
     }
 
+    /** Jeder Block ein Bildpunkt, die Biomfarben mit den Nachbarn gemischt. */
+    private static void blocks(Region region, Palette palette, Textures textures, boolean relief, int[] out) {
+        Tints.Fields fields = new Tints.Fields(region, palette);
+        int side = Tints.FIELD;
+        int[][] tints = new int[Region.LAYERS][side * side];
+        for (int z0 = 0; z0 < Region.SIZE; z0 += side) {
+            for (int x0 = 0; x0 < Region.SIZE; x0 += side) {
+                for (int layer = 0; layer < Region.LAYERS; layer++) fields.read(layer, x0, z0, tints[layer]);
+                for (int z = 0; z < side; z++) {
+                    for (int x = 0; x < side; x++) {
+                        out[(z0 + z) * Region.SIZE + x0 + x] = column(region, palette, textures, x0 + x, z0 + z, tints, z * side + x, relief);
+                    }
+                }
+            }
+        }
+    }
+
     /**
      * Beleuchtet das fertige Bild. In voller Auflösung mit den Nachbarkacheln; vergröbert wird das Gelände über den Rand
      * hinaus gerade fortgesetzt (gespiegelt um den Randwert), damit Hänge an der Kachelgrenze ihre Neigung behalten.
@@ -78,10 +91,14 @@ public final class Overview {
             tiles[4] = heights(region, palette);
             for (int i = 0; i < 9; i++) if (i != 4 && shading.around() != null) tiles[i] = shading.around().heights(i % 3 - 1, i / 3 - 1);
             for (int z = -margin; z < n + margin; z++) {
-                for (int x = -margin; x < n + margin; x++) {
-                    short[] tile = tiles[(Math.floorDiv(z, n) + 1) * 3 + Math.floorDiv(x, n) + 1];
-                    short h = tile == null ? Short.MIN_VALUE : tile[Math.floorMod(z, n) * n + Math.floorMod(x, n)];
-                    grid[(z + margin) * side + x + margin] = h == Short.MIN_VALUE ? Float.NaN : h;
+                int row = (Math.floorDiv(z, n) + 1) * 3, line = Math.floorMod(z, n) * n, to = (z + margin) * side;
+                for (int x = -margin; x < n + margin; ) {
+                    int tileX = Math.floorDiv(x, n), end = Math.min(n + margin, (tileX + 1) * n), from = line - tileX * n;
+                    short[] tile = tiles[row + tileX + 1];
+                    for (; x < end; x++) {
+                        short h = tile == null ? Short.MIN_VALUE : tile[from + x];
+                        grid[to + x + margin] = h == Short.MIN_VALUE ? Float.NaN : h;
+                    }
                 }
             }
         } else {
@@ -117,11 +134,18 @@ public final class Overview {
         return out;
     }
 
+    /** Wie dunkel das unter dem Wasser wird, je Tiefe; ab 15 Blöcken bleibt es gleich. */
+    private static final float[] DARKNESS = new float[16];
+
+    static {
+        for (int depth = 0; depth < DARKNESS.length; depth++) DARKNESS[depth] = (float) Math.max(0.40, Math.pow(0.94, depth));
+    }
+
     /**
-     * The composited colour of one column; 0 where nothing is known. {@code blend}: average biome colours with the neighbours.
+     * The composited colour of one column; 0 where nothing is known. {@code tints[layer][at]}: die Biomfarben dieser Säule.
      * {@code relief}: das einfache Relief gleich mitrechnen (ohne Beleuchtung).
      */
-    private static int column(Region region, Palette palette, Textures textures, int x, int z, boolean blend, boolean relief) {
+    private static int column(Region region, Palette palette, Textures textures, int x, int z, int[][] tints, int at, boolean relief) {
         int i = z * Region.SIZE + x;
         if (!region.isKnown(i)) return 0;
         float cr = 0, cg = 0, cb = 0, ca = 0;
@@ -131,9 +155,7 @@ public final class Overview {
             Palette.Entry entry = palette.get(id);
             if (entry == null) continue;
             int avg = textures.flat(id);
-            // Blockstellen der Welt, damit die Mischung ihre Kachel erkennt; über den Rand hinaus wird nicht gemischt.
-            int tint = blend ? Tints.blended((bx, bz) -> Math.floorDiv(bx, Region.SIZE) == region.rx && Math.floorDiv(bz, Region.SIZE) == region.rz ? region : null,
-                    region, region.rx * Region.SIZE + x, region.rz * Region.SIZE + z, layer) : region.tint[layer][i];
+            int tint = tints[layer][at];
             float qr = ((avg >> 16) & 255) * ((tint >> 16) & 255) / 255f;
             float qg = ((avg >> 8) & 255) * ((tint >> 8) & 255) / 255f;
             float qb = (avg & 255) * (tint & 255) / 255f;
@@ -144,7 +166,7 @@ public final class Overview {
                     if (region.paletteId[below][i] != 0) { depth = Math.max(1, region.height[layer][i] - region.height[below][i]); break; }
                 }
                 alpha *= ImageRenderer.WATER_SHALLOW + ImageRenderer.WATER_DEEPER * Math.min(depth, 16) / 16f;
-                darkness = (float) Math.max(0.40, Math.pow(0.94, depth));
+                darkness = DARKNESS[Math.min(depth, DARKNESS.length - 1)];
             }
             float rest = (1f - alpha) * darkness;
             cr = qr * alpha + cr * rest;
@@ -154,10 +176,9 @@ public final class Overview {
         }
         if (ca <= 0f) return 0;
         cr /= ca; cg /= ca; cb /= ca;
-        int h0 = region.surfaceHeight(i, palette);
-        boolean flat = region.waterLayer(i, palette) >= 0;
         float light = 1f;
-        if (relief && !flat && h0 != Short.MIN_VALUE) {
+        int h0 = relief && region.waterLayer(i, palette) < 0 ? region.surfaceHeight(i, palette) : Short.MIN_VALUE;
+        if (h0 != Short.MIN_VALUE) {
             int hNorth = z > 0 ? region.surfaceHeight(i - Region.SIZE, palette) : h0;
             int hWest = x > 0 ? region.surfaceHeight(i - 1, palette) : h0;
             if (hNorth == Short.MIN_VALUE) hNorth = h0;

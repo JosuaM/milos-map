@@ -13,6 +13,7 @@ import com.google.gson.JsonObject;
 import com.mojang.blaze3d.platform.InputConstants;
 import io.github.josuam.milosmap.GuiStyle;
 import io.github.josuam.milosmap.MilosMapClient;
+import io.github.josuam.milosmap.Quads;
 import io.github.josuam.milosmap.Settings;
 import io.github.josuam.milosmap.feature.Feature;
 import io.github.josuam.milosmap.feature.MapView;
@@ -342,30 +343,25 @@ public final class DrawingFeature implements Feature {
         return screen;
     }
 
-    private static void path(GuiGraphicsExtractor g, MapView view, List<double[]> path, int width, int color) {
-        if (path.size() == 1) segment(g, view, path.get(0), path.get(0), width, color);
-        for (int i = 1; i < path.size(); i++) segment(g, view, path.get(i - 1), path.get(i), width, color);
+    private static void path(Quads quads, MapView view, List<double[]> path, int width, int color) {
+        if (path.size() == 1) segment(quads, view, path.get(0), path.get(0), width, color);
+        for (int i = 1; i < path.size(); i++) segment(quads, view, path.get(i - 1), path.get(i), width, color);
     }
 
-    public static void segment(GuiGraphicsExtractor g, MapView view, double[] a, double[] b, int width, int color) {
+    public static void segment(Quads quads, MapView view, double[] a, double[] b, int width, int color) {
         if (a[0] < 0 && b[0] < 0 || a[1] < 0 && b[1] < 0 || a[0] > view.width() && b[0] > view.width()
                 || a[1] > view.height() && b[1] > view.height()) return;
-        double dx = b[0] - a[0], dy = b[1] - a[1];
-        var pose = g.pose();
-        pose.pushMatrix();
-        pose.translate((float) a[0], (float) a[1]);
-        pose.rotate((float) Math.atan2(dy, dx));
-        int length = (int) Math.round(Math.hypot(dx, dy));
-        g.fill(0, -width / 2, length + 1, -width / 2 + width, color);
-        pose.popMatrix();
+        quads.line(a[0], a[1], b[0], b[1], width, color);
     }
 
     @Override
     public void draw(GuiGraphicsExtractor g, MapView view, int mouseX, int mouseY) {
         look(view);
         if (hidden() && tool == Tool.NONE) return;
-        for (Stroke s : strokes(view)) if (visible(view, s.points)) path(g, view, corners(view, s.form, s.points), s.width, s.color);
-        if (drawing && !current.isEmpty()) path(g, view, corners(view, form(), blocks()), WIDTHS[width], argb(color));
+        Quads quads = new Quads(g);
+        for (Stroke s : strokes(view)) if (visible(view, s.points)) path(quads, view, corners(view, s.form, s.points), s.width, s.color);
+        if (drawing && !current.isEmpty()) path(quads, view, corners(view, form(), blocks()), WIDTHS[width], argb(color));
+        quads.draw(g);
     }
 
     // ----- Die Werkzeuge -----------------------------------------------------------------------------------------------------

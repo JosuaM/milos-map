@@ -21,6 +21,7 @@ final class GpuImage implements AutoCloseable {
      */
     private static final Map<Integer, NativeImage> SHARED = new HashMap<>();
     private static final int SHARED_MOST = 1024;
+    private static final int KEPT_BYTES = SHARED_MOST * SHARED_MOST * 4;
     private static byte[] rgba = new byte[0];
 
     GpuImage(Identifier id, String label, int width, int height, int[] argb) {
@@ -63,8 +64,8 @@ final class GpuImage implements AutoCloseable {
     private NativeImage filled(int[] argb) {
         NativeImage transfer = shared() ? SHARED.computeIfAbsent(width, side -> new NativeImage(side, side, false)) : new NativeImage(width, height, false);
         int length = width * height * 4;
-        byte[] rgba = shared() && GpuImage.rgba.length >= length ? GpuImage.rgba : new byte[length];
-        if (shared()) GpuImage.rgba = rgba;
+        byte[] rgba = GpuImage.rgba.length >= length ? GpuImage.rgba : new byte[length];
+        if (length <= KEPT_BYTES) GpuImage.rgba = rgba; // auch die räumlichen Stücke, deren Höhe wechselt
         for (int i = 0, j = 0; i < argb.length; i++, j += 4) {
             int p = argb[i];
             rgba[j] = (byte) (p >> 16);

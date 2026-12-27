@@ -469,12 +469,12 @@ public class MilosMapClientTest implements FabricClientGameTest {
     /** Fordert ein Detailstück an wie die Kartenansicht; wahr, sobald es gezeichnet ist. */
     private static boolean pieceReady(int bx, int bz) {
         mapTextures("detail", MilosMapClient.store(), MilosMapClient.viewedLayer(), bx, bz, 2);
-        Object entry = entry("rx=" + bx + ", rz=" + bz + ", lod=1, px=2]");
+        Object entry = entry("rx=" + bx + ", rz=" + bz + ", lod=1, px=2, raised=false]");
         return entry != null && field(entry, "texture") != null && !(Boolean) field(entry, "loading");
     }
 
     private static byte[] piecePixels(int bx, int bz) {
-        return ((byte[]) field(field(entry("rx=" + bx + ", rz=" + bz + ", lod=1, px=2]"), "texture"), "rgba")).clone();
+        return ((byte[]) field(field(entry("rx=" + bx + ", rz=" + bz + ", lod=1, px=2, raised=false]"), "texture"), "rgba")).clone();
     }
 
     /** Bei geschlossener Karte werden unterwegs die Kacheln ringsum bereitgehalten: sie dürfen sich nicht endlos stapeln. */

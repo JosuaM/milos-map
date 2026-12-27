@@ -13,9 +13,22 @@ import java.util.regex.Pattern;
 public record Line(URI socket, String host, String map, String key) {
     private static final Pattern PATH = Pattern.compile("/([a-z0-9]{1,24})/?");
 
+    private record Read(String text, Line line) {}
+
+    /** The last text and what it said: the line of the map is asked for several times in every game tick. */
+    private static volatile Read last = new Read("", null);
+
     /** {@code null} if the text is not such a line. */
     public static Line parse(String text) {
         if (text == null) return null;
+        Read before = last;
+        if (text.equals(before.text)) return before.line;
+        Line line = read(text);
+        last = new Read(text, line);
+        return line;
+    }
+
+    private static Line read(String text) {
         URI uri;
         try {
             uri = new URI(text.trim());

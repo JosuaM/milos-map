@@ -1,7 +1,9 @@
 package io.github.josuam.milosmap.waypoints;
 
+import io.github.josuam.milosmap.Quads;
 import java.util.List;
 import java.util.Locale;
+import java.util.regex.Pattern;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 
@@ -12,6 +14,8 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 public final class Marker {
     /** Die Grauschrift unter dem Namen. */
     public static final int GRAY = 0xFFB0B8C0;
+
+    private static final Pattern HEX = Pattern.compile("#[0-9a-fA-F]{6}");
 
     private Marker() {}
 
@@ -32,7 +36,7 @@ public final class Marker {
     /** Aus dem Kategorie-Wort, der Farbe des Servers, seinem Symbol und sonst {@code fallback}. */
     public static int color(String category, String server, String icon, int fallback) {
         if (categoryColor(category) != 0) return categoryColor(category);
-        if (server != null && server.matches("#[0-9a-fA-F]{6}")) return 0xFF000000 | Integer.parseInt(server.substring(1), 16);
+        if (server != null && HEX.matcher(server).matches()) return 0xFF000000 | Integer.parseInt(server.substring(1), 16);
         if (server != null && !server.isEmpty()) {
             int named = switch (server.toLowerCase(Locale.ROOT)) {
                 case "red" -> 0xFFFF5555;
@@ -62,15 +66,22 @@ public final class Marker {
 
     /** Ein Kreis mit dunklem Rand um (0,0) bzw. ({@code x}, {@code y}); {@code radius} ohne Rand. */
     public static void dot(GuiGraphicsExtractor g, int x, int y, int radius, int color, int rim) {
-        circle(g, x, y, radius + 1, rim);
-        circle(g, x, y, radius, color);
+        circles(g, x, y, radius + 1, rim, radius, color);
     }
 
-    private static void circle(GuiGraphicsExtractor g, int x, int y, int r, int color) {
+    /** Zwei Kreise übereinander, der äußere zuerst. */
+    private static void circles(GuiGraphicsExtractor g, int x, int y, int outer, int outerColor, int inner, int innerColor) {
+        Quads quads = Quads.within(g, x - outer, y - outer, 2 * outer, 2 * outer);
+        circle(quads, x, y, outer, outerColor);
+        circle(quads, x, y, inner, innerColor);
+        quads.draw(g);
+    }
+
+    private static void circle(Quads quads, int x, int y, int r, int color) {
         for (int dy = -r; dy < r; dy++) {
             double mid = dy + 0.5;
             int half = (int) Math.round(Math.sqrt(r * r - mid * mid));
-            g.fill(x - half, y + dy, x + half, y + dy + 1, color);
+            quads.rect(x - half, y + dy, x + half, y + dy + 1, color);
         }
     }
 
@@ -79,8 +90,7 @@ public final class Marker {
         int rim = marked ? 0xFFFFFFFF : 0xFF101010;
         if (Symbols.has(icon)) {
             int size = radius * 2 + 4;
-            circle(g, x, y, size / 2 + 2, marked ? 0xFFFFFFFF : color);
-            circle(g, x, y, size / 2 + 1, 0xE0181C20);
+            circles(g, x, y, size / 2 + 2, marked ? 0xFFFFFFFF : color, size / 2 + 1, 0xE0181C20);
             Symbols.draw(g, icon, x - size / 2, y - size / 2, size);
         } else {
             dot(g, x, y, radius, color, rim);

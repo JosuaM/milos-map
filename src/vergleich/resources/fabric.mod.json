@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "id": "kartenvergleich",
+  "version": "1.0.0",
+  "name": "Kartenvergleich",
+  "environment": "client",
+  "entrypoints": { "client": ["io.github.josuam.kartenvergleich.Vergleich"] },
+  "mixins": ["kartenvergleich.mixins.json"]
+}

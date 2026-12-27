@@ -77,6 +77,8 @@ public final class SharedMap {
     /** How many map tiles were filled so far: the map screen looks for new ones when this grows. */
     private static volatile int builds;
     private static final long INDEX_MS = 10 * 60_000, IDLE_MS = 10_000, PING_MS = 50_000, FAILED_MS = 30_000;
+    /** So oft werden die Kacheln im Blick auch ohne Neuigkeit durchgesehen (Wartezeiten nach Fehlern laufen ab). */
+    private static final long LOOK_AGAIN_MS = 2_000;
     private static final int LAUB = 0x59AE30;
 
     /** A player of the map, where they are and whether their client reports them as afk. */
@@ -520,6 +522,8 @@ public final class SharedMap {
             }
             String dimension = serverDim(v.layer);
             if (dimension == null) return;
+            Looked at = new Looked(v.layer, v.fromX, v.toX, v.fromZ, v.toZ, caveY, nearCaveY, news);
+            if (at.equals(settled) && now - settledAt < LOOK_AGAIN_MS) return;
             // Weit herausgezoomt (ein ganzes Gebiet) sind es mehr Kacheln, als gebaut werden sollen: dann werden die nächsten
             // gebaut und der Rest zeigt das Übersichtsbild der Webseite. Früher wurde dann gar nichts geholt.
             double cx = (v.fromX + v.toX) / 2.0, cz = (v.fromZ + v.toZ) / 2.0;
@@ -542,8 +546,19 @@ public final class SharedMap {
             if (!built) {
                 save();
                 ahead(dimension, wanted);
+                settled = at;
+                settledAt = now;
             }
         }
+
+        /** Was die Arbeit an den Kacheln bestimmt. {@code news}: Zählerstand von {@link #news}. */
+        private record Looked(String layer, int fromX, int toX, int fromZ, int toZ, int caveY, int nearCaveY, long news) {}
+
+        /** Steigt mit allem, was einer Kachel neue Arbeit bringt: Meldung vom Kartenserver, Datei angekommen, neue Liste, Verbindung weg. */
+        private long news;
+        /** Dafür war zuletzt nichts zu tun, seit {@code settledAt}: Bis zur nächsten Neuigkeit werden nicht alle Kacheln neu durchgesehen. */
+        private Looked settled;
+        private long settledAt;
 
         /**
          * Vorab von der Webseite, sobald das Sichtbare da ist: die eingebauten Kacheln im Blick und die Übersichtsbilder der
@@ -584,6 +599,7 @@ public final class SharedMap {
                 } else {
                     String s = new String(text, StandardCharsets.UTF_8);
                     index = JsonParser.parseString(s.substring(s.indexOf('{'), s.lastIndexOf('}') + 1)).getAsJsonObject();
+                    news++;
                     indexAt = now;
                     baseAtlas = null;
                 }
@@ -1165,6 +1181,7 @@ public final class SharedMap {
             TRACKS.clear();
             greeted = false;
             open.greeted = hidden.greeted = false;
+            news++;
         }
 
         private void disconnect() {
@@ -1174,6 +1191,7 @@ public final class SharedMap {
             TRACKS.clear();
             greeted = false;
             open.greeted = hidden.greeted = false;
+            news++;
             connectAt = 0;
             pause = 2000;
         }
@@ -1218,6 +1236,7 @@ public final class SharedMap {
                 return;
             }
             greeted = true;
+            news++;
             pause = 2000;
             problem = null;
         }
@@ -1237,6 +1256,7 @@ public final class SharedMap {
             for (SharedFormat.Named n : part.named()) named.putIfAbsent(n.number(), n);
             into.parts.put(nr, part);
             into.number = Math.max(into.number, nr);
+            news++;
             // Into the tiles that are built already; the others take it with them when they are built.
             Map<String, Object[]> touched = new HashMap<>();
             for (SharedFormat.Changes c : part.changes()) {
@@ -1349,6 +1369,7 @@ public final class SharedMap {
                 var entry = it.next();
                 if (!entry.getValue().isDone()) continue;
                 it.remove();
+                news++;
                 Path file = entry.getKey();
                 String overview = overviewFetching.remove(file);
                 HttpResponse<byte[]> response = entry.getValue().exceptionally(failure -> null).join();

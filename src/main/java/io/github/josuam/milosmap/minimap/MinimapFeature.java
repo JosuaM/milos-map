@@ -13,6 +13,7 @@ import io.github.josuam.milosmap.feature.Feature;
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.minecraft.client.KeyMapping;
+import io.github.josuam.milosmap.MapScreen;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.Component;
@@ -54,7 +55,8 @@ public final class MinimapFeature implements Feature {
 
     @Override
     public void hud(GuiGraphicsExtractor g) {
-        if (MinimapRenderer.visible()) MinimapRenderer.draw(g);
+        // Unter der offenen Karte sähe sie niemand.
+        if (MinimapRenderer.visible() && !(Minecraft.getInstance().gui.screen() instanceof MapScreen)) MinimapRenderer.draw(g);
     }
 
     @Override
