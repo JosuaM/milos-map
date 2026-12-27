@@ -43,9 +43,14 @@ public final class Caves {
 
     public static String dimension(int band) { return NAMES[band]; }
 
+    /** The band this dimension stands for, {@code -1} if it is none. */
+    public static int bandOf(String dimension) {
+        for (int i = 0; i < BANDS; i++) if (NAMES[i].equals(dimension)) return i;
+        return -1;
+    }
+
     public static boolean isCave(String dimension) {
-        for (String name : NAMES) if (name.equals(dimension)) return true;
-        return false;
+        return bandOf(dimension) >= 0;
     }
 
     /** The dimension whose areas and lock zones count for this one. */

@@ -1,5 +1,11 @@
 # Änderungen
 
+## 0.44.0
+**Großes Update**
+
+- Sperr- und Löschzonen mit Höhe: Die Oberfläche lässt sich abwählen, und unter der Erde gilt die Zone nur von Y bis Y.
+- Fehler behoben: Eine Löschzone entfernt jetzt auch die Höhlen darunter.
+
 ## 0.43.0
 **Großes Update**
 

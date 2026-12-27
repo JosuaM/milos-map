@@ -63,6 +63,8 @@ public final class AdminPanel extends PanelTab {
     private int statusColor = MUTED;
     private String name = "", uuid = "", discord = "", basis = "";
     private String x1 = "", z1 = "", x2 = "", z2 = "", area = "", from = "", to = "";
+    /** Ob eine Sperr- oder Löschzone auch die Oberfläche trifft. */
+    private boolean surface = true;
     /** Wann der Reiter zuletzt zu sehen war; die Karte kann ihn auch ohne {@link #leave} fallen lassen (Verbindung weg). */
     private long shownAt;
     /**
@@ -315,6 +317,7 @@ public final class AdminPanel extends PanelTab {
         x2 = Integer.toString(Math.max(p.rect()[0], p.rect()[2]));
         z2 = Integer.toString(Math.max(p.rect()[1], p.rect()[3]));
         area = from = to = status = "";
+        surface = true;
         editing = null;
     }
 
@@ -328,7 +331,14 @@ public final class AdminPanel extends PanelTab {
         pair("x1", x1, t -> x1 = t, "z1", z1, t -> z1 = t);
         pair("x2", x2, t -> x2 = t, "z2", z2, t -> z2 = t);
         panel.textBox(T + "area_name", area, 60, t -> area = t);
-        if (kind == Kind.PUBLIC) pair("from", from, t -> from = t, "to", to, t -> to = t);
+        if (kind != Kind.PUBLIC) {
+            panel.toggle("admin_surface", T + "surface", () -> surface, () -> {
+                surface = !surface;
+                panel.rebuild();
+            });
+            panel.note(SidePanel.text(T + "height_note"));
+        }
+        pair("from", from, t -> from = t, "to", to, t -> to = t);
         switch (kind) {
             case LOCK -> panel.button("admin_create", "lock", T + "create_lock", this::createLock, null);
             case PUBLIC -> panel.button("admin_create", "add", editing == null ? T + "create_public" : T + "save_public", this::createPublic, null);
@@ -396,11 +406,41 @@ public final class AdminPanel extends PanelTab {
         data.addProperty("dimension", dimension());
         if (!area.isBlank()) data.addProperty("name", area.strip());
         corners(data, r);
+        if (!limits(data)) return;
         JsonObject request = new JsonObject();
         request.addProperty("aktion", "anlegen");
         request.addProperty("typ", "zone");
         request.add("daten", data);
         object(request);
+    }
+
+    /** Die Höhe aus den beiden Feldern, leer für alle Höhen. {@code false} mit Hinweis, wenn nur eine Zahl stimmt. */
+    private boolean height(JsonObject into) {
+        if (from.isEmpty() && to.isEmpty()) return true;
+        try {
+            int low = Integer.parseInt(from), high = Integer.parseInt(to);
+            JsonObject height = new JsonObject();
+            height.addProperty("von", Math.min(low, high));
+            height.addProperty("bis", Math.max(low, high));
+            into.add("hoehe", height);
+            return true;
+        } catch (NumberFormatException e) {
+            say(SidePanel.text(T + "need_height"), BAD);
+            return false;
+        }
+    }
+
+    /** Was eine Sperr- oder Löschzone trifft: Höhe, und ob die Oberfläche stehen bleibt. */
+    private boolean limits(JsonObject into) {
+        if (!surface) into.addProperty("oberflaeche", false);
+        return height(into);
+    }
+
+    /** Für die Liste der Zonen: was von der ganzen Höhe abweicht. */
+    private static String limitWords(JsonObject zone) {
+        JsonObject height = object(zone, "hoehe");
+        String words = height == null ? "" : " Y " + text(height, "von") + ".." + text(height, "bis");
+        return zone.has("oberflaeche") && !zone.get("oberflaeche").getAsBoolean() ? words + " " + SidePanel.text(T + "below_only") : words;
     }
 
     private void locks() {
@@ -409,7 +449,7 @@ public final class AdminPanel extends PanelTab {
             JsonObject zone = zones.get(i);
             JsonObject d = object(zone, "daten");
             if (d == null) continue;
-            row("lock" + i, text(d, "name"), text(zone, "dimension"), d, () -> {
+            row("lock" + i, text(d, "name") + limitWords(d), text(zone, "dimension"), d, () -> {
                 JsonObject request = new JsonObject();
                 request.addProperty("aktion", "loeschen");
                 request.addProperty("typ", "zone");
@@ -429,6 +469,7 @@ public final class AdminPanel extends PanelTab {
         c.addProperty("dim", shown == null ? dimension() : shown);
         if (!area.isBlank()) c.addProperty("name", area.strip());
         corners(c, r);
+        if (!limits(c)) return;
         run(c);
     }
 
@@ -436,7 +477,7 @@ public final class AdminPanel extends PanelTab {
         List<JsonObject> zones = list(stand, "gebiete");
         for (int i = 0; i < zones.size(); i++) {
             JsonObject zone = zones.get(i);
-            row("delete" + i, text(zone, "name"), text(zone, "dim"), zone, () -> {
+            row("delete" + i, text(zone, "name") + limitWords(zone), text(zone, "dim"), zone, () -> {
                 JsonObject c = Manage.cmd("einblenden");
                 c.add("id", zone.get("id"));
                 c.add("gebiet", zone.get("id"));
@@ -474,17 +515,7 @@ public final class AdminPanel extends PanelTab {
         int old = editing == null ? -1 : areas.asList().indexOf(editing);
         a.addProperty("dim", old >= 0 ? text(editing, "dim") : dimension());
         corners(a, r);
-        if (!from.isEmpty() || !to.isEmpty()) {
-            try {
-                JsonObject height = new JsonObject();
-                height.addProperty("von", Integer.parseInt(from));
-                height.addProperty("bis", Integer.parseInt(to));
-                a.add("hoehe", height);
-            } catch (NumberFormatException e) {
-                say(SidePanel.text(T + "need_height"), BAD);
-                return;
-            }
-        }
+        if (!height(a)) return;
         if (old >= 0) areas.set(old, a);
         else areas.add(a);
         editing = null;
@@ -533,7 +564,7 @@ public final class AdminPanel extends PanelTab {
     /** Eine Zeile der vorhandenen Gebiete: hinspringen, darunter entfernen (mit Rückfrage). */
     private void row(String id, String label, String dimension, JsonObject corners, Runnable remove) {
         int ax = corners.get("x1").getAsInt(), az = corners.get("z1").getAsInt(), bx = corners.get("x2").getAsInt(), bz = corners.get("z2").getAsInt();
-        String words = (label.isEmpty() ? ax + " " + az : label) + (plain(dimension).equals(dimension()) ? "" : " (" + dimension + ")");
+        String words = (label.isBlank() ? ax + " " + az + label : label) + (plain(dimension).equals(dimension()) ? "" : " (" + dimension + ")");
         panel.button("admin_go_" + id, "rect", words, () -> panel.screen().jumpTo(plain(dimension), (ax + bx) / 2, (az + bz) / 2), null);
         panel.confirmed("admin_remove_" + id, "clear", T + "remove", remove);
     }

@@ -36,7 +36,11 @@ public record Worlds(List<World> list, Map<String, String> lobbies) {
      * instead of the surface, for example for a base inside a cave. The mod then looks only from {@code yMax} down to {@code yMin}
      * and reports the first block it sees there. That differs from the usual "what you see from above"; only the owner sets it.
      */
-    public record Area(String name, String dimension, int x1, int z1, int x2, int z2, Integer yMin, Integer yMax) {
+    public record Area(String name, String dimension, int x1, int z1, int x2, int z2, Integer yMin, Integer yMax, boolean keepsSurface) {
+        public Area(String name, String dimension, int x1, int z1, int x2, int z2, Integer yMin, Integer yMax) {
+            this(name, dimension, x1, z1, x2, z2, yMin, yMax, false);
+        }
+
         public Area(String name, String dimension, int x1, int z1, int x2, int z2) {
             this(name, dimension, x1, z1, x2, z2, null, null);
         }
@@ -71,11 +75,29 @@ public record Worlds(List<World> list, Map<String, String> lobbies) {
             return new World(name, id, addresses, List.copyOf(all), List.copyOf(zones));
         }
 
-        /** Whether a lock zone of the map covers this column. */
+        /** Whether a lock zone of the map covers this column, whatever it locks there: for places and the history. */
         public boolean locked(String dimension, int x, int z) {
-            dimension = Caves.surface(dimension);
-            for (Area a : locked) if (a.dimension.equals(dimension) && x >= a.x1 && x <= a.x2 && z >= a.z1 && z <= a.z2) return true;
+            String surface = Caves.surface(dimension);
+            for (Area a : locked) if (covers(a, surface, x, z)) return true;
             return false;
+        }
+
+        /**
+         * Whether a lock zone keeps this column off the map. A zone may leave the surface open, and may lock only some heights
+         * below ground; a cave band is reported as a whole, so a zone that touches a band locks all of it.
+         */
+        public boolean closed(String dimension, int x, int z) {
+            String surface = Caves.surface(dimension);
+            int band = Caves.bandOf(dimension);
+            for (Area a : locked) {
+                if (!covers(a, surface, x, z)) continue;
+                if (band < 0 ? !a.keepsSurface : !a.sliced() || a.yMin <= Caves.high(band) && a.yMax >= Caves.low(band)) return true;
+            }
+            return false;
+        }
+
+        private static boolean covers(Area a, String dimension, int x, int z) {
+            return a.dimension.equals(dimension) && x >= a.x1 && x <= a.x2 && z >= a.z1 && z <= a.z2;
         }
 
         boolean wildcard() {
@@ -91,7 +113,7 @@ public record Worlds(List<World> list, Map<String, String> lobbies) {
 
         /** The area a column belongs to, or {@code null}. */
         public Area areaAt(String dimension, int x, int z) {
-            if (locked(dimension, x, z)) return null;
+            if (closed(dimension, x, z)) return null;
             dimension = Caves.surface(dimension);
             for (Area a : areas) if (a.dimension.equals(dimension) && x >= a.x1 && x <= a.x2 && z >= a.z1 && z <= a.z2) return a;
             return null;
@@ -100,7 +122,7 @@ public record Worlds(List<World> list, Map<String, String> lobbies) {
         public boolean touchesChunk(String dimension, int cx, int cz) {
             int x = cx << 4, z = cz << 4;
             // Zones cover whole chunks.
-            if (locked(dimension, x, z)) return false;
+            if (closed(dimension, x, z)) return false;
             dimension = Caves.surface(dimension);
             for (Area a : areas) if (a.dimension.equals(dimension) && x + 15 >= a.x1 && x <= a.x2 && z + 15 >= a.z1 && z <= a.z2) return true;
             return false;

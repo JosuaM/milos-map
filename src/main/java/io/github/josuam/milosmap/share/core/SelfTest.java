@@ -930,6 +930,9 @@ public final class SelfTest {
         check(wide.areaAt("overworld", 20, 3) == null && !wide.touchesChunk("overworld", 1, 0), "nothing is looked at inside a lock zone");
         check(wide.areaAt("overworld", 5, 3) != null && wide.areaAt("overworld", 100_000, -100_000) != null && wide.areaAt("nether", 5, 3) != null
                 && here.areaAt("overworld", 100_000, 0) == null, "for members also outside the areas");
+        Worlds.World deep = here.widened(true, List.of(new Worlds.Area("", "overworld", 0, 0, 15, 15, -30, 10, true)));
+        check(deep.areaAt("overworld", 5, 5) != null && deep.areaAt(Caves.dimension(2), 5, 5) == null && deep.areaAt(Caves.dimension(0), 5, 5) != null
+                && deep.locked("overworld", 5, 5), "a zone can leave the surface open and lock only some heights");
         JsonObject page = JsonParser.parseString("{\"ok\":true,\"neuLaden\":false,\"aenderung\":7,\"weiter\":3,\"objekte\":[{\"id\":\"d1\",\"typ\":\"death\"}],\"geloescht\":[]}").getAsJsonObject();
         check(objects.page(page, true) == 3L && objects.of("death").size() == 1 && !objects.request(null).has("ab"), "objects come page by page");
         page.remove("weiter");

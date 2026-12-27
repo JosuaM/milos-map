@@ -1,0 +1,4 @@
+
+if (findProperty('messen')) {
+    tasks.matching { it.name == 'runClientGameTest' }.configureEach { systemProperty 'milosmap.messen', findProperty('messen').toString() }
+}

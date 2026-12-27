@@ -144,8 +144,12 @@ public final class MapObjects {
                 if (!data.get("aktiv").getAsBoolean()) continue;
                 int x1 = data.get("x1").getAsInt(), x2 = data.get("x2").getAsInt();
                 int z1 = data.get("z1").getAsInt(), z2 = data.get("z2").getAsInt();
+                JsonElement height = data.get("hoehe");
+                JsonObject range = height != null && height.isJsonObject() ? height.getAsJsonObject() : null;
+                JsonElement surface = data.get("oberflaeche");
                 zones.add(new Worlds.Area("", object.get("dimension").getAsString(), Math.min(x1, x2) >> 4 << 4, Math.min(z1, z2) >> 4 << 4,
-                        Math.max(x1, x2) | 15, Math.max(z1, z2) | 15));
+                        Math.max(x1, x2) | 15, Math.max(z1, z2) | 15, range == null ? null : range.get("von").getAsInt(),
+                        range == null ? null : range.get("bis").getAsInt(), surface != null && !surface.isJsonNull() && !surface.getAsBoolean()));
             } catch (RuntimeException e) {
                 // A zone the mod cannot read: the map server drops what comes from there anyway.
             }
