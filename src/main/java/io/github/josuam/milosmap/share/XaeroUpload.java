@@ -50,6 +50,8 @@ import net.minecraft.world.level.block.state.BlockState;
  */
 public final class XaeroUpload implements Sender.Bulk {
     private static final String DONE = "xaero-upload.txt";
+    /** Liegt, solange ein Import noch nicht ganz auf der gemeinsamen Karte ist: dann holt die Mod das beim Verbinden nach. */
+    private static final String WANTED = "xaero-upload.offen";
     /** So viele fertige Chunks liest der Leser höchstens voraus. */
     private static final int AHEAD = 192;
 
@@ -76,7 +78,30 @@ public final class XaeroUpload implements Sender.Bulk {
         return ShareClient.oldMapSender() != null;
     }
 
-    /** Nach dem Import auf dem Spielthread: hochladen, falls verbunden. */
+    /** Der Sender, mit dem in dieser Verbindung schon nachgeholt wurde: Ein Fehlschlag läuft nicht in Schleife. */
+    private static Sender resumed;
+
+    /** Nach dem Import auf dem Spielthread: hochladen, und wenn gerade keine gemeinsame Karte verbunden ist, später. */
+    public static void afterImport(MapStore store, Path profiles) {
+        try {
+            Files.writeString(store.root().resolve(WANTED), "");
+        } catch (IOException e) {
+            MilosMapClient.LOG.warn("Could not note the Xaero upload for later", e);
+        }
+        if (possible()) start(store, profiles);
+        else if (ShareConfig.enabled) MilosMapClient.chat(MilosMapClient.prefixed(Component.translatable("milos_map.xaero.upload_later")));
+    }
+
+    /** Holt nach, was ein Import noch schuldet; vom Spielthread, je Verbindung einmal. */
+    public static void resume(MapStore store, Path profiles) {
+        Sender sender = ShareClient.oldMapSender();
+        if (sender == null || sender == resumed || running != null || ShareClient.currentMapWorld() == null
+                || SharedMap.webSources() == null || !Files.exists(store.root().resolve(WANTED))) return;
+        resumed = sender;
+        start(store, profiles);
+    }
+
+    /** Hochladen, falls verbunden. */
     public static void start(MapStore store, Path profiles) {
         Sender sender = ShareClient.oldMapSender();
         Worlds.World world = ShareClient.currentMapWorld();
@@ -175,6 +200,11 @@ public final class XaeroUpload implements Sender.Bulk {
         while (!open.isEmpty()) {
             if (!alive()) return;
             Thread.sleep(500);
+        }
+        try {
+            Files.deleteIfExists(store.root().resolve(WANTED));
+        } catch (IOException e) {
+            MilosMapClient.LOG.warn("Could not clear the pending Xaero upload", e);
         }
         finish(Component.translatable("milos_map.xaero.uploaded", sent));
     }

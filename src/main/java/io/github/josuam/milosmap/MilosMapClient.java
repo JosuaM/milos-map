@@ -572,7 +572,7 @@ public final class MilosMapClient implements ClientModInitializer {
     private static long megabytes(long bytes) { return bytes / 1024 / 1024; }
 
     /** Where Xaero maps are looked for: with a launcher that keeps one folder per profile, in all of them. */
-    private static Path xaeroProfiles() {
+    public static Path xaeroProfiles() {
         Path game = FabricLoader.getInstance().getGameDir().toAbsolutePath();
         Path parent = game.getParent();
         return parent != null && parent.getFileName() != null && parent.getFileName().toString().matches("(?i)profiles|instances") ? parent : game;
@@ -625,7 +625,7 @@ public final class MilosMapClient implements ClientModInitializer {
                 renderStatus = Component.translatable("milos_map.xaero.done", result.chunks());
                 MapTextures.discardAll();
                 // Verbunden: was aus Xaero stammt und auf der gemeinsamen Karte fehlt, geht auch dorthin.
-                if (!renderCancelled && store == s) Minecraft.getInstance().execute(() -> XaeroUpload.start(s, profiles));
+                if (!renderCancelled && store == s) Minecraft.getInstance().execute(() -> XaeroUpload.afterImport(s, profiles));
             } catch (Exception | OutOfMemoryError ex) {
                 renderFailed = true;
                 renderStatus = Component.translatable("milos_map.status.failed", String.valueOf(ex.getMessage()));

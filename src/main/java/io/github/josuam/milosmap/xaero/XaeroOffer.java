@@ -8,6 +8,7 @@ import io.github.josuam.milosmap.Settings;
 import io.github.josuam.milosmap.core.MapStore;
 import io.github.josuam.milosmap.core.XaeroImport;
 import io.github.josuam.milosmap.feature.Feature;
+import io.github.josuam.milosmap.share.XaeroUpload;
 import java.util.concurrent.CompletableFuture;
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import net.minecraft.ChatFormatting;
@@ -24,6 +25,7 @@ public final class XaeroOffer implements Feature {
     /** So lange nach dem Betreten warten, damit die Frage nicht in der Begrüßung des Servers untergeht. */
     private static final int WAIT = 100;
 
+    private int sinceResume;
     private MapStore seen;
     private int ticks;
     private CompletableFuture<Boolean> search;
@@ -35,6 +37,11 @@ public final class XaeroOffer implements Feature {
     @Override
     public void tick(Minecraft mc) {
         MapStore store = MilosMapClient.store();
+        // Ein Import, der noch nicht auf der gemeinsamen Karte ist: alle paar Sekunden nachsehen, ob sie jetzt verbunden ist.
+        if (store != null && !MilosMapClient.rendering && ++sinceResume >= WAIT) {
+            sinceResume = 0;
+            XaeroUpload.resume(store, MilosMapClient.xaeroProfiles());
+        }
         if (store != seen) {
             seen = store;
             ticks = 0;

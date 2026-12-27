@@ -12,6 +12,8 @@ import net.minecraft.client.Minecraft;
  */
 public final class DayNightFeature implements Feature {
     private static final String OPTION = "dayNight";
+    /** „day“ oder „night“: die Karte bleibt so. Ohne Eintrag folgt sie der Zeit im Spiel. */
+    private static final String HELD = "dayNight.held";
 
     private static boolean shown() {
         return !"off".equals(Settings.option(OPTION, "on"));
@@ -20,6 +22,35 @@ public final class DayNightFeature implements Feature {
     /** Von den Ticks, an denen man schlafen kann, bis zum Morgen. */
     public static boolean night(long ticks) {
         return ticks >= 12542 && ticks < 23460;
+    }
+
+    /** Ob die Karte festgehalten ist statt der Spielzeit zu folgen. */
+    public static boolean held() {
+        String held = Settings.option(HELD, "");
+        return "day".equals(held) || "night".equals(held);
+    }
+
+    /** Ob die Karte bei dieser Spielzeit als Nacht gezeigt wird. */
+    public static boolean shownNight(long ticks) {
+        return held() ? "night".equals(Settings.option(HELD, "")) : night(ticks);
+    }
+
+    /** Klick auf „Tag“ oder „Nacht“: die Karte zeigt das andere und bleibt dabei. */
+    public static void flip(long ticks) {
+        Settings.setOption(HELD, shownNight(ticks) ? "day" : "night");
+    }
+
+    /** Klick auf die Uhrzeit: der Spielzeit nicht mehr folgen (die Ansicht bleibt), oder ihr wieder folgen. */
+    public static void toggleFollow(long ticks) {
+        Settings.setOption(HELD, held() ? null : night(ticks) ? "night" : "day");
+    }
+
+    /** Wie stark die Karte abgedunkelt wird, 0 bis 1; beim Folgen mit Dämmerung wie im Spiel und auf der Webseite. */
+    public static float darkness(long ticks) {
+        if (held()) return shownNight(ticks) ? 1 : 0;
+        if (ticks < 12000) return 0;
+        if (ticks < 13800) return (ticks - 12000) / 1800f;
+        return ticks < 22200 ? 1 : (24000 - ticks) / 1800f;
     }
 
     /** {@code HH:mm}; Tick 0 ist 6 Uhr. */

@@ -46,6 +46,7 @@
   "milos_map.xaero.upload": "Uploading Xaero: region %s of %s, %s chunks",
   "milos_map.xaero.uploaded": "Xaero uploaded: %s chunks for the shared map",
   "milos_map.xaero.upload_stopped": "Xaero upload interrupted (connection or world changed). Press again to continue.",
+  "milos_map.xaero.upload_later": "As soon as the shared map is connected, the mod uploads the Xaero map there too.",
   "milos_map.panel.biome_names": "Biome names",
   "milos_map.panel.biome_borders": "Biome borders",
   "milos_map.update.found": "Version %s of the map is out.",

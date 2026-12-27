@@ -619,6 +619,12 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
         coarse += drawPieces(g, store, dimension, left, right, topEdge, bottomEdge, pixels);
         BiomeLayer.drawBorders(g, dimension, left, right, topEdge, bottomEdge, anchorX, anchorZ, zoom);
         g.pose().popMatrix();
+        // Nacht auf der Karte: nur die Kartenbilder werden dunkler, Marker und Köpfe kommen danach.
+        Long clock = DayNightFeature.ticks(this);
+        if (clock != null) {
+            int shade = Math.round(DayNightFeature.darkness(clock) * 0x6B);
+            if (shade > 0) g.fill(0, 0, width, height, shade << 24 | 0x000818);
+        }
         BiomeLayer.fetch(dimension, left, right, topEdge, bottomEdge);
         // Beide rechnen ab dem linken Rand; im verschobenen Kartenbild liegt der um den Rest weiter rechts.
         double fromX = left + shiftX() / zoom, fromZ = topEdge + shiftZ() / zoom;
@@ -712,6 +718,21 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
         }
     }
 
+    /** Wo „Tag“/„Nacht“ und die Uhrzeit zuletzt standen: linke und rechte Kante, beide 0, wenn nicht gezeigt. */
+    private final int[] dayWord = new int[2], dayClock = new int[2];
+
+    /** Ein Klick oben rechts auf „Tag“/„Nacht“ oder die Uhrzeit. */
+    private boolean clickClock(double x, double y) {
+        if (y < UI_TOP || y >= UI_TOP + 16 || panel.section() != null && panel.section().wide()) return false;
+        Long ticks = DayNightFeature.ticks(this);
+        if (ticks == null) return false;
+        if (x >= dayWord[0] && x < dayWord[1]) DayNightFeature.flip(ticks);
+        else if (x >= dayClock[0] && x < dayClock[1]) DayNightFeature.toggleFollow(ticks);
+        else return false;
+        GuiStyle.clickSound();
+        return true;
+    }
+
     /** Oben rechts nur kurz: Koordinaten (unter der Maus, sonst deine), Tag oder Nacht und die Uhrzeit. */
     private void drawInfo(GuiGraphicsExtractor g, int mx, int my) {
         Minecraft mc = Minecraft.getInstance();
@@ -731,16 +752,29 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
             if (at != 0) words = Component.translatable("milos_map.screen.seen", MilosMapClient.clock(at)).getString() + "  " + words;
         }
         Long ticks = DayNightFeature.ticks(this);
-        String time = ticks == null ? "" : text(DayNightFeature.night(ticks) ? "milosmap_daynight.short.night" : "milosmap_daynight.short.day") + " " + DayNightFeature.clock(ticks);
-        int w = font.width(words) + 10 + (time.isEmpty() ? 0 : font.width(time) + 22);
+        String word = ticks == null ? "" : text(DayNightFeature.shownNight(ticks) ? "milosmap_daynight.short.night" : "milosmap_daynight.short.day");
+        String time = ticks == null ? "" : DayNightFeature.clock(ticks);
+        int w = font.width(words) + 10 + (ticks == null ? 0 : font.width(word) + font.width(time) + 16);
         int x = width - w - 6;
         g.fill(x, UI_TOP, x + w, UI_TOP + 16, 0x90101010);
         g.outline(x, UI_TOP, w, 16, 0x80808080);
         g.text(font, words, x + 5, UI_TOP + 4, GuiStyle.WHITE);
-        if (time.isEmpty()) return;
-        int at = x + 10 + font.width(words);
-        Icons.draw(g, DayNightFeature.night(ticks) ? "night" : "sun", at, UI_TOP + 2);
-        g.text(font, time, at + 14, UI_TOP + 4, GuiStyle.WHITE);
+        dayWord[0] = dayWord[1] = dayClock[0] = dayClock[1] = 0;
+        if (ticks == null) return;
+        dayWord[0] = x + 13 + font.width(words);
+        dayWord[1] = dayWord[0] + font.width(word);
+        dayClock[0] = dayWord[1] + 8;
+        dayClock[1] = dayClock[0] + font.width(time);
+        clockWord(g, word, dayWord, mx, my, DayNightFeature.shownNight(ticks) != DayNightFeature.night(ticks));
+        clockWord(g, time, dayClock, mx, my, DayNightFeature.held());
+    }
+
+    /** Ein anklickbares Wort der Uhr, durchgestrichen, wenn es nicht zur Zeit im Spiel passt. */
+    private void clockWord(GuiGraphicsExtractor g, String word, int[] at, int mx, int my, boolean struck) {
+        boolean hovered = mx >= at[0] && mx < at[1] && my >= UI_TOP && my < UI_TOP + 16;
+        int color = hovered ? 0xFFFFD060 : struck ? 0xFFA0A0A0 : GuiStyle.WHITE;
+        g.text(font, word, at[0], UI_TOP + 4, color);
+        if (struck) g.fill(at[0], UI_TOP + 7, at[1], UI_TOP + 8, color);
     }
 
     /** Kartenstücke, die noch nicht gebaut sind: das Übersichtsbild der Webseite steht schon da. */
@@ -1536,6 +1570,10 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
             return true;
         }
         if (e.button() == LEFT && (clickDropdown(e.x(), e.y()) || clickCaveSlider(e.x(), e.y()))) {
+            setFocused(null);
+            return true;
+        }
+        if (e.button() == LEFT && !panel.contains(e.x(), e.y()) && clickClock(e.x(), e.y())) {
             setFocused(null);
             return true;
         }

@@ -1,5 +1,11 @@
 # Änderungen
 
+## 0.45.0
+**Großes Update**
+
+- Uhr oben rechts: Klick auf „Tag“/„Nacht“ zeigt die Karte hell oder dunkel und hält sie so; Klick auf die Uhrzeit folgt der Spielzeit nicht mehr, nochmal folgt wieder. Nachts wird die Karte dunkler.
+- Fehler behoben: Ein Xaero-Import ohne Verbindung zur gemeinsamen Karte wird jetzt beim nächsten Verbinden nachgeholt.
+
 ## 0.44.0
 **Großes Update**
 

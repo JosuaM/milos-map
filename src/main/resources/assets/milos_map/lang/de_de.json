@@ -46,6 +46,7 @@
   "milos_map.xaero.upload": "Xaero hochladen: Region %s von %s, %s Chunks",
   "milos_map.xaero.uploaded": "Xaero hochgeladen: %s Chunks für die gemeinsame Karte",
   "milos_map.xaero.upload_stopped": "Xaero hochladen unterbrochen (Verbindung oder Welt gewechselt). Nochmal drücken setzt fort.",
+  "milos_map.xaero.upload_later": "Sobald die gemeinsame Karte verbunden ist, lädt die Mod die Xaero-Karte auch dort hoch.",
   "milos_map.panel.biome_names": "Biomnamen",
   "milos_map.panel.biome_borders": "Biomgrenzen",
   "milos_map.update.found": "Neue Version %s der Karte ist da.",
