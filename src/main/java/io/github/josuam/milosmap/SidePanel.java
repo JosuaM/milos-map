@@ -34,7 +34,14 @@ public final class SidePanel {
     }
 
     /** One thing in the panel. {@code press} gets where it was hit, from 0 (left) to 1 (right); sliders are also dragged. */
-    private record Element(String id, int x, int y, int w, int h, Painter painter, DoubleConsumer press, boolean drag, String tip) {}
+    private record Element(String id, int x, int y, int w, int h, Painter painter, DoubleConsumer press, boolean drag, String tip) {
+        Element boxed(boolean open) {
+            return new Element(id, x, y, w, h, (g, left, top, ww, hovered) -> {
+                g.fill(left, top, left + ww, top + h, 0xFF202020);
+                g.outline(left, top, ww, h, open ? 0xFFA0A0A0 : 0xFF505050);
+            }, press, drag, tip);
+        }
+    }
 
     private record Field(EditBox box, int y) {}
 
@@ -139,6 +146,14 @@ public final class SidePanel {
 
     /** Setzt die nächste Zeile (für Spalten nebeneinander). */
     public void moveTo(int line) { y = line; }
+
+    /**
+     * Ein Kasten hinter allem, was seit {@code mark} dazukam und bei {@code top} begann, damit man sieht, was zusammengehört.
+     */
+    public void card(int mark, int top, boolean open) {
+        content.add(mark, new Element("card", x(PAD - 2), top - 2, INNER + 4, y - top + 1, null, null, false, null).boxed(open));
+        y += 4;
+    }
 
     /** Where the next building block goes. */
     public int y() { return y; }
@@ -339,9 +354,10 @@ public final class SidePanel {
         if (filtered(text(key))) return;
         content.add(new Element(id, x(PAD), y, INNER, ROW, (g, left, top, w, hovered) -> {
             GuiStyle.button(g, left, top, w, ROW, hovered, true);
-            g.text(font, font.plainSubstrByWidth(text(key), w - 38), left + 7, top + 6, WHITE);
+            g.text(font, font.plainSubstrByWidth(text(key), w - 26), left + 7, top + 6, WHITE);
             boolean is = on.getAsBoolean();
-            int sx = left + w - 22;
+            // Mittig in der Spalte der Symbolknöpfe (20 breit, rechtsbündig).
+            int sx = left + w - 16;
             g.fill(sx, top + 5, sx + 12, top + 17, 0xFF303030);
             g.outline(sx, top + 5, 12, 12, is ? GuiStyle.GOOD : 0xFF101010);
             if (is) Icons.draw(g, "check", sx, top + 5, GuiStyle.GOOD);

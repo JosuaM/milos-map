@@ -254,7 +254,10 @@ public final class PhotoFeature implements Feature {
 
     @Override
     public void commands(LiteralArgumentBuilder<FabricClientCommandSource> map) {
-        LiteralArgumentBuilder<FabricClientCommandSource> photo = Cmd.literal("photo");
+        LiteralArgumentBuilder<FabricClientCommandSource> photo = Cmd.literal("photo").executes(context -> {
+            MilosMapClient.chat(MilosMapClient.prefixed(net.minecraft.network.chat.Component.translatable("milos_map.help.photo")));
+            return 1;
+        });
         for (String what : new String[] {"share", "keep", "no"}) {
             photo.then(Cmd.literal(what).then(ClientCommands.argument("number", IntegerArgumentType.integer(1))
                     .executes(context -> answer(IntegerArgumentType.getInteger(context, "number"), what))));

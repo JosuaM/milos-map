@@ -32,7 +32,7 @@ public final class Relief3d {
     /** Wie hoch die Kamera scheinbar steht: mindestens und je halber Bilddiagonale, in Blöcken. */
     private static final double CAMERA_LEAST = 72, CAMERA_PER = 2.4;
     /** Bildschirmpunkte je Block (auf einem Schirm mit {@link #SCREEN} Zeilen): Dazwischen richtet sich die Karte auf. */
-    private static final double FLAT_TO = 8, FULL_FROM = 16, SCREEN = 1080;
+    private static final double FLAT_TO = 6, FULL_FROM = 12, SCREEN = 1080;
 
     /** Was eine Wand oder ein Boden zeigt. */
     public enum Part { SIDE, FLOOR, TRUNK }

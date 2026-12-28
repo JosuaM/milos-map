@@ -26,7 +26,7 @@
   "milosmap_tasks.delete": "Delete",
   "milosmap_tasks.form.title": "Title",
   "milosmap_tasks.form.description": "Description",
-  "milosmap_tasks.form.place": "Place: %s %s",
+  "milosmap_tasks.form.place": "Position",
   "milosmap_tasks.form.save": "Create",
   "milosmap_tasks.form.cancel": "Cancel",
   "milosmap_tasks.menu.here": "Task here",
@@ -39,7 +39,7 @@
   "milosmap_tasks.event.no_world": "The map does not know this world yet.",
   "milosmap_tasks.death.line": "%s died at %s %s %s",
   "milosmap_tasks.set.layer": "Tasks on the map",
-  "milosmap_tasks.set.inventory": "List at the inventory",
+  "milosmap_tasks.set.inventory": "Show next to inventory (E)",
   "milosmap_tasks.set.pin_move": "Move the list",
   "milosmap_tasks.set.pinned.off": "Pinned: off",
   "milosmap_tasks.set.pinned.left": "Pinned: left",
@@ -62,5 +62,13 @@
   "milosmap_tasks.form.slots": "People: %s",
   "milosmap_tasks.form.slots.any": "People: unlimited",
   "milosmap_tasks.notes.line": "Note: %s",
-  "milosmap_tasks.local": "Kind and note only on this PC"
+  "milosmap_tasks.local": "Kind and note only on this PC",
+  "milosmap_tasks.world": "World: %s",
+  "milosmap_tasks.world.all": "All worlds of this map",
+  "milosmap_tasks.event.line": "Event: %s",
+  "milosmap_tasks.form.place.here": "Where you stand now. Type other numbers, or right-click the map → “Task here”.",
+  "milosmap_tasks.form.place.chosen": "Chosen position. Change the numbers, or right-click the map → “Task here”.",
+  "milosmap_tasks.form.place.mine": "Use my position",
+  "milosmap_tasks.form.x": "X",
+  "milosmap_tasks.form.z": "Z"
 }

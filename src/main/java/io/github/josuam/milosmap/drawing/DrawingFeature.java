@@ -449,7 +449,10 @@ public final class DrawingFeature implements Feature {
         if (over >= 0 && !(palette && over == 5)) {
             String name = over == 0 ? open ? "close" : "start" : over == 6 ? hidden() ? "show" : "hide" : NAMES[over];
             String words = over == 8 ? boardName() : Component.translatable("milosmap_drawing." + name).getString();
-            GuiStyle.tooltip(g, view.font(), words, mouseX - view.font().width(words) - 12, mouseY + 16, view.width(), view.height());
+            // Über der Knopfreihe (und über den Farben), nie darunter oder auf den Nachbarknöpfen.
+            int[] at = place(view, over);
+            GuiStyle.tooltip(g, view.font(), words, at[0] + BUTTON / 2 - view.font().width(words) / 2 - 4, at[1] - (palette ? 36 : 17),
+                    view.width(), view.height());
         }
     }
 

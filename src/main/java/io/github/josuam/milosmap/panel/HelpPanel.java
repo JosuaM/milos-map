@@ -1,7 +1,6 @@
 package io.github.josuam.milosmap.panel;
 
 import io.github.josuam.milosmap.SidePanel;
-import io.github.josuam.milosmap.feature.Features;
 import io.github.josuam.milosmap.feature.PanelTab;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
@@ -19,7 +18,6 @@ public final class HelpPanel extends PanelTab {
     @Override
     public void build(SidePanel panel) {
         MutableComponent help = Component.translatable("milos_map.help.all");
-        Features.each(feature -> feature.help(help));
         panel.note(help.getString());
     }
 }

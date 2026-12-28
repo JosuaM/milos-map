@@ -255,7 +255,7 @@ public final class TaskFeature implements Feature {
 
     @Override
     public void commands(LiteralArgumentBuilder<FabricClientCommandSource> map) {
-        map.then(Cmd.hidden("tasks", () -> Members.role() != null).executes(context -> {
+        map.then(Cmd.quiet("tasks").executes(context -> {
             MilosMapClient.requestMap("tasks");
             return 1;
         }));
@@ -298,11 +298,6 @@ public final class TaskFeature implements Feature {
                 problem -> say(problem, ChatFormatting.RED));
     }
 
-    @Override
-    public void help(MutableComponent text) {
-        text.append("\n").append(Component.translatable(T + "help"));
-        if (Members.team()) text.append("\n").append(Component.translatable(T + "help.event"));
-    }
 
     @Override
     public String settingsSection() { return "tasks"; }

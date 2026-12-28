@@ -9,7 +9,6 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
-import net.minecraft.network.chat.MutableComponent;
 
 /**
  * Ein Teil der Mod, der sich an festen Stellen einhängt, ohne dass dafür gemeinsame Dateien geändert werden. Alle stehen in
@@ -24,9 +23,6 @@ public interface Feature {
 
     /** Befehle unter {@code /map}; Bausteine in {@code commands/Cmd}. Vollständige Teilbäume anhängen. */
     default void commands(LiteralArgumentBuilder<FabricClientCommandSource> map) {}
-
-    /** Zeilen für {@code /map help}, jede mit führendem Zeilenumbruch anhängen. */
-    default void help(MutableComponent text) {}
 
     /** Ein Abschnitt in den Einstellungen. */
     default void settings(SidePanel panel) {}

@@ -10,6 +10,7 @@ import io.github.josuam.milosmap.update.Updater;
 import io.github.josuam.milosmap.share.core.Line;
 import java.util.ArrayList;
 import java.util.List;
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
@@ -94,7 +95,7 @@ public final class ShareScreen extends CompatScreen {
         y += 24;
         String[] offer = Discovery.offer();
         if (offer != null) {
-            addRenderableWidget(Button.builder(Component.translatable("milos_map.discover.website", offer[2]), b -> {
+            addRenderableWidget(Button.builder(primary(Component.translatable("milos_map.discover.website", offer[2])), b -> {
                 Discovery.join(offer[0], offer[1]);
                 onClose();
             }).bounds(x, y, w, 20).build());
@@ -120,26 +121,22 @@ public final class ShareScreen extends CompatScreen {
     /** Die kleinen Schalter, zwei nebeneinander. */
     private List<Button.Builder> options() {
         List<Button.Builder> options = new ArrayList<>();
-        options.add(option(state("position", ShareConfig.position), () -> ShareClient.showPosition(!ShareConfig.position)));
-        options.add(option(state("caves", ShareConfig.caves), () -> {
-            ShareConfig.caves = !ShareConfig.caves;
-            ShareConfig.save();
-        }));
+        options.add(option(state("position", ShareConfig.position), () -> ShareClient.showPosition(!ShareConfig.position)).tooltip(tip("position")));
         options.add(option(Component.translatable("milos_map.panel.tempo", Component.translatable("milos_map.panel.tempo." + ShareConfig.tempo)),
-                ShareClient::cycleTempo));
-        options.add(option(state("areas", MapScreen.areaFrames()), () -> Settings.setOption("areas.frames", MapScreen.areaFrames() ? null : "on")));
+                ShareClient::cycleTempo).tooltip(tip("tempo")));
+        options.add(option(state("areas", MapScreen.areaFrames()), () -> Settings.setOption("areas.frames", MapScreen.areaFrames() ? null : "on")).tooltip(tip("areas")));
         options.add(option(state("live", Settings.view), () -> {
             boolean off = Settings.view;
             MilosMapClient.setView(!off, false);
             if (off) Minecraft.getInstance().setScreenAndShow(null);
-        }));
-        options.add(option(state("mini", Settings.mini), () -> MilosMapClient.setMini(!Settings.mini)));
+        }).tooltip(tip("live")));
+        options.add(option(state("mini", Settings.mini), () -> MilosMapClient.setMini(!Settings.mini)).tooltip(tip("mini")));
         if (Minecraft.getInstance().getCurrentServer() != null) {
             boolean own = MilosMapClient.worldKey().startsWith(io.github.josuam.milosmap.core.Worlds.OTHER);
             options.add(option(state("own_world", own), () -> {
                 MilosMapClient.chooseWorld(!own);
                 Minecraft.getInstance().setScreenAndShow(null);
-            }));
+            }).tooltip(tip("own_world")));
         }
         List<Maps.Entry> maps = ShareClient.maps();
         if (maps.size() > 1) {
@@ -173,6 +170,10 @@ public final class ShareScreen extends CompatScreen {
         });
     }
 
+    private static Tooltip tip(String key) {
+        return Tooltip.create(Component.translatable(T + "tip." + key));
+    }
+
     private static Component state(String key, boolean on) {
         return Component.translatable(T + "opt." + key, Component.translatable(T + (on ? "opt.on" : "opt.off")));
     }
@@ -204,7 +205,14 @@ public final class ShareScreen extends CompatScreen {
     }
 
     private Component label() {
-        return Component.translatable(ShareConfig.enabled ? T + "on" : T + "off");
+        if (ShareConfig.enabled) return Component.translatable(T + "on");
+        Component words = Component.translatable(T + "off");
+        // Mit einem Vorschlag darüber ist der die Hauptsache, sonst dieser Knopf.
+        return Discovery.offer() == null ? primary(words) : words;
+    }
+
+    private static Component primary(Component words) {
+        return Component.literal("▶ ").append(words).withStyle(ChatFormatting.GREEN, ChatFormatting.BOLD);
     }
 
     /** The switch (public for the game test). */

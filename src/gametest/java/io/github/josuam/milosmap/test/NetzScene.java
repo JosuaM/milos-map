@@ -46,9 +46,8 @@ final class NetzScene {
                 Settings.enabled = true;
                 Settings.view = true;
                 Settings.save();
-                ShareConfig.caves = true;
             });
-            // Als Mitglied: Nur dann gehen auch Räume und Höhlen mit, also das meiste.
+            // Als Mitglied wie im Alltag; Räume und Höhlen bleiben dabei auf diesem Rechner.
             ctx.runOnClient(mc -> ShareClient.share(true, line));
             ctx.waitFor(mc -> ShareClient.state() == Sender.State.CONNECTED && Members.role() != null, 1200);
             String me = ctx.computeOnClient(mc -> mc.getUser().getProfileId().toString().replace("-", ""));

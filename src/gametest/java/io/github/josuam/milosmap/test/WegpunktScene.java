@@ -98,6 +98,7 @@ final class WegpunktScene {
         ctx.runOnClient(mc -> ((MapScreen) mc.gui.screen()).open("waypoints"));
         ctx.waitTicks(10);
         press(ctx, "wp_set_Private");
+        press(ctx, "wp_new_set");
         ctx.runOnClient(mc -> {
             var box = mc.gui.screen().children().stream().filter(net.minecraft.client.gui.components.EditBox.class::isInstance)
                     .map(net.minecraft.client.gui.components.EditBox.class::cast)

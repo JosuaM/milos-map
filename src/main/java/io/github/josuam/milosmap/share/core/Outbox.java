@@ -52,6 +52,8 @@ public final class Outbox {
     }
 
     public synchronized void offer(Item item) {
+        // Was unter der Erde liegt, verlässt diesen Rechner nie; auch nichts, was eine ältere Fassung noch zurückgelegt hat.
+        if (Caves.isCave(item.dimension())) return;
         Key key = new Key(item.dimension(), item.x(), item.z());
         if (item.background()) {
             if (live.containsKey(key)) return;
@@ -119,12 +121,6 @@ public final class Outbox {
         }
     }
 
-    /** Nothing of the cave map may go out any more. */
-    public synchronized void removeCaves() {
-        live.keySet().removeIf(key -> Caves.isCave(key.dimension()));
-        background.keySet().removeIf(key -> Caves.isCave(key.dimension()));
-    }
-
     /** How many columns have been given up (no room left, or too old) without ever being sent. It only grows. */
     public synchronized int lost() {
         return lost;
@@ -145,6 +141,7 @@ public final class Outbox {
     /** Back into the outbox after a failed send, unless the column has changed again since. */
     public synchronized void putBack(List<Item> items) {
         for (Item item : items) {
+            if (Caves.isCave(item.dimension())) continue;
             Key key = new Key(item.dimension(), item.x(), item.z());
             sentAt.remove(key);
             if (live.size() + background.size() >= LIMIT) {

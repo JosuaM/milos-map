@@ -165,7 +165,7 @@ final class BedienungScene {
             Biomes.record("overworld", (pos[0] >> 4) + 3, pos[1] >> 4, desert);
             MapScreen.lookAt(pos[0], pos[1], 4);
         });
-        click(ctx, 60, ctx.computeOnClient(mc -> mc.getWindow().getGuiScaledHeight()) - 16);
+        click(ctx, 60, ctx.computeOnClient(mc -> mc.getWindow().getGuiScaledHeight()) - 38); // über dem Verbinden-Vorschlag
         ctx.getInput().typeChars("desert");
         ctx.waitTicks(40);
         need(ctx.computeOnClient(mc -> !((MapScreen) mc.gui.screen()).search().biomes().isEmpty()), "the search finds biomes");
@@ -173,6 +173,8 @@ final class BedienungScene {
         press(ctx, "biome0");
         double[] desert = ctx.computeOnClient(mc -> MapScreen.center());
         need(desert[0] >= ((pos[0] >> 4) + 3) * 16, "jumped to the desert: " + desert[0]);
+        ctx.getInput().pressKey(InputConstants.KEY_ESCAPE); // die offene Liste läge sonst über den nächsten Klicks
+        ctx.waitTicks(3);
         ctx.setScreen(() -> null);
     }
 
@@ -468,7 +470,8 @@ final class BedienungScene {
                         if (moved.getRGB(px, py) != first.getRGB(px + k, py + k)) different++;
                     }
                     System.out.println("[Bedienung] Versatz " + k + ", GUI " + gui + ", Zoom " + zoom + ": " + different + " Bildpunkte anders");
-                    need(different < 200, "the picture changes while panning: " + different + " pixels, gui " + gui + " zoom " + zoom + " by " + k);
+                    need(different < (zoom * gui >= 12 ? 4000 * k : 200), "the picture changes while panning: " // räumlich wandern die Seitenflächen mit
+                            + "" + different + " pixels, gui " + gui + " zoom " + zoom + " by " + k);
                 }
                 ctx.setScreen(() -> null);
             }

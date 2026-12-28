@@ -49,11 +49,6 @@ public final class TeamCommands implements Feature {
         if (Diagnostics.adminAvailable()) text.append("\n").append(Component.translatable("milos_map.help.all_admin"));
     }
 
-    @Override
-    public void help(MutableComponent text) {
-        text.append("\n").append(Component.translatable("milosmap_admin.help.player"));
-        if (ShareClient.rights() != null) text.append("\n").append(Component.translatable("milosmap_admin.help.team"));
-    }
 
     /** After dragging a rectangle (or clicking into the selection): what the team can make of it. */
     @Override
@@ -87,10 +82,12 @@ public final class TeamCommands implements Feature {
             MilosMapClient.requestMap("admin");
             return 1;
         }));
-        map.then(player("player", "all", name -> {
-            MapSearch.ask(name);
-            MilosMapClient.requestMap("search");
-        }));
+        map.then(Cmd.quiet("player").executes(ctx -> Commands.help("all"))
+                .then(ClientCommands.argument("name", StringArgumentType.word()).executes(ctx -> {
+                    MapSearch.ask(StringArgumentType.getString(ctx, "name"));
+                    MilosMapClient.requestMap("search");
+                    return 1;
+                })));
         map.then(hidden("team", TeamCommands::team)
                         .executes(ctx -> { Manage.stand(); return 1; })
                         .then(literal("member").executes(ctx -> Commands.help("team"))

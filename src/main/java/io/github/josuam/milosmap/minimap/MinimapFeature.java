@@ -100,7 +100,7 @@ public final class MinimapFeature implements Feature {
             openSettings = true;
             return 1;
         }));
-        map.then(literal("seed").executes(ctx -> seed("")).then(ClientCommands.argument("seed", StringArgumentType.greedyString())
+        map.then(io.github.josuam.milosmap.commands.Cmd.quiet("seed").executes(ctx -> seed("")).then(ClientCommands.argument("seed", StringArgumentType.greedyString())
                 .executes(ctx -> seed(StringArgumentType.getString(ctx, "seed").strip()))));
     }
 
@@ -121,10 +121,5 @@ public final class MinimapFeature implements Feature {
 
     private static void say(String key) {
         MilosMapClient.chat(MilosMapClient.prefixed(Component.translatable(key)));
-    }
-
-    @Override
-    public void help(MutableComponent text) {
-        text.append("\n").append(Component.translatable("milosmap_minimap.help"));
     }
 }

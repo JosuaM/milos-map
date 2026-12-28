@@ -70,7 +70,31 @@ public final class GuiStyle {
     }
 
     /** Small black tooltip with a gray rim. */
+    private static boolean collecting;
+    private static Runnable pending;
+
+    /** Ab jetzt werden Hinweise nur gemerkt, bis {@link #flushTooltips} sie über allem anderen zeichnet (Karte). */
+    public static void collectTooltips() {
+        collecting = true;
+        pending = null;
+    }
+
+    /** Zeichnet den zuletzt gemerkten Hinweis in einer eigenen Ebene über Knöpfen, Fenstern und Menüs. */
+    public static void flushTooltips(GuiGraphicsExtractor g) {
+        collecting = false;
+        Runnable last = pending;
+        pending = null;
+        if (last == null) return;
+        g.nextStratum();
+        last.run();
+    }
+
     public static void tooltip(GuiGraphicsExtractor g, Font font, String words, int x, int y, int screenWidth, int screenHeight) {
+        if (collecting) pending = () -> paintTooltip(g, font, words, x, y, screenWidth, screenHeight);
+        else paintTooltip(g, font, words, x, y, screenWidth, screenHeight);
+    }
+
+    private static void paintTooltip(GuiGraphicsExtractor g, Font font, String words, int x, int y, int screenWidth, int screenHeight) {
         int w = font.width(words) + 8, h = 14;
         x = Math.max(2, Math.min(x, screenWidth - w - 2));
         y = Math.max(2, Math.min(y, screenHeight - h - 2));

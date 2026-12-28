@@ -130,13 +130,9 @@ public final class StatsFeature implements Feature {
 
     @Override
     public void commands(LiteralArgumentBuilder<FabricClientCommandSource> map) {
-        map.then(ClientCommands.literal("stats").executes(ctx -> open()));
+        map.then(io.github.josuam.milosmap.commands.Cmd.quiet("stats").executes(ctx -> open()));
     }
 
-    @Override
-    public void help(MutableComponent text) {
-        text.append("\n").append(Component.translatable("milosmap_stats.help"));
-    }
 
     /** Ob die Karte den Knopf zeigt: nur dort, wo es die Stats gibt, auf CastCrafter oder wenn man schon mitmacht. */
     public static boolean offered() {

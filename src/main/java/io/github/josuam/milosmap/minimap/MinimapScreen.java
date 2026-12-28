@@ -10,6 +10,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractSliderButton;
 import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
@@ -49,6 +50,8 @@ public final class MinimapScreen extends CompatScreen {
             toggle(right, row, "milosmap_minimap.grid", MinimapSettings::grid, () -> MinimapSettings.grid(!MinimapSettings.grid()));
             row += H + GAP;
             toggle(left, row, "milosmap_minimap.slime", MinimapSettings::slime, () -> MinimapSettings.slime(!MinimapSettings.slime()));
+            // Woher der Seed kommt, steht nur hier: die Eingabe per Befehl wäre sonst nicht zu finden.
+            if (children().getLast() instanceof Button slime) slime.setTooltip(Tooltip.create(Component.translatable("milosmap_minimap.slime_tip")));
             toggle(right, row, "milosmap_minimap.biome", MinimapSettings::biome, () -> MinimapSettings.biome(!MinimapSettings.biome()));
             row += H + GAP;
             toggle(left, row, "milosmap_minimap.light", MinimapSettings::light, () -> MinimapSettings.light(!MinimapSettings.light()));

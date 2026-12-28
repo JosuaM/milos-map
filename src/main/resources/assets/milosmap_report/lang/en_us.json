@@ -1,7 +1,13 @@
 {
   "milosmap_report.title": "Bug report",
-  "milosmap_report.intro": "This will be sent. Kept 7 days, only team and owner can read it.",
-  "milosmap_report.note": "Your message (optional): what happened?",
+  "milosmap_report.intro": "Goes to the island team. Kept 7 days.",
+  "milosmap_report.note": "Describe the problem here:",
   "milosmap_report.send": "Send",
-  "milosmap_report.collecting": "Collecting …"
+  "milosmap_report.collecting": "Collecting …",
+  "milosmap_report.hint": "What happened? (optional)",
+  "milosmap_report.also": "Sent along with it:",
+  "milosmap_report.done": "Sent. Thank you!",
+  "milosmap_report.done.who": "The team and owner of the map can read your report. It is deleted after 7 days.",
+  "milosmap_report.done.mail": "There is no automatic reply. If the team has a question, it arrives in your map mail (envelope icon on the right of the map).",
+  "milosmap_report.done.ask": "There is no automatic reply. For follow-ups, ask on the island Discord."
 }

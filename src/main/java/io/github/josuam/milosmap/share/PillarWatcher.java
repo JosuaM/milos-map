@@ -53,7 +53,8 @@ import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.phys.AABB;
 
 /**
- * Erfasst die echten Blöcke ({@link Pillars}) der geladenen Chunks um dich und schickt sie dem Kartenserver. Der Spielthread nimmt nur
+ * Erfasst die echten Blöcke ({@link Pillars}) der geladenen Chunks um dich und schickt dem Kartenserver davon nur, was von außen zu sehen ist: Räume und
+ * Höhlen (innen) bleiben auf diesem Rechner. Der Spielthread nimmt nur
  * Abzüge der Chunks, wenige je Tick; gerechnet wird auf einem eigenen Faden mit niedrigem Vorrang, ein Auftrag nach dem anderen.
  */
 public final class PillarWatcher {
@@ -72,6 +73,8 @@ public final class PillarWatcher {
     private static volatile Job job;
     private static long insideAt;
     private static int insideX, insideY, insideZ;
+    /** In deiner Nähe hat sich etwas geändert: Räume und Höhlen neu ansehen, auch wenn du stehen bleibst. */
+    private static boolean insideStale;
 
     private static BlockLooks looks = new BlockLooks();
     private record Tinter(BlockState state, net.minecraft.client.color.block.BlockTintSource source) {}
@@ -125,6 +128,7 @@ public final class PillarWatcher {
         done.clear();
         job = null;
         insideAt = 0;
+        insideStale = false;
     }
 
     /** Gleich ändert sich ein Block (Spielthread). */
@@ -132,6 +136,8 @@ public final class PillarWatcher {
         long k = key(x >> 4, z >> 4), now = System.currentTimeMillis();
         Long last = done.get(k);
         if (last != null) due.putIfAbsent(k, Math.max(now + CHANGED_MS, last + AGAIN_MS));
+        var player = Minecraft.getInstance().player;
+        if (player != null && Math.abs((x >> 4) - (player.getBlockX() >> 4)) <= AROUND && Math.abs((z >> 4) - (player.getBlockZ() >> 4)) <= AROUND) insideStale = true;
     }
 
     /** Ein anderes Ressourcenpaket: Farben und Bilder neu ansehen. */
@@ -200,10 +206,11 @@ public final class PillarWatcher {
         long now = System.currentTimeMillis();
         int px = mc.player.getBlockX(), py = mc.player.getBlockY() + 1, pz = mc.player.getBlockZ(), cx = px >> 4, cz = pz >> 4;
         if (now >= insideAt && insideAllowed() && level.getBrightness(LightLayer.SKY, new BlockPos(px, py, pz)) < 15
-                && (insideAt == 0 || Math.abs(px - insideX) + Math.abs(py - insideY) + Math.abs(pz - insideZ) >= 5)) {
+                && (insideAt == 0 || insideStale || Math.abs(px - insideX) + Math.abs(py - insideY) + Math.abs(pz - insideZ) >= 5)) {
             Set<Long> targets = new HashSet<>();
             for (int x = cx - AROUND; x <= cx + AROUND; x++) for (int z = cz - AROUND; z <= cz + AROUND; z++) if (surrounded(x, z)) targets.add(key(x, z));
             if (!targets.isEmpty()) {
+                insideStale = false;
                 insideAt = now + INSIDE_MS;
                 insideX = px;
                 insideY = py;
@@ -590,7 +597,6 @@ public final class PillarWatcher {
             connection = open;
             unsure();
         }
-        boolean caves = ShareConfig.caves && CaveWatcher.available();
         List<Place> places = new ArrayList<>();
         synchronized (waiting) {
             String dim = null;
@@ -612,26 +618,21 @@ public final class PillarWatcher {
             List<Place> later = new ArrayList<>();
             int size = 0;
             for (Place p : places) {
-                byte[] out = unsent(pillars, p, false), in = caves ? unsent(pillars, p, true) : null;
-                String outside = text(out), inside = text(in);
-                if (outside.isEmpty() && inside.isEmpty()) continue;
-                if (size > 0 && size + outside.length() + inside.length() > MOST_TEXT) {
+                byte[] out = unsent(pillars, p, false);
+                String outside = text(out);
+                if (outside.isEmpty()) continue;
+                if (size > 0 && size + outside.length() > MOST_TEXT) {
                     later.add(p); // mit der nächsten Nachricht
                     continue;
                 }
-                if (outside.length() + inside.length() > MOST_TEXT) { // zu groß für eine Nachricht: innen kommt mit der nächsten
-                    later.add(p);
-                    inside = "";
-                }
-                size += outside.length() + inside.length() + 24;
+                size += outside.length() + 24;
                 JsonArray entry = new JsonArray();
                 entry.add(p.cx);
                 entry.add(p.cz);
                 entry.add(outside);
-                entry.add(inside);
+                entry.add(""); // innen: verlässt diesen Rechner nie; das Feld erwartet der Kartenserver
                 chunks.add(entry);
-                if (!outside.isEmpty()) said.add(new Said(p, false, out));
-                if (!inside.isEmpty()) said.add(new Said(p, true, in));
+                said.add(new Said(p, false, out));
             }
             if (chunks.isEmpty()) return;
             JsonObject body = new JsonObject(), message = new JsonObject();

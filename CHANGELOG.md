@@ -1,5 +1,15 @@
 # Änderungen
 
+## 0.54.0
+**Großes Update**
+
+- Höhlen und Innenräume bleiben jetzt auf deinem Rechner und werden nicht mehr mit der gemeinsamen Karte geteilt.
+- Jeder kann seine selbst erkundete Karte mit dem Höhenregler aufschneiden.
+- Wegpunkte sind nach Sets in eigenen Kästen geordnet. Rechtsklick auf deinen Kopf setzt einen Wegpunkt an deinem Standort.
+- Willkommen und Verbinden sind klarer; /map help zeigt nur noch die wichtigen Befehle, der Sparmodus heißt /map lite.
+- Die Karte sagt, ob sie verbindet oder lädt. Fehlerberichte haben ein deutliches Eingabefeld und sagen, was danach passiert.
+- Clan-Events schlagen Blöcke und Mobs vor, die Laufzeit ist einstellbar, anlegen darf sie nur das Team.
+
 ## 0.53.4
 **Fehlerbehebung**
 

@@ -32,8 +32,8 @@ public final class Names {
 
     public static boolean isRoof(String layer) { return plain(layer).endsWith(ROOF); }
 
-    /** The shared cave map at the height picked on the map screen, and at your own height (minimap). */
-    public static final String CAVE = "minecraft_overworld_hoehle0", CAVE_NEAR = "minecraft_overworld_hoehle1";
+    /** The shared cave map at the height picked on the map screen. */
+    public static final String CAVE = "minecraft_overworld_hoehle0";
 
     /**
      * Die Oberwelt, aufgeschnitten auf einer Höhe: nichts Aufgezeichnetes, erst beim Zeichnen zusammengesetzt. So heißt sie auf der Höhe des
@@ -60,7 +60,7 @@ public final class Names {
 
     public static boolean isCave(String layer) {
         String id = plain(layer);
-        return id.endsWith(CAVE.substring("minecraft_overworld".length())) || id.endsWith(CAVE_NEAR.substring("minecraft_overworld".length()));
+        return id.endsWith(CAVE.substring("minecraft_overworld".length()));
     }
 
     /** A layer that only looks between two heights; {@code from == null}: everything below {@code to}. */

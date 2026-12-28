@@ -222,6 +222,8 @@ public final class MilosMapClient implements ClientModInitializer {
     /** "Rendering: 40 % · about 2 min left" or the result of the last job. */
     public static Component renderLine() {
         if (!rendering) {
+            // Die Vorbereitung dauert Minuten: so lange bleibt ihr Stand stehen.
+            if (XaeroTables.preparing()) return Component.translatable("milos_map.xaero.preparing");
             // Eine fertige Meldung bleibt nicht für immer stehen, auch wenn noch etwas im Hintergrund läuft.
             if (renderStatus != statusSeen) {
                 statusSeen = renderStatus;
@@ -280,22 +282,26 @@ public final class MilosMapClient implements ClientModInitializer {
     }
 
     /**
-     * Die Ebene um dich herum (Minimap, Vorbereitung): unter der Erde die gemeinsame Höhlenkarte auf deiner Höhe, sonst die, auf der
+     * Die Ebene um dich herum (Minimap, Vorbereitung): unter der Erde die auf deiner Höhe aufgeschnittene Karte, sonst die, auf der
      * du stehst.
      */
     static String nearLayer() {
-        if (MinimapSettings.on() && MinimapSettings.caves() && CaveWatcher.available() && SharedMap.active()) {
+        if (MinimapSettings.on() && MinimapSettings.caves() && cutAllowed()) {
             Minecraft mc = Minecraft.getInstance();
             if (CaveWatcher.underground(mc)) {
-                SharedMap.nearCaveY(mc.player.getBlockY() + SharedMap.ABOVE_FEET);
-                return Names.CAVE_NEAR;
+                int y = mc.player.getBlockY() + SharedMap.ABOVE_FEET;
+                // Nicht bei jeder Stufe neu: Jede Höhe hat eigene Kacheln.
+                if (Math.abs(y - nearCutY) >= 3) nearCutY = y;
+                return Names.CUT + nearCutY;
             }
         }
         return currentLayer();
     }
 
-    /** In Häuser und unter die Erde sehen: auf der gemeinsamen Karte nur Mitglieder, sonst jeder in dem, was er selbst gesehen hat. */
-    static boolean cutAllowed() { return !ServerRules.caveBlocked(false) && (CaveWatcher.available() || !SharedMap.active()); }
+    private static int nearCutY = 40;
+
+    /** In Häuser und unter die Erde sehen: jeder in dem, was er selbst gesehen hat; was der Kartenserver zeigt, prüft er selbst. */
+    static boolean cutAllowed() { return !ServerRules.caveBlocked(false); }
 
     /** Jede zeigbare Ebene dieser Welt; {@code recorded}: die mit Kacheln ({@link MapStore#layers}, liest die Platte). */
     static List<String> layers(List<String> recorded) {
@@ -479,7 +485,9 @@ public final class MilosMapClient implements ClientModInitializer {
         }
         MapTextures.pump(200_000L);
         if (ticks % 40 == 0) warmAround(mc);
-        if (ticks % 5 == 0) MapTextures.prebuild(store, SharedMap.shown(pickedLayer == null ? nearLayer() : viewedLayer()));
+        // Aufgeschnittenes wird nie abgelegt, also auch nicht vorgezeichnet.
+        String around = pickedLayer == null ? nearLayer() : viewedLayer();
+        if (ticks % 5 == 0 && !Names.isCut(around)) MapTextures.prebuild(store, SharedMap.shown(around));
         Guide.tick(mc);
     }
 
@@ -656,6 +664,8 @@ public final class MilosMapClient implements ClientModInitializer {
         MapStore s = store;
         ChunkTimes t = times;
         if (s == null || t == null) { chat(Component.translatable("milos_map.msg.no_world")); return; }
+        // Selbst angestoßen zählt wie angeboten: danach startet nichts mehr „von selbst“.
+        Settings.setOption("xaero.offered." + s.root().getFileName(), "started");
         if (rendering) { chat(Component.translatable("milos_map.msg.already_rendering")); return; }
         if (worldKey.startsWith(Worlds.OTHER)) {
             renderStatus = Component.translatable("milos_map.xaero.other_world");

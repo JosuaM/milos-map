@@ -51,6 +51,9 @@ public final class XaeroTables {
 
     private XaeroTables() {}
 
+    /** Ob die Tabellen für einen Import gerade entstehen. */
+    static boolean preparing() { return states != null; }
+
     static boolean ready(MapStore store) { return Files.isRegularFile(store.root().resolve(XaeroImport.BLOCKS)) && (version(store.root()).equals(FORMAT) || version(store.root()).equals("0.8.0")); }
 
     private static String version(Path folder) {

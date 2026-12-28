@@ -4,6 +4,7 @@ import io.github.josuam.milosmap.MapScreen;
 import io.github.josuam.milosmap.MilosMapClient;
 import io.github.josuam.milosmap.Settings;
 import io.github.josuam.milosmap.SharedMap;
+import io.github.josuam.milosmap.core.MapStore;
 import io.github.josuam.milosmap.core.Names;
 import io.github.josuam.milosmap.minimap.MinimapSettings;
 import io.github.josuam.milosmap.share.CaveWatcher;
@@ -22,8 +23,8 @@ import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
 
 /**
- * -Pe2e -Phoehlen with -PmapShareLine (and {@code <file>.owner}): the shared cave map against a map server on this computer.
- * A cave is dug at height 0, the mod records it while the player stands inside, and it comes back on the map and the minimap.
+ * -Pe2e -Phoehlen with -PmapShareLine (and {@code <file>.owner}): caves against a map server on this computer.
+ * A cave is dug at height 0, the mod records it on this computer only while the player stands inside, and it shows on the cut map and the minimap.
  */
 final class CaveScene {
     private static final int X = 8512, Y = 0, Z = -18240;
@@ -66,7 +67,6 @@ final class CaveScene {
                 Settings.view = true;
                 Settings.mini = false;
                 Settings.save();
-                ShareConfig.caves = true;
                 ShareClient.share(true, line);
             });
             ctx.waitFor(mc -> ShareClient.state() == Sender.State.CONNECTED && Members.role() != null, 1200);
@@ -77,11 +77,12 @@ final class CaveScene {
             ctx.runOnClient(mc -> ShareClient.share(true, line));
             ctx.waitFor(mc -> CaveWatcher.available(), 1200);
             ctx.waitFor(mc -> CaveWatcher.underground(mc), 200);
-            // 25 Chunks, einer alle 5 Ticks, dazu Senden und Zurückkommen.
+            // Die Säulen rechnet ein eigener Faden, ein paar Chunks nach dem anderen.
             ctx.waitTicks(600);
             ctx.takeScreenshot("hoehlen-1-minimap");
-            String layer = Names.CAVE;
+            String layer = Names.CUT;
             ctx.runOnClient(mc -> {
+                MapStore.cutY(Y + 3);
                 MilosMapClient.pickLayer(layer);
                 MapScreen.lookAt(X, Z, 5);
             });
@@ -89,7 +90,7 @@ final class CaveScene {
             ctx.waitFor(mc -> SharedMap.live(), 900);
             ctx.waitTicks(300);
             ctx.takeScreenshot("hoehlen-2-karte");
-            ctx.runOnClient(mc -> SharedMap.caveY(-4));
+            ctx.runOnClient(mc -> MapStore.cutY(-4));
             ctx.waitTicks(150);
             ctx.takeScreenshot("hoehlen-2b-tiefer");
             ctx.setScreen(() -> null);

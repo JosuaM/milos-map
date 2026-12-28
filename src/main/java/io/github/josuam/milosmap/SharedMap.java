@@ -116,8 +116,8 @@ public final class SharedMap {
     private static final String CAVES = "overworld_h";
     /** A floor this far above the feet still counts: steps and slopes around you. */
     static final int ABOVE_FEET = 3;
-    /** The picked height (map screen) and the one around you (minimap). */
-    private static volatile int caveY = 40, nearCaveY = 40;
+    /** The picked height (map screen). */
+    private static volatile int caveY = 40;
 
     public static int caveY() {
         return caveY;
@@ -125,11 +125,6 @@ public final class SharedMap {
 
     public static void caveY(int y) {
         caveY = Math.max(Caves.LOWEST, Math.min(Caves.HIGHEST, y));
-    }
-
-    /** The minimap is not rebuilt for every single step up or down. */
-    static void nearCaveY(int y) {
-        if (Math.abs(y - nearCaveY) >= 3) nearCaveY = y;
     }
 
     // ----- What the game asks ----------------------------------------------------------------------------------------------
@@ -540,7 +535,7 @@ public final class SharedMap {
             }
             String dimension = serverDim(v.layer);
             if (dimension == null) return;
-            Looked at = new Looked(v.layer, v.fromX, v.toX, v.fromZ, v.toZ, caveY, nearCaveY, news);
+            Looked at = new Looked(v.layer, v.fromX, v.toX, v.fromZ, v.toZ, caveY, news);
             if (at.equals(settled) && now - settledAt < LOOK_AGAIN_MS) return;
             // Weit herausgezoomt (ein ganzes Gebiet) sind es mehr Kacheln, als gebaut werden sollen: dann werden die nächsten
             // gebaut und der Rest zeigt das Übersichtsbild der Webseite. Früher wurde dann gar nichts geholt.
@@ -573,7 +568,7 @@ public final class SharedMap {
         }
 
         /** Was die Arbeit an den Kacheln bestimmt. {@code news}: Zählerstand von {@link #news}. */
-        private record Looked(String layer, int fromX, int toX, int fromZ, int toZ, int caveY, int nearCaveY, long news) {}
+        private record Looked(String layer, int fromX, int toX, int fromZ, int toZ, int caveY, long news) {}
 
         /** Steigt mit allem, was einer Kachel neue Arbeit bringt: Meldung vom Kartenserver, Datei angekommen, neue Liste, Verbindung weg. */
         private long news;
@@ -899,7 +894,7 @@ public final class SharedMap {
         /** One tile of the cave map: only from the members' layer, every column seen from the chosen height. */
         private boolean buildCave(String layer, String dimension, int rx, int rz) throws IOException, InterruptedException {
             if (!greeted || !hidden.greeted) return false;
-            int y = layer.equals(Names.CAVE_NEAR) ? nearCaveY : caveY;
+            int y = caveY;
             String shared = MapStore.sharedLayer(layer), key = shared + "." + rx + "." + rz;
             List<String> bands = bands();
             StringBuilder now = new StringBuilder("h").append(y).append('|').append(hidden.epoch).append('.').append(hidden.removed);
@@ -1310,7 +1305,7 @@ public final class SharedMap {
             // The cave map is put together from several bands: its tiles are built again, with the change in it.
             for (SharedFormat.Changes c : part.changes()) {
                 if (!bands().contains(c.dimension())) continue;
-                for (String layer : new String[] {Names.CAVE, Names.CAVE_NEAR}) {
+                for (String layer : new String[] {Names.CAVE}) {
                     for (int j = 0; j < c.x().length; j++) done.remove(MapStore.sharedLayer(layer) + "." + (c.x()[j] >> 9) + "." + (c.z()[j] >> 9));
                 }
             }

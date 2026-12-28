@@ -151,7 +151,7 @@ public final class OwnPointsFeature implements Feature {
 
     @Override
     public void commands(LiteralArgumentBuilder<FabricClientCommandSource> map) {
-        map.then(literal("point").executes(ctx -> list())
+        map.then(io.github.josuam.milosmap.commands.Cmd.quiet("point").executes(ctx -> list())
                 .then(literal("add").executes(ctx -> {
                     addHere("");
                     return 1;
@@ -180,10 +180,5 @@ public final class OwnPointsFeature implements Feature {
                     say(Component.translatable(on ? "milosmap_waypoints.own.deaths_on" : "milosmap_waypoints.own.deaths_off"));
                     return 1;
                 })));
-    }
-
-    @Override
-    public void help(MutableComponent text) {
-        text.append("\n").append(Component.translatable("milosmap_waypoints.own.help"));
     }
 }

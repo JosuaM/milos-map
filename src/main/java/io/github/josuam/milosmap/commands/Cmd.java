@@ -74,6 +74,12 @@ public final class Cmd {
                 });
     }
 
+    /** A command word that keeps working (typed, or clicked in chat) but is neither suggested nor listed: only what people need shows. */
+    public static RequiredArgumentBuilder<FabricClientCommandSource, String> quiet(String name) {
+        HIDDEN.put(name, () -> true);
+        return ClientCommands.argument(name, new ExactWord(name)).suggests((ctx, builder) -> builder.buildFuture());
+    }
+
     /** Catches whatever nothing else understands, so that it gets the help instead of going to the server. */
     public static RequiredArgumentBuilder<FabricClientCommandSource, String> other(String topic, String... siblings) {
         Set<String> words = Set.of(siblings);

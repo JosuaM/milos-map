@@ -3,8 +3,10 @@ package io.github.josuam.milosmap.commands;
 import static io.github.josuam.milosmap.commands.Cmd.leaf;
 import static io.github.josuam.milosmap.commands.Cmd.literal;
 import static io.github.josuam.milosmap.commands.Cmd.other;
+import static io.github.josuam.milosmap.commands.Cmd.quiet;
 
 import com.mojang.brigadier.arguments.StringArgumentType;
+import com.mojang.brigadier.builder.ArgumentBuilder;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import io.github.josuam.milosmap.AutoJoin;
 import io.github.josuam.milosmap.MilosMapClient;
@@ -20,7 +22,7 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 
-/** Die Mod selbst: {@code on, off, status, version, changelog, reset, mini, autojoin}. */
+/** Die Mod selbst: {@code on, off, status, version, changelog, reset, lite, autojoin}. */
 final class GeneralCommands {
     private GeneralCommands() {}
 
@@ -32,11 +34,9 @@ final class GeneralCommands {
                 .then(leaf("changelog", ctx -> changelog()))
                 .then(leaf("update", ctx -> { Updater.install(); return 1; }))
                 .then(leaf("reset", ctx -> { MilosMapClient.reset(); return 1; }))
-                .then(literal("mini")
-                        .executes(ctx -> mini(!Settings.mini))
-                        .then(leaf("on", ctx -> mini(true)))
-                        .then(leaf("off", ctx -> mini(false)))
-                        .then(other("all", "on", "off")))
+                // „lite“ heißt wie der Knopf (Sparmodus); „mini“ bleibt als alter Name.
+                .then(lite(literal("lite")))
+                .then(lite(quiet("mini")))
                 .then(literal("autojoin")
                         .executes(ctx -> AutoJoin.commandHere())
                         .then(ClientCommands.argument("server", StringArgumentType.greedyString())
@@ -46,6 +46,13 @@ final class GeneralCommands {
                                     return builder.buildFuture();
                                 })
                                 .executes(ctx -> AutoJoin.command(StringArgumentType.getString(ctx, "server")))));
+    }
+
+    private static <T extends ArgumentBuilder<FabricClientCommandSource, T>> T lite(T word) {
+        return word.executes(ctx -> mini(!Settings.mini))
+                .then(leaf("on", ctx -> mini(true)))
+                .then(leaf("off", ctx -> mini(false)))
+                .then(other("all", "on", "off"));
     }
 
     private static int mini(boolean on) {

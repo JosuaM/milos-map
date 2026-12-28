@@ -51,14 +51,9 @@ public final class RadarFeature implements Feature {
 
     @Override
     public void commands(LiteralArgumentBuilder<FabricClientCommandSource> map) {
-        map.then(literal("creatures").executes(ctx -> {
+        map.then(io.github.josuam.milosmap.commands.Cmd.quiet("creatures").executes(ctx -> {
             openSettings = true;
             return 1;
         }));
-    }
-
-    @Override
-    public void help(MutableComponent text) {
-        text.append("\n").append(Component.translatable("milosmap_radar.help"));
     }
 }

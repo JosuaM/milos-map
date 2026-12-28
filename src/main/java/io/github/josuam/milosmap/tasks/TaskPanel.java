@@ -17,6 +17,8 @@ import io.github.josuam.milosmap.feature.MapView;
 import io.github.josuam.milosmap.feature.PanelTab;
 import io.github.josuam.milosmap.feature.Requests;
 import io.github.josuam.milosmap.share.Members;
+import io.github.josuam.milosmap.share.ShareClient;
+import io.github.josuam.milosmap.feature.Text;
 import io.github.josuam.milosmap.waypoints.Waypoints;
 import java.util.ArrayList;
 import java.util.List;
@@ -116,6 +118,7 @@ public final class TaskPanel extends PanelTab {
             form(panel);
             return;
         }
+        context(panel);
         if (TaskFeature.helper()) {
             panel.button("task_new", "add", T + "new", () -> {
                 TaskFeature.newPlace = null;
@@ -150,6 +153,17 @@ public final class TaskPanel extends PanelTab {
                 panel.rebuild();
             });
         }
+    }
+
+    /** Wofür die Liste gilt, was gerade läuft und wo sie außerdem steht. */
+    private void context(SidePanel panel) {
+        var world = ShareClient.currentMapWorld();
+        panel.note(world == null || world.name() == null || world.name().isBlank() ? SidePanel.text(T + "world.all")
+                : SidePanel.text(T + "world", Text.plain(world.name(), 40)));
+        Tasks.Event event = TaskFeature.running();
+        if (event != null) panel.note(SidePanel.text(T + "event.line", event.name()), GuiStyle.ACCENT);
+        panel.toggle("tasks_inventory_here", T + "set.inventory", () -> TaskFeature.option("taskInventory", false),
+                () -> TaskFeature.flip("taskInventory", false));
     }
 
     private List<Tasks.Task> listed() {
@@ -313,8 +327,7 @@ public final class TaskPanel extends PanelTab {
         panel.textBox(T + "form.title", draft.title, Tasks.TITLE, v -> draft.title = v);
         panel.textBox(T + "form.description", draft.description, Tasks.DESCRIPTION, v -> draft.description = v);
         fields(panel);
-        TaskFeature.Place place = place();
-        panel.note(SidePanel.text(T + "form.place", place.x(), place.z()));
+        position(panel);
         panel.halfButton("task_save", "check", T + "form.save", () -> save(panel), () -> !sending && !draft.title.isBlank(), false);
         panel.halfButton("task_cancel", "clear", T + "form.cancel", () -> {
             Keep.put(NEW, "");
@@ -324,6 +337,50 @@ public final class TaskPanel extends PanelTab {
             panel.rebuild();
         }, null, true);
         panel.gap(ROW + GAP);
+    }
+
+    /** Die Stelle der neuen Aufgabe: beschriftet, mit eigenen Feldern zum Ändern. */
+    private void position(SidePanel panel) {
+        TaskFeature.Place place = place();
+        panel.heading(T + "form.place");
+        panel.note(SidePanel.text(T + (draft.place == null ? "form.place.here" : "form.place.chosen")));
+        int half = INNER / 2 - 2;
+        panel.field(panel.box(T + "form.x", Integer.toString(place.x()), 9, panel.x(PAD), half, v -> move(v, true)));
+        panel.field(panel.box(T + "form.z", Integer.toString(place.z()), 9, panel.x(PAD + INNER / 2 + 2), half, v -> move(v, false)));
+        panel.gap(ROW + GAP);
+        if (draft.place != null) {
+            panel.button("task_here_me", "account", T + "form.place.mine", () -> {
+                draft.place = null;
+                TaskFeature.newPlace = null;
+                panel.rebuild();
+            });
+        }
+    }
+
+    private void move(String value, boolean east) {
+        TaskFeature.Place old = place();
+        try {
+            int n = Integer.parseInt(value.strip());
+            draft.place = new TaskFeature.Place(old.dimension(), east ? n : old.x(), old.y(), east ? old.z() : n);
+        } catch (NumberFormatException e) {
+            // Noch beim Tippen ("-" oder leer): die alte Zahl bleibt.
+        }
+    }
+
+    private TaskFeature.Place editedPlace() {
+        if (draft.place != null) return draft.place;
+        JsonObject at = editing.object().getAsJsonObject("ort");
+        return new TaskFeature.Place(editing.dimension(), editing.place()[0], at.has("y") ? at.get("y").getAsInt() : 64, editing.place()[1]);
+    }
+
+    private void moveEdited(String value, boolean east) {
+        TaskFeature.Place old = editedPlace();
+        try {
+            int n = Integer.parseInt(value.strip());
+            draft.place = new TaskFeature.Place(old.dimension(), east ? n : old.x(), old.y(), east ? old.z() : n);
+        } catch (NumberFormatException e) {
+            // Noch beim Tippen: die alte Zahl bleibt.
+        }
     }
 
     private void startEdit(Tasks.Task t) {
@@ -346,6 +403,7 @@ public final class TaskPanel extends PanelTab {
         draft.template = extra.template();
         draft.notes = extra.notes().length() > Tasks.NOTES ? extra.notes().substring(0, Tasks.NOTES) : extra.notes();
         draft.slots = Math.min(t.slots(), Tasks.SLOTS);
+        draft.place = null;
         for (Tasks.Item item : t.material()) draft.material.add(new Tasks.Draft(item.amount(), item.text(), item.done()));
         draft.material.add(new Tasks.Draft("", "", false));
     }
@@ -356,6 +414,14 @@ public final class TaskPanel extends PanelTab {
         panel.textBox(T + "form.title", draft.title, Tasks.TITLE, v -> draft.title = v);
         panel.textBox(T + "form.description", draft.description, Tasks.DESCRIPTION, v -> draft.description = v);
         fields(panel);
+        if (editing.place() != null) {
+            TaskFeature.Place at = editedPlace();
+            panel.heading(T + "form.place");
+            int half = INNER / 2 - 2;
+            panel.field(panel.box(T + "form.x", Integer.toString(at.x()), 9, panel.x(PAD), half, v -> moveEdited(v, true)));
+            panel.field(panel.box(T + "form.z", Integer.toString(at.z()), 9, panel.x(PAD + INNER / 2 + 2), half, v -> moveEdited(v, false)));
+            panel.gap(ROW + GAP);
+        }
         panel.heading(T + "form.material");
         int amount = 46;
         for (Tasks.Draft d : draft.material) {
@@ -392,6 +458,13 @@ public final class TaskPanel extends PanelTab {
             Tasks.putExtra(data, extra, true);
             // Mehr als der Regler zeigt, lässt sich nur auf der Webseite einstellen: nicht überschreiben.
             if (draft.slots != Math.min(editing.slots(), Tasks.SLOTS)) data.addProperty("plaetze", draft.slots);
+        }
+        if (draft.place != null) {
+            JsonObject at = new JsonObject();
+            at.addProperty("x", draft.place.x());
+            at.addProperty("y", draft.place.y());
+            at.addProperty("z", draft.place.z());
+            data.add("ort", at);
         }
         request.add("daten", data);
         sending = true;

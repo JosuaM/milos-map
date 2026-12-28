@@ -80,7 +80,10 @@ public final class InventoryList {
         List<Tasks.Task> list = shown();
         int x = a[0], y = a[1], w = a[2], height = HEAD + Math.max(1, a[3]) * ROW + 2;
         GuiStyle.panel(g, x, y, w, height);
-        g.text(mc.font, Component.translatable("milosmap_tasks.title").getString(), x + 5, y + 4, GuiStyle.WHITE);
+        Tasks.Event event = TaskFeature.running();
+        String head = event == null ? Component.translatable("milosmap_tasks.title").getString()
+                : Component.translatable("milosmap_tasks.event.line", event.name()).getString();
+        g.text(mc.font, mc.font.plainSubstrByWidth(head, w - 10), x + 5, y + 4, event == null ? GuiStyle.WHITE : GuiStyle.ACCENT);
         if (list.isEmpty()) g.text(mc.font, Component.translatable("milosmap_tasks.empty_short").getString(), x + 5, y + HEAD + 4, GuiStyle.MUTED);
         for (int i = 0; i < a[3]; i++) {
             Tasks.Task t = list.get(i);

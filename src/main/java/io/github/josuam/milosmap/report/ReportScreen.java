@@ -3,6 +3,8 @@ package io.github.josuam.milosmap.report;
 import io.github.josuam.milosmap.Keep;
 import com.google.gson.JsonObject;
 import io.github.josuam.milosmap.CompatScreen;
+import io.github.josuam.milosmap.GuiStyle;
+import io.github.josuam.milosmap.share.Members;
 import io.github.josuam.milosmap.share.Diagnostics;
 import java.util.ArrayList;
 import java.util.List;
@@ -17,7 +19,7 @@ import net.minecraft.util.FormattedCharSequence;
 
 /** Zeigt alles, was der Fehlerbericht enthält, und sendet erst auf „Senden“. */
 public final class ReportScreen extends CompatScreen {
-    private static final int LINE = 10, TOP = 62, BOTTOM = 46;
+    private static final int LINE = 10, TOP = 86, BOTTOM = 46, NOTE_Y = 47;
 
     private final Screen parent;
     private JsonObject data;
@@ -28,6 +30,7 @@ public final class ReportScreen extends CompatScreen {
     private Component status;
     private boolean sent;
     private Button send, back;
+    private EditBox input;
 
     ReportScreen(Screen parent) {
         super(Component.translatable("milosmap_report.title"));
@@ -56,20 +59,23 @@ public final class ReportScreen extends CompatScreen {
     @Override
     protected void init() {
         int w = boxWidth(), x = (width - w) / 2;
-        EditBox box = new EditBox(font, x, 36, w, 20, Component.translatable("milosmap_report.note"));
+        EditBox box = this.input = new EditBox(font, x, NOTE_Y, w, 20, Component.translatable("milosmap_report.note"));
         box.setMaxLength(Report.NOTE_CHARS);
-        box.setHint(Component.translatable("milosmap_report.note"));
+        box.setHint(Component.translatable("milosmap_report.hint"));
         if (note.isEmpty() && !sent) note = Keep.get("report.note");
         box.setValue(note);
         box.setResponder(value -> {
             note = value;
             Keep.put("report.note", value);
         });
-        addRenderableWidget(box);
-        setInitialFocus(box);
+        if (!sent) {
+            addRenderableWidget(box);
+            setInitialFocus(box);
+        }
         int half = Math.min(150, w / 2 - 4);
-        send = addRenderableWidget(Button.builder(Component.translatable("milosmap_report.send"), b -> send())
-                .bounds(width / 2 - half - 4, height - 26, half, 20).build());
+        send = Button.builder(Component.translatable("milosmap_report.send"), b -> send())
+                .bounds(width / 2 - half - 4, height - 26, half, 20).build();
+        if (!sent) addRenderableWidget(send);
         back = addRenderableWidget(Button.builder(Component.translatable(sent ? "gui.done" : "gui.cancel"), b -> onClose())
                 .bounds(width / 2 + 4, height - 26, half, 20).build());
         wrap();
@@ -95,7 +101,8 @@ public final class ReportScreen extends CompatScreen {
 
     @Override
     public void tick() {
-        if (send != null) send.active = data != null && !sent && Diagnostics.blocked() == null;
+        if (send == null) return;
+        send.active = data != null && !sent && Diagnostics.blocked() == null;
     }
 
     private void send() {
@@ -107,6 +114,9 @@ public final class ReportScreen extends CompatScreen {
         send.active = false;
         Diagnostics.send(whole, message -> status = message, () -> {
             sent = true;
+            status = null;
+            if (input != null) removeWidget(input);
+            removeWidget(send);
             Keep.put("report.note", "");
             back.setMessage(Component.translatable("gui.done"));
         });
@@ -123,7 +133,15 @@ public final class ReportScreen extends CompatScreen {
         g.fill(0, 0, width, height, 0xF00E1216);
         int w = boxWidth(), x = (width - w) / 2, bottom = height - BOTTOM;
         g.centeredText(font, title.getString(), width / 2, 8, 0xFFFFFFFF);
-        g.centeredText(font, Component.translatable("milosmap_report.intro").getString(), width / 2, 22, 0xFF9FB0C0);
+        if (sent) {
+            drawSent(g, x, w);
+            drawWidgets(g);
+            return;
+        }
+        g.centeredText(font, Component.translatable("milosmap_report.intro").getString(), width / 2, 21, 0xFF9FB0C0);
+        g.text(font, Component.translatable("milosmap_report.note"), x, NOTE_Y - 11, GuiStyle.ACCENT);
+        g.fill(x - 2, NOTE_Y - 2, x + w + 2, NOTE_Y + 22, GuiStyle.ACCENT);
+        g.text(font, Component.translatable("milosmap_report.also"), x, TOP - 11, 0xFF9FB0C0);
         g.fill(x, TOP, x + w, bottom, 0xFF05070A);
         if (data == null && status == null) g.centeredText(font, Component.translatable("milosmap_report.collecting").getString(), width / 2, TOP + 10, 0xFF9FB0C0);
         for (int i = 0; i < visible() && scroll + i < wrapped.size(); i++)
@@ -135,6 +153,20 @@ public final class ReportScreen extends CompatScreen {
         }
         if (status != null) g.centeredText(font, status, width / 2, bottom + 6, 0xFFFFFFFF);
         drawWidgets(g);
+    }
+
+    /** Nach dem Senden statt des Formulars: was nun passiert und wo eine Rückmeldung auftauchen kann. */
+    private void drawSent(GuiGraphicsExtractor g, int x, int w) {
+        int y = 36;
+        g.centeredText(font, Component.translatable("milosmap_report.done"), width / 2, y, GuiStyle.GOOD);
+        y += 18;
+        for (String key : new String[] {"milosmap_report.done.who", Members.member() ? "milosmap_report.done.mail" : "milosmap_report.done.ask"}) {
+            for (FormattedCharSequence line : font.split(Component.translatable(key), Math.min(w, 320))) {
+                g.centeredText(font, line, width / 2, y, 0xFFD6DEE6);
+                y += LINE;
+            }
+            y += 6;
+        }
     }
 
     @Override

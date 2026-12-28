@@ -47,14 +47,9 @@ public final class InboxFeature implements Feature {
 
     @Override
     public void commands(LiteralArgumentBuilder<FabricClientCommandSource> map) {
-        map.then(hidden("mail", () -> Members.role() != null).executes(ctx -> {
+        map.then(io.github.josuam.milosmap.commands.Cmd.quiet("mail").executes(ctx -> {
             MilosMapClient.requestMap("inbox");
             return 1;
         }));
-    }
-
-    @Override
-    public void help(MutableComponent text) {
-        if (Members.role() != null) text.append("\n").append(Component.translatable("milosmap_inbox.help"));
     }
 }

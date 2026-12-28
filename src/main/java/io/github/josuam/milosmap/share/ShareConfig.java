@@ -25,8 +25,6 @@ public final class ShareConfig {
     public static boolean enabled;
     /** Whether others see on the map where you are ({@code /map position}). */
     public static boolean position = true;
-    /** Whether what you see underground goes into the shared cave map. */
-    public static boolean caves = true;
     /** Ob der Standort bewusst gewählt wurde ({@code /map position}); nur dann bleibt „aus“ bestehen. */
     static boolean positionTold;
     /**
@@ -136,7 +134,6 @@ public final class ShareConfig {
         line = p.getProperty("line", "");
         enabled = Boolean.parseBoolean(p.getProperty("enabled", "false"));
         position = Boolean.parseBoolean(p.getProperty("position", "true"));
-        caves = Boolean.parseBoolean(p.getProperty("caves", "true"));
         positionTold = Boolean.parseBoolean(p.getProperty("positionTold"));
         // Mod 0.13.0 stellte den Standort versehentlich auf "aus" und speicherte positionTold nicht mehr.
         // Ein "aus" ohne dieses Malzeichen ist deshalb keine sicher bewusste Wahl: wieder einschalten;
@@ -179,7 +176,6 @@ public final class ShareConfig {
         p.setProperty("line", line);
         p.setProperty("enabled", String.valueOf(enabled));
         p.setProperty("position", String.valueOf(position));
-        p.setProperty("caves", String.valueOf(caves));
         p.setProperty("positionTold", String.valueOf(positionTold));
         p.setProperty("worlds", worlds);
         p.setProperty("maps", maps);

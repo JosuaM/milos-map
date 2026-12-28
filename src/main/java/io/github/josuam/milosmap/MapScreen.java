@@ -1,5 +1,6 @@
 package io.github.josuam.milosmap;
 
+import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.phys.Vec3;
 import io.github.josuam.milosmap.share.Members;
 import io.github.josuam.milosmap.core.Tracks;
@@ -605,16 +606,18 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
     protected void drawScreen(GuiGraphicsExtractor g, int mouseXNow, int mouseYNow) {
         int mx = mouseXNow, my = mouseYNow;
         MapStore store = MilosMapClient.store();
+        GuiStyle.collectTooltips();
         g.fill(0, 0, width, height, 0xFF0E1216);
         if (store == null) {
             // Without a world (from Mod Menu) there is only the window: sharing, settings and help.
-            String words = Minecraft.getInstance().level == null ? title.getString() : text("milos_map.screen.no_world");
+            String words = Minecraft.getInstance().level == null ? title.getString() : text(WorldGuard.looking() ? "milos_map.screen.checking_world" : "milos_map.screen.no_world");
             int free = panel.section() == null ? width : width - panel.width() - SidePanel.RAIL - 16;
             if (font.width(words) < free) g.centeredText(font, words, free / 2, height / 2, 0xFFFFFFFF);
             panel.draw(g, mx, my);
             search.setVisible(false);
             drawWidgets(g);
             drawRail(g, mx, my);
+            GuiStyle.flushTooltips(g);
             return;
         }
         String viewed = MilosMapClient.viewedLayer();
@@ -623,7 +626,7 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
         followPlayer(viewed);
 
         long started = System.nanoTime();
-        int blank = 0, coarse = 0;
+        int blank = 0, coarse = 0, building = 0;
         MapTextures.newFrame();
         MapTextures.pump(1_000_000L);
         double pixels = zoom * Minecraft.getInstance().getWindow().getGuiScale();
@@ -654,8 +657,13 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
             if (over != null) Compat.blit(g, over, x0, z0, size, size, MapTextures.OVERVIEW, MapTextures.OVERVIEW);
             if (tex == null) {
                 coarse++;
-                if (over == null) blank++;
-                if (over == null) g.fill(x0, z0, x0 + size, z0 + size, 0xFF1A2128);
+                building++;
+                if (over == null) {
+                    blank++;
+                    // Heller Rahmen: Hier kommt noch etwas, das ist kein schwarzes Loch.
+                    g.fill(x0, z0, x0 + size, z0 + size, 0xFF232C36);
+                    g.fill(x0 + 8, z0 + 8, x0 + size - 8, z0 + size - 8, 0xFF1A2128);
+                }
                 continue;
             }
             Compat.blit(g, tex.id(), x0, z0, size, size, tex.size(), tex.size());
@@ -666,6 +674,7 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
         }
 
         coarse += drawPieces(g, store, dimension, left, right, topEdge, bottomEdge, pixels);
+        noteLoading(building);
         BiomeLayer.drawBorders(g, dimension, left, right, topEdge, bottomEdge, anchorX, anchorZ, zoom);
         // Nacht auf der Karte: nur die Kartenbilder werden dunkler, Marker und Köpfe kommen danach. Wo etwas leuchtet
         // (Fackeln, Laternen, Lava), bleibt die Karte hell. Weit herausgezoomt wären die Lichter kleiner als ein Bildpunkt.
@@ -717,7 +726,8 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
         Minecraft mc = Minecraft.getInstance();
         if (mc.player != null && Names.dimensionOf(dimension).equals(Names.dimensionOf(MilosMapClient.currentLayer()))) {
             Vec3 here = mc.player.getPosition(mc.getDeltaTracker().getGameTimeDeltaPartialTick(false));
-            double hx = blockToScreenX(here.x), hz = blockToScreenZ(here.z);
+            double[] seenAt = raisedPlace(here.x, here.y, here.z);
+            double hx = blockToScreenX(seenAt[0]), hz = blockToScreenZ(seenAt[1]);
             int px = (int) Math.round(hx), pz = (int) Math.round(hz);
             g.pose().pushMatrix();
             g.pose().translate((float) (hx - px), (float) (hz - pz));
@@ -747,12 +757,16 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
         }
         panel.draw(g, mx, my);
         drawWidgets(g);
-        if (!wide) Features.each(feature -> feature.drawOver(g, this, mx, my));
+        // Breite Fenster (Postfach) lassen die Spalte rechts frei: Der Zeichnen-Knopf gehört dazu und bleibt stehen.
+        Features.each(feature -> {
+            if (!wide || feature instanceof DrawingFeature) feature.drawOver(g, this, mx, my);
+        });
         if (!wide) search.drawList(g, font, mx, my);
         drawRail(g, mx, my);
         drawMenu(g, mx, my);
         drawToast(g);
         if (edgeTooltip != null) GuiStyle.tooltip(g, font, edgeTooltip, mx + 8, my + 8, width, height);
+        GuiStyle.flushTooltips(g);
         Messung.karte(System.nanoTime() - started, blank, coarse);
     }
 
@@ -777,14 +791,18 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
     /** Wie breit der Vorschlag „Mit … verbinden“ ist; 0, solange es keinen gibt. */
     private int offerWidth() {
         String[] offer = offerRow();
-        return offer == null ? 0 : Math.max(MapSearch.WIDTH, font.width(SidePanel.text("milos_map.discover.website", offer[2])) + 30);
+        return offer == null ? 0 : Math.max(MapSearch.WIDTH, font.width(offerText(offer)) + 30);
     }
 
-    /** Der gefundene Verbindungsvorschlag; solange unverbunden ein dauerhafter zur Insel-Webseite. */
+    /** Der gefundene Verbindungsvorschlag; solange unverbunden sonst der Weg zur Seite „Verbinden“. */
     private static String[] offerRow() {
         String[] offer = Discovery.offer();
         if (offer != null) return offer;
-        return SharedMap.active() ? null : new String[] {null, null, "Insel"};
+        return SharedMap.active() ? null : new String[] {null, null, null};
+    }
+
+    private static String offerText(String[] offer) {
+        return offer[2] == null ? SidePanel.text("milos_map.discover.generic") : SidePanel.text("milos_map.discover.website", offer[2]);
     }
 
     private void drawOffer(GuiGraphicsExtractor g, int mx, int my) {
@@ -793,7 +811,7 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
         int y = height - MapSearch.BOTTOM - 20, w = offerWidth();
         GuiStyle.button(g, MapSearch.LEFT, y, w, 20, inside(mx, my, MapSearch.LEFT, y, w, 20), true);
         Icons.draw(g, "share", MapSearch.LEFT + 5, y + 4);
-        g.text(font, SidePanel.text("milos_map.discover.website", offer[2]), MapSearch.LEFT + 24, y + 6, GuiStyle.WHITE);
+        g.text(font, offerText(offer), MapSearch.LEFT + 24, y + 6, GuiStyle.WHITE);
     }
 
     private boolean clickOffer(double x, double y) {
@@ -806,10 +824,36 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
         return true;
     }
 
+    /** So viele Kacheln fehlen noch, und seit wann sich daran zuletzt etwas geändert hat. */
+    private int loading;
+    private long loadingSince, loadingMoved;
+
+    private void noteLoading(int missing) {
+        long now = System.currentTimeMillis();
+        if (missing != loading) loadingMoved = now;
+        if (loading == 0) loadingSince = now;
+        loading = missing;
+    }
+
+    /** Warum die Karte gerade noch nicht fertig aussieht; leer, wenn nichts zu erklären ist. */
+    private String mapState(String viewed) {
+        if (SharedMap.active()) {
+            String problem = SharedMap.problem();
+            if (!SharedMap.live()) return text(problem != null ? problem : "milos_map.screen.syncing");
+            if ("milos_map.shared.limit".equals(problem)) return text(problem);
+        }
+        long now = System.currentTimeMillis();
+        // Kurzes Nachladen beim Schieben sagt nichts; was sich nicht mehr bewegt, kommt auch nicht.
+        if (loading > 0 && now - loadingSince > 700 && now - loadingMoved < 5000) {
+            return Component.translatable("milos_map.screen.loading", loading).getString();
+        }
+        return Names.isCut(viewed) ? text("milos_map.screen.cut_hint") : "";
+    }
+
     private void drawBottomLine(GuiGraphicsExtractor g, int mx, int my, String viewed) {
         String statusText = MilosMapClient.renderLine().getString();
         Component guide = Guide.line();
-        String first = !statusText.isEmpty() ? statusText : guide != null ? guide.getString() : "";
+        String first = !statusText.isEmpty() ? statusText : guide != null ? guide.getString() : mapState(viewed);
         int color = !statusText.isEmpty() ? MilosMapClient.rendering ? 0xFFFFD060 : MilosMapClient.renderFailed ? 0xFFE0A0A0 : 0xFFA0D0A0
                 : guide != null ? 0xFFFF9090 : 0xFFB0C0D0;
         if (following != null) {
@@ -1066,6 +1110,27 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
             Relief3d.Mesh mesh = MESHES.get(meshKey(Math.floorDiv(x, meshSide), Math.floorDiv(z, meshSide)));
             return mesh == null ? 0 : mesh.over()[Math.floorMod(z, meshSide) * meshSide + Math.floorMod(x, meshSide)];
         });
+    }
+
+    /**
+     * Wo diese Stelle (mit Höhe) im räumlichen Bild steht: wie alles dort rückt sie von der Bildmitte nach außen, je höher sie über dem
+     * Grund liegt. Flach bleibt sie, wo sie ist.
+     */
+    private double[] raisedPlace(double x, double y, double z) {
+        var level = Minecraft.getInstance().level;
+        int bx = (int) Math.floor(x), bz = (int) Math.floor(z);
+        Relief3d.Mesh mesh = MESHES.get(meshKey(Math.floorDiv(bx, meshSide), Math.floorDiv(bz, meshSide)));
+        if (tilt <= 0 || mesh == null) return new double[] {x, z};
+        float over = mesh.over()[Math.floorMod(bz, meshSide) * meshSide + Math.floorMod(bx, meshSide)];
+        // Unter einem Dach oder in der Luft zählt deine Höhe, nicht die des obersten Blocks. Unter der Netherdecke sagt er nichts.
+        if (level != null && !level.dimensionType().hasCeiling()) {
+            int top = level.getHeight(Heightmap.Types.MOTION_BLOCKING, bx, bz);
+            String viewed = MilosMapClient.viewedLayer();
+            if (Names.isCut(viewed)) top = Math.min(top, Names.cutAt(viewed) + 1);
+            over += (float) (y - top);
+        }
+        float lift = Relief3d.lift(over, tilt);
+        return new double[] {x + (x - centerX) * lift, z + (z - centerZ) * lift};
     }
 
     /** Ganzer Block, auf den sich die Kacheln beim Zeichnen beziehen. */
@@ -1493,6 +1558,7 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
 
     private void drawRail(GuiGraphicsExtractor g, int mx, int my) {
         String tip = null;
+        int rowTip = -1;
         for (String id : RAIL) {
             int[] at = rail(id);
             PanelTab tab = tab(id);
@@ -1524,11 +1590,16 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
                 GuiStyle.iconButton(g, x, corner[1], symbol, hover, tab != null && panel.shows(tab));
                 if (tab != null) tab.decorate(g, x, corner[1]);
                 if (connect) connectionDot(g, x, corner[1]);
-                if (hover) tip = tab != null ? text(tab.titleKey())
-                        : text(connect ? "milos_map.share.title" : item.equals("stats") ? "milosmap_stats.menu" : "milos_map.button.gallery");
+                if (hover) {
+                    tip = tab != null ? text(tab.titleKey())
+                            : text(connect ? "milos_map.share.title" : item.equals("stats") ? "milosmap_stats.menu" : "milos_map.button.gallery");
+                    rowTip = x + ICON / 2;
+                }
             }
         }
-        if (tip != null) GuiStyle.tooltip(g, font, tip, mx - font.width(tip) - 12, my - 6, width, height);
+        if (tip == null) return;
+        if (rowTip >= 0) GuiStyle.tooltip(g, font, tip, rowTip - font.width(tip) / 2 - 4, corner[1] - 17, width, height);
+        else GuiStyle.tooltip(g, font, tip, mx - font.width(tip) - 12, my - 6, width, height);
     }
 
     /** Der Punkt am Symbol: grün, solange gesendet wird, gelb verbunden ohne Gebiet, grau aus. */
@@ -1562,6 +1633,9 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
     }
 
     private boolean clickRail(double x, double y) {
+        // Zeichnen aus einem breiten Fenster heraus: erst das Fenster schließen, die Werkzeuge kommen danach.
+        int[] draw = rail("draw");
+        if (draw != null && panel.section() != null && panel.section().wide() && inside(x, y, draw[0], draw[1], ICON, ICON)) panel.close();
         for (String id : RAIL) {
             int[] at = rail(id);
             if (at == null || id.equals("draw") || !inside(x, y, at[0], at[1], ICON, ICON)) continue;

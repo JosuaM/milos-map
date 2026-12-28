@@ -346,8 +346,14 @@ public final class PillarStore {
             }
         }
 
+        /** Räume und Höhlen: was du selbst gesehen hast, sonst was der Kartenserver noch kennt. */
+        private Raw ownInside(int n) {
+            Raw mine = found[shared ? 1 : 0][1];
+            return mine != null ? mine : found[n][1] != null ? found[n][1] : found[1 - n][1];
+        }
+
         private Run[] column(int n, int c) {
-            Raw outside = found[n][0], inside = found[n][1] != null ? found[n][1] : found[1 - n][1];
+            Raw outside = found[n][0], inside = ownInside(n);
             if (outside == null && found[n][1] == null) return null;
             Run[] a = outside == null ? Pillars.NONE : outside.column(c), b = inside == null ? Pillars.NONE : inside.column(c);
             return Pillars.merge(a, b);
@@ -367,7 +373,7 @@ public final class PillarStore {
             for (int n = 0; n < 2; n++) {
                 Raw outside = found[n][0], inside = found[n][1];
                 if (outside == null && inside == null) continue;
-                return walk.start(outside, inside != null ? inside : found[1 - n][1], (x & 15) << 4 | z & 15, y);
+                return walk.start(outside, ownInside(n), (x & 15) << 4 | z & 15, y);
             }
             return null;
         }

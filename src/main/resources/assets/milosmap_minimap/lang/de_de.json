@@ -30,5 +30,6 @@
   "milosmap_minimap.seed.usage": "/map seed <Zahl> trägt den Seed dieser Welt für die Schleim-Chunks ein, /map seed off vergisst ihn.",
   "milosmap_minimap.seed.saved": "Seed gespeichert, Schleim-Chunks sind an.",
   "milosmap_minimap.seed.off": "Seed vergessen.",
-  "key.milosmap_minimap.enlarge": "Minimap vergrößern (halten)"
+  "key.milosmap_minimap.enlarge": "Minimap vergrößern (halten)",
+  "milosmap_minimap.slime_tip": "Eigene Welt: nimmt ihren Seed. Auf einem Server: /map seed <Zahl> eingeben, wenn dir der Besitzer den Seed genannt hat. Die Mod sucht nie nach einem Seed."
 }

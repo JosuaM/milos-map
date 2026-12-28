@@ -306,14 +306,9 @@ public final class TrailFeature implements Feature {
 
     @Override
     public void commands(LiteralArgumentBuilder<FabricClientCommandSource> map) {
-        map.then(hidden("history", () -> true).executes(ctx -> {
+        map.then(io.github.josuam.milosmap.commands.Cmd.quiet("history").executes(ctx -> {
             MilosMapClient.requestMap("trail");
             return 1;
         }));
-    }
-
-    @Override
-    public void help(MutableComponent text) {
-        text.append("\n").append(Component.translatable("milosmap_trail.help"));
     }
 }

@@ -1,7 +1,13 @@
 {
   "milosmap_report.title": "Fehlerbericht",
-  "milosmap_report.intro": "Das wird gesendet. 7 Tage gespeichert, nur Team und Besitzer sehen es.",
-  "milosmap_report.note": "Deine Nachricht dazu (freiwillig): Was ist passiert?",
+  "milosmap_report.intro": "Geht an das Team der Insel. 7 Tage gespeichert.",
+  "milosmap_report.note": "Hier das Problem beschreiben:",
   "milosmap_report.send": "Senden",
-  "milosmap_report.collecting": "Wird zusammengestellt …"
+  "milosmap_report.collecting": "Wird zusammengestellt …",
+  "milosmap_report.hint": "Was ist passiert? (freiwillig)",
+  "milosmap_report.also": "Wird mitgeschickt:",
+  "milosmap_report.done": "Gesendet. Danke!",
+  "milosmap_report.done.who": "Team und Besitzer der Karte können deine Meldung lesen. Nach 7 Tagen wird sie gelöscht.",
+  "milosmap_report.done.mail": "Es kommt keine automatische Antwort. Hat das Team eine Frage, landet sie in deiner Post auf der Karte (Brief-Symbol rechts).",
+  "milosmap_report.done.ask": "Es kommt keine automatische Antwort. Für Rückfragen melde dich im Insel-Discord."
 }

@@ -535,7 +535,7 @@ public final class SelfTest {
         int[] seen = new int[Relief3d.Part.values().length];
         Relief3d.mesh(heights, kind, n, (x, z, part, depth) -> { seen[part.ordinal()]++; return 0; });
         require(seen[Relief3d.Part.FLOOR.ordinal()] == 25 && seen[Relief3d.Part.TRUNK.ordinal()] == 4 * 5, "floor and one trunk under a tree");
-        require(Relief3d.tilt(8, 1920, 1080) == 0 && Relief3d.tilt(12, 1920, 1080) > 0 && Relief3d.tilt(32, 3840, 2160) == Relief3d.tilt(16, 1920, 1080), "tilt by zoom");
+        require(Relief3d.tilt(6, 1920, 1080) == 0 && Relief3d.tilt(9, 1920, 1080) > 0 && Relief3d.tilt(32, 3840, 2160) == Relief3d.tilt(16, 1920, 1080), "tilt by zoom");
         // Von einer Mitte weit im Osten aus kippt das Dach nach Westen über den Boden daneben.
         double[] at = Relief3d.pointed(7.5, 15, 60, 15, 0.01f, 0, 6, (x, z) -> x < 0 || z < 0 || x >= n || z >= n ? 0 : house.over()[z * n + x]);
         require(at[0] >= 8 && at[0] < 20, "the pointer hits the leaning roof");

@@ -81,7 +81,13 @@ public final class Waypoints implements Feature {
     /** Vom Tastendruck für den Reiter: dieses Set aufgeklappt zeigen. */
     static String openSet;
 
-    private KeyMapping openKey, setKey;
+    private KeyMapping openKey;
+    private static KeyMapping setKey;
+
+    /** Die Taste für „gewähltes Set öffnen“, {@code null}: keine belegt. */
+    static Component setKeyName() {
+        return setKey == null || setKey.isUnbound() ? null : setKey.getTranslatedKeyMessage();
+    }
 
     // ----- Daten -------------------------------------------------------------------------------------------------------------
 
@@ -584,8 +590,14 @@ public final class Waypoints implements Feature {
         if (dimension == null || at.dragged() || ServerRules.blocked(ServerRules.Block.WAYPOINTS) || OwnPointsFeature.points() == null) return;
         Spot spot = at(view, at.screenX(), at.screenY());
         if (spot == null) {
-            menu.add("wp_here", Component.translatable("milosmap_waypoints.menu.here"), () -> {
-                pending = new Edit(null, dimension, at.blockX(), at.blockZ());
+            // Auf dem eigenen Kopf ist genau der Standort gemeint, dann kennt das Formular auch die Höhe.
+            var player = Minecraft.getInstance().player;
+            boolean self = player != null && dimension.equals(dimension())
+                    && Math.abs(view.screenX(player.getX()) - at.screenX()) <= NEAR + 2
+                    && Math.abs(view.screenZ(player.getZ()) - at.screenY()) <= NEAR + 2;
+            int x = self ? player.getBlockX() : at.blockX(), z = self ? player.getBlockZ() : at.blockZ();
+            menu.add("wp_here", Component.translatable(self ? "milosmap_waypoints.add_here" : "milosmap_waypoints.menu.here"), () -> {
+                pending = new Edit(null, dimension, x, z);
                 view.open("waypoints");
                 view.rebuild();
             });
@@ -707,8 +719,8 @@ public final class Waypoints implements Feature {
         return builder.buildFuture();
     }
 
-    private static LiteralArgumentBuilder<FabricClientCommandSource> named(String word, Consumer<String> run) {
-        return literal(word).executes(ctx -> {
+    private static com.mojang.brigadier.builder.ArgumentBuilder<FabricClientCommandSource, ?> named(String word, Consumer<String> run) {
+        return io.github.josuam.milosmap.commands.Cmd.quiet(word).executes(ctx -> {
             run.accept("");
             return 1;
         }).then(ClientCommands.argument("name", StringArgumentType.greedyString())
@@ -724,7 +736,7 @@ public final class Waypoints implements Feature {
         map.then(named("waypoints", Waypoints::waypoints));
         map.then(named("coords", Waypoints::coords));
         // Nur zum Anklicken im Chat.
-        map.then(literal("wp")
+        map.then(io.github.josuam.milosmap.commands.Cmd.quiet("wp")
                 .then(literal("xaero").then(ClientCommands.argument("point", StringArgumentType.word()).executes(ctx -> {
                     Points.Point point = point(StringArgumentType.getString(ctx, "point"));
                     if (point != null) ask(point);
@@ -745,10 +757,5 @@ public final class Waypoints implements Feature {
                                     live(StringArgumentType.getString(ctx, "kind"), StringArgumentType.getString(ctx, "id"), false);
                                     return 1;
                                 }))))));
-    }
-
-    @Override
-    public void help(MutableComponent text) {
-        text.append("\n").append(Component.translatable("milosmap_waypoints.help"));
     }
 }

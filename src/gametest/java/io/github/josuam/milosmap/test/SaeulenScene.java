@@ -176,7 +176,6 @@ final class SaeulenScene {
                 Settings.enabled = true;
                 Settings.view = true;
                 Settings.save();
-                ShareConfig.caves = true;
                 ShareClient.share(true, line);
             });
             ctx.waitFor(mc -> ShareClient.state() == Sender.State.CONNECTED && Members.role() != null, 1200);
@@ -195,10 +194,10 @@ final class SaeulenScene {
             ctx.waitTicks(5);
             double scale = ctx.computeOnClient(mc -> (double) mc.getWindow().getGuiScale());
             ctx.runOnClient(mc -> MapScreen.lookAt(x, z, 20 / scale));
-            ctx.waitFor(mc -> net(cx, cz, false) != null && net(cx, cz, true) != null, 1200);
+            ctx.waitFor(mc -> net(cx, cz, false) != null, 1200);
             String open = get(map + "/saeulen", null), member = get(map + "/saeulen", ctx.computeOnClient(mc -> Members.access().token()));
             System.out.println("[SaeulenScene] public " + open + "\n[SaeulenScene] member " + member);
-            if (inside(open) != 0 || inside(member) == 0) throw new AssertionError("Inside must be for members only");
+            if (inside(open) != 0 || inside(member) != 0) throw new AssertionError("Rooms and caves must never leave the computer");
             ctx.runOnClient(mc -> { MapStore.cutY(y + 26); MilosMapClient.pickLayer(Names.CUT); });
             shot(ctx, "saeulen-server-schnitt", 20 / scale, x, z);
             byte[] before = ctx.computeOnClient(mc -> net(cx, cz, false));

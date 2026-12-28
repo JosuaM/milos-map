@@ -13,6 +13,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.function.Consumer;
@@ -24,6 +25,7 @@ import net.minecraft.client.gui.components.PlayerFaceExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.Identifier;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.ResolvableProfile;
@@ -36,7 +38,9 @@ final class StatsScreen extends CompatScreen {
 
     private static final int ROW = 18, TOP = 62, BOTTOM = 30;
     private static final String[] KINDS = {"gesetzt", "abgebaut", "benutzt", "erlegt"};
-    private static final long[] LENGTHS = {3_600_000, 86_400_000, 7 * 86_400_000L, 30 * 86_400_000L};
+    /** Laufzeiten eines Events in Minuten; der Stats-Server nimmt bis zu 30 Tage. */
+    private static final int[] LENGTHS = {30, 60, 180, 360, 720, 1440, 2880, 4320, 10080, 20160, 43200};
+    private static final int SUGGESTIONS = 5, SUGGESTION = 16;
 
     /** Eine Zeile der Liste: Kopf oder Symbol, Text links, Wert rechts, Balken. */
     private record Row(String uuid, ItemStack icon, Component text, String right, float bar, Runnable click, boolean mine) {
@@ -58,7 +62,12 @@ final class StatsScreen extends CompatScreen {
     private String viewed = me;
     private boolean comparing, creating, sending;
     private Component status = Component.translatable("milosmap_stats.loading");
-    private int scroll, kind, length = 1;
+    private int scroll, kind, length = 5;
+    /** Darf dieses Konto Events anlegen? Ältere Server sagen dazu nichts: dann wie bisher. */
+    private boolean mayCreate = true;
+    /** Die Welt, deren Zahlen der Server führt. */
+    private String world = "";
+    private EditBox targetBox;
     private String eventName = "", eventTarget = "";
 
     StatsScreen(Screen parent) {
@@ -71,11 +80,18 @@ final class StatsScreen extends CompatScreen {
     void reload() {
         get("/uebersicht", answer -> {
             players = answer.getAsJsonArray("spieler");
+            if (answer.has("welt")) world = Text.plain(answer.get("welt").getAsString(), 40);
             status = null;
             build();
         });
         get("/events", answer -> {
             events = answer.getAsJsonArray("events");
+            boolean may = !answer.has("anlegen") || answer.get("anlegen").getAsBoolean();
+            if (may != mayCreate) {
+                mayCreate = may;
+                creating &= may;
+                if (width > 0) rebuild();
+            }
             build();
         });
     }
@@ -133,7 +149,7 @@ final class StatsScreen extends CompatScreen {
             });
         } else if (tab == Tab.EVENTS && creating) {
             form(x, w);
-        } else if (tab == Tab.EVENTS && event == null) {
+        } else if (tab == Tab.EVENTS && event == null && mayCreate) {
             button(Component.translatable("milosmap_stats.new_event"), x + w - 90, 41, 90, () -> {
                 creating = true;
                 String typed = Keep.get("event.target");
@@ -157,6 +173,47 @@ final class StatsScreen extends CompatScreen {
         return BuiltInRegistries.ITEM.getKey(mc.player.getMainHandItem().getItem()).getPath();
     }
 
+    private static Component duration(int minutes) {
+        if (minutes < 60) return Component.translatable("milosmap_stats.length.minutes", minutes);
+        if (minutes < 1440) return Component.translatable("milosmap_stats.length." + (minutes == 60 ? "hour" : "hours"), minutes / 60);
+        return Component.translatable("milosmap_stats.length." + (minutes == 1440 ? "day" : "days"), minutes / 1440);
+    }
+
+    /** Ein Block, Gegenstand oder Tier zum Vorschlagen: ID und Name in der Spielsprache. */
+    private record Target(Identifier id, String name) {}
+
+    /** Alles, was zur gewählten Art passt und das Getippte in ID oder Namen enthält; Anfangstreffer zuerst. */
+    private List<Target> targets(String typed) {
+        String query = typed.strip().toLowerCase(Locale.ROOT);
+        if (query.startsWith("minecraft:")) query = query.substring(10);
+        if (query.isEmpty()) return List.of();
+        List<Target> first = new ArrayList<>(), then = new ArrayList<>();
+        if (KINDS[kind].equals("erlegt")) {
+            for (var type : BuiltInRegistries.ENTITY_TYPE) add(first, then, query, BuiltInRegistries.ENTITY_TYPE.getKey(type), type.getDescription());
+        } else if (KINDS[kind].equals("benutzt")) {
+            for (var item : BuiltInRegistries.ITEM) add(first, then, query, BuiltInRegistries.ITEM.getKey(item), new ItemStack(item).getHoverName());
+        } else {
+            for (var block : BuiltInRegistries.BLOCK) add(first, then, query, BuiltInRegistries.BLOCK.getKey(block), block.getName());
+        }
+        first.addAll(then);
+        return first;
+    }
+
+    private static void add(List<Target> first, List<Target> then, String query, Identifier id, Component words) {
+        String path = id.getPath(), name = words.getString(), lower = name.toLowerCase(Locale.ROOT);
+        if (path.equals(query) || lower.equals(query)) first.add(0, new Target(id, name));
+        else if (path.startsWith(query.replace(' ', '_')) || lower.startsWith(query)) first.add(new Target(id, name));
+        else if (path.contains(query.replace(' ', '_')) || lower.contains(query)) then.add(new Target(id, name));
+    }
+
+    /** Die Vorschlagsliste unter dem Zielfeld; leer, wenn das Feld nicht dran ist oder schon genau passt. */
+    private List<Target> suggestions() {
+        if (!creating || targetBox == null || !targetBox.isFocused()) return List.of();
+        List<Target> found = targets(eventTarget);
+        if (!found.isEmpty() && found.get(0).id().getPath().equals(eventTarget.strip())) return List.of();
+        return found.size() > SUGGESTIONS ? found.subList(0, SUGGESTIONS) : found;
+    }
+
     private void form(int x, int w) {
         EditBox name = new EditBox(font, x + 4, TOP + 14, w - 8, 20, Component.translatable("milosmap_stats.event_name"));
         name.setMaxLength(60);
@@ -167,7 +224,7 @@ final class StatsScreen extends CompatScreen {
             Keep.put("event.name", v);
         });
         addRenderableWidget(name);
-        EditBox target = new EditBox(font, x + 4, TOP + 40, w - 8, 20, Component.translatable("milosmap_stats.event_target"));
+        EditBox target = targetBox = new EditBox(font, x + 4, TOP + 40, w - 8, 20, Component.translatable("milosmap_stats.event_target"));
         target.setMaxLength(60);
         target.setHint(Component.translatable("milosmap_stats.event_target"));
         target.setValue(eventTarget);
@@ -180,17 +237,36 @@ final class StatsScreen extends CompatScreen {
             kind = (kind + 1) % KINDS.length;
             rebuild();
         });
-        button(Component.translatable("milosmap_stats.event_length." + length), x + 8 + (w - 12) / 2, TOP + 66, (w - 12) / 2, () -> {
+        int right = x + 8 + (w - 12) / 2, half = (w - 12) / 2;
+        button(Component.literal("−"), right, TOP + 66, 20, () -> {
+            length = Math.max(0, length - 1);
+            rebuild();
+        }).active = length > 0;
+        button(duration(LENGTHS[length]), right + 22, TOP + 66, half - 44, () -> {
             length = (length + 1) % LENGTHS.length;
             rebuild();
         });
+        button(Component.literal("+"), right + half - 20, TOP + 66, 20, () -> {
+            length = Math.min(LENGTHS.length - 1, length + 1);
+            rebuild();
+        }).active = length < LENGTHS.length - 1;
         button(Component.translatable("milosmap_stats.create"), x + 4, TOP + 92, w - 8, this::create);
     }
 
     private void create() {
-        String target = eventTarget.strip().toLowerCase(java.util.Locale.ROOT).replace(' ', '_');
-        if (!target.isEmpty() && !target.contains(":")) target = "minecraft:" + target;
-        if (sending || eventName.isBlank() || !target.isEmpty() && !target.matches("[a-z0-9_.-]{1,30}:[a-z0-9_./-]{1,50}")) return;
+        if (sending || eventName.isBlank()) return;
+        String target = "";
+        if (!eventTarget.isBlank()) {
+            List<Target> found = targets(eventTarget);
+            String typed = eventTarget.strip().toLowerCase(Locale.ROOT).replace("minecraft:", "");
+            // Nur was es gibt: die ID oder der Name, sonst zählte das Event nie etwas.
+            if (found.isEmpty() || !found.get(0).id().getPath().equals(typed.replace(' ', '_'))
+                    && !found.get(0).name().toLowerCase(Locale.ROOT).equals(typed)) {
+                status = Component.translatable("milosmap_stats.unknown_target");
+                return;
+            }
+            target = found.get(0).id().toString();
+        }
         // Weizen setzt man als Körner: gezählt wird der Block, also heißt auch das Ziel wie der Block.
         var key = net.minecraft.resources.Identifier.tryParse(target);
         if (KINDS[kind].equals("gesetzt") && key != null && BuiltInRegistries.ITEM.getOptional(key).orElse(null) instanceof net.minecraft.world.item.BlockItem item) {
@@ -204,7 +280,7 @@ final class StatsScreen extends CompatScreen {
         body.add("ziele", targets);
         long now = stats.now();
         body.addProperty("von", now);
-        body.addProperty("bis", now + LENGTHS[length]);
+        body.addProperty("bis", now + LENGTHS[length] * 60_000L);
         sending = true;
         status = null;
         stats.send("/events", body, answer -> {
@@ -355,7 +431,8 @@ final class StatsScreen extends CompatScreen {
         JsonObject e = event.getAsJsonObject("event");
         if (e == null) return;
         rows.add(Row.heading(Component.literal(Text.plain(e.get("name").getAsString(), 60))));
-        rows.add(Row.heading(Component.literal(date(e.get("von").getAsLong()) + " – " + date(e.get("bis").getAsLong()))));
+        rows.add(Row.heading(Component.literal(date(e.get("von").getAsLong()) + " – " + date(e.get("bis").getAsLong())
+                + (e.has("welt") ? " · " + Text.plain(e.get("welt").getAsString(), 40) : ""))));
         JsonArray list = event.getAsJsonArray("spieler");
         if (list == null) return;
         long most = list.isEmpty() ? 1 : list.get(0).getAsJsonObject().get("wert").getAsLong(), total = 0;
@@ -421,7 +498,8 @@ final class StatsScreen extends CompatScreen {
     @Override
     protected void drawScreen(GuiGraphicsExtractor g, int mouseX, int mouseY) {
         int x = left(), w = panelWidth();
-        g.centeredText(font, title, width / 2, 7, GuiStyle.WHITE);
+        g.centeredText(font, Component.translatable("milosmap_stats.title_world",
+                world.isEmpty() ? Component.translatable("milosmap_stats.world.default") : Component.literal(world)), width / 2, 7, GuiStyle.WHITE);
         GuiStyle.panel(g, x, TOP, w, height - TOP - BOTTOM);
         if (tab == Tab.RANKS) g.centeredText(font, Labels.of(keys().get(chosen)), width / 2, 47, GuiStyle.ACCENT);
         if (!joined()) {
@@ -455,6 +533,18 @@ final class StatsScreen extends CompatScreen {
             g.text(font, row.right, x + w - 8 - font.width(row.right), y + 4, GuiStyle.WHITE);
         }
         drawWidgets(g);
+        List<Target> shown = suggestions();
+        if (shown.isEmpty()) return;
+        g.nextStratum();
+        int left = x + 4, top = TOP + 61;
+        GuiStyle.panel(g, left, top, w - 8, shown.size() * SUGGESTION + 4);
+        for (int i = 0; i < shown.size(); i++) {
+            int y = top + 2 + i * SUGGESTION;
+            if (mouseX >= left && mouseX < left + w - 8 && mouseY >= y && mouseY < y + SUGGESTION) g.fill(left + 2, y, left + w - 10, y + SUGGESTION, 0xFF303030);
+            ItemStack icon = Labels.icon(shown.get(i).id().toString());
+            if (!icon.isEmpty()) g.item(icon, left + 4, y);
+            g.text(font, shown.get(i).name(), left + 24, y + 4, GuiStyle.WHITE);
+        }
     }
 
     private static ResolvableProfile face(String uuid) {
@@ -464,6 +554,13 @@ final class StatsScreen extends CompatScreen {
 
     @Override
     public boolean mouseClicked(MouseButtonEvent click, boolean doubleClick) {
+        List<Target> shown = suggestions();
+        int top = TOP + 63, at = (int) Math.floor((click.y() - top) / SUGGESTION);
+        if (at >= 0 && at < shown.size() && click.y() >= top && click.x() >= left() + 4 && click.x() < left() + panelWidth() - 4) {
+            GuiStyle.clickSound();
+            targetBox.setValue(shown.get(at).id().getPath());
+            return true;
+        }
         int i = rowAt(click.x(), click.y());
         if (i >= 0 && rows.get(i).click != null && !creating) {
             GuiStyle.clickSound();

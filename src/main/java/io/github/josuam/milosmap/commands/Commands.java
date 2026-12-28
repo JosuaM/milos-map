@@ -33,10 +33,7 @@ public final class Commands {
     /** The help of a topic in the chat; {@code all} also lists what only some players have. */
     public static int help(String topic) {
         MutableComponent text = Component.translatable("milos_map.help." + topic);
-        if (topic.equals("all")) {
-            TeamCommands.helpRights(text);
-            Features.each(feature -> feature.help(text));
-        }
+        if (topic.equals("all")) TeamCommands.helpRights(text);
         MilosMapClient.chat(text);
         return 1;
     }

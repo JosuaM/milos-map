@@ -9,7 +9,8 @@ import net.minecraft.network.chat.Component;
 /** Asked when you open the map while it is switched off: the map costs some performance, so it is your choice. */
 public final class EnableScreen extends CompatScreen {
     public EnableScreen() {
-        super(Component.translatable("milos_map.enable.title"));
+        // Schon einmal verneint: dann steht da nur noch, wie es ist, statt wieder zu fragen.
+        super(Component.translatable(Settings.option("enable.declined", null) == null ? "milos_map.enable.title" : "milos_map.enable.off_title"));
     }
 
     @Override
@@ -19,7 +20,10 @@ public final class EnableScreen extends CompatScreen {
                 .bounds(x, y, w, 20).build());
         addRenderableWidget(Button.builder(Component.translatable("milos_map.settings.share"), b -> ShareClient.openScreen())
                 .bounds(x, y + 24, w, 20).build());
-        addRenderableWidget(Button.builder(Component.translatable("milos_map.enable.no"), b -> onClose())
+        addRenderableWidget(Button.builder(Component.translatable("milos_map.enable.no"), b -> {
+                    Settings.setOption("enable.declined", "yes");
+                    onClose();
+                })
                 .bounds(x, y + 48, w, 20).build());
     }
 
