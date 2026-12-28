@@ -1,5 +1,13 @@
 # Änderungen
 
+## 0.53.2
+**Fehlerbehebung**
+
+- Auf einfachen PCs bleibt das Spiel beim Zoomen auf der Karte deutlich flüssiger.
+- Nah herangezoomt kostet die Karte weniger Leistung, vor allem wenn sie stillsteht.
+- Beim ersten Start auf einer gemeinsamen Karte lädt sie im Hintergrund langsam nach, statt die Leitung zu füllen.
+- Der Höhenregler braucht nur noch halb so viel Speicher und ruckelt weniger.
+
 ## 0.53.1
 **Fehlerbehebung**
 

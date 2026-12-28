@@ -3,6 +3,8 @@ package io.github.josuam.milosmap;
 import com.mojang.blaze3d.platform.NativeImage;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.textures.FilterMode;
+import java.nio.ByteOrder;
+import java.nio.IntBuffer;
 import java.util.HashMap;
 import java.util.Map;
 import net.minecraft.client.Minecraft;
@@ -21,8 +23,7 @@ final class GpuImage implements AutoCloseable {
      */
     private static final Map<Integer, NativeImage> SHARED = new HashMap<>();
     private static final int SHARED_MOST = 1024;
-    private static final int KEPT_BYTES = SHARED_MOST * SHARED_MOST * 4;
-    private static byte[] rgba = new byte[0];
+    private static final int[] PART = new int[4096];
 
     GpuImage(Identifier id, String label, int width, int height, int[] argb) {
         this(id, label, width, height, argb, FilterMode.NEAREST);
@@ -58,22 +59,20 @@ final class GpuImage implements AutoCloseable {
     }
 
     /**
-     * The ARGB pixels in the transfer buffer: converted outside and copied into the native memory in one bulk, instead of
-     * hundreds of thousands of single pixel calls (several milliseconds of game thread per map tile).
+     * The ARGB pixels in the transfer buffer: converted outside and copied into the native memory in larger parts, instead of
+     * hundreds of thousands of single pixel calls (several milliseconds of game thread per map tile). {@code argb} may be longer than the picture.
      */
     private NativeImage filled(int[] argb) {
         NativeImage transfer = shared() ? SHARED.computeIfAbsent(width, side -> new NativeImage(side, side, false)) : new NativeImage(width, height, false);
-        int length = width * height * 4;
-        byte[] rgba = GpuImage.rgba.length >= length ? GpuImage.rgba : new byte[length];
-        if (length <= KEPT_BYTES) GpuImage.rgba = rgba; // auch die räumlichen Stücke, deren Höhe wechselt
-        for (int i = 0, j = 0; i < argb.length; i++, j += 4) {
-            int p = argb[i];
-            rgba[j] = (byte) (p >> 16);
-            rgba[j + 1] = (byte) (p >> 8);
-            rgba[j + 2] = (byte) p;
-            rgba[j + 3] = (byte) (p >>> 24);
+        IntBuffer to = transfer.getPixelBytes().order(ByteOrder.LITTLE_ENDIAN).asIntBuffer(); // je Punkt R, G, B, A
+        for (int at = 0, all = width * height; at < all; at += PART.length) {
+            int n = Math.min(PART.length, all - at);
+            for (int i = 0; i < n; i++) {
+                int p = argb[at + i];
+                PART[i] = p & 0xFF00FF00 | p >> 16 & 0xFF | (p & 0xFF) << 16;
+            }
+            to.put(PART, 0, n);
         }
-        transfer.getPixelBytes().put(rgba, 0, length);
         return transfer;
     }
 

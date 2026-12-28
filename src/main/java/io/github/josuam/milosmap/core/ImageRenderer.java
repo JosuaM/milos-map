@@ -9,6 +9,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.time.OffsetDateTime;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -282,9 +283,39 @@ public final class ImageRenderer {
 
         /**
          * Ein Stück mit Netz ({@link Relief3d}). Das Bild ist {@code blocks * px} breit: oben die flache Karte, nach einer Reihe Abstand die
-         * Kacheln für Wände, Böden und Stämme, {@code blocks} je Reihe.
+         * Kacheln für Wände, Böden und Stämme, {@code blocks} je Reihe. {@code argb} kann länger sein als das Bild.
          */
-        public record Raised(int[] argb, int width, int height, Relief3d.Mesh mesh, boolean unsure) {}
+        public record Raised(int[] argb, int width, int height, Relief3d.Mesh mesh, boolean unsure) {
+            /** Das Bild ist hochgeladen oder wird nicht mehr gebraucht: Sein Speicher dient dem nächsten. */
+            public void done() {
+                synchronized (SPARE) { if (mesh != null && SPARE.size() < SPARE_MOST) SPARE.addLast(argb); }
+            }
+        }
+
+        /** Bilder räumlicher Stücke zum Wiederverwenden, bis 6 MB groß: Beim Ziehen des Höhenreglers entstehen Hunderte in der Sekunde. */
+        private static final ArrayDeque<int[]> SPARE = new ArrayDeque<>();
+        private static final int SPARE_MOST = 8;
+
+        /** Mindestens so viele Bildpunkte, vorne mit {@code flat}, dahinter leer. */
+        private static int[] sheet(int[] flat, int length) {
+            int[] all = null;
+            synchronized (SPARE) {
+                for (var it = SPARE.iterator(); it.hasNext() && all == null; ) {
+                    int[] old = it.next();
+                    if (old.length < length || old.length > length * 2) continue;
+                    all = old;
+                    it.remove();
+                }
+                if (all == null && SPARE.size() == SPARE_MOST) SPARE.removeFirst(); // alle zu klein oder viel zu groß
+            }
+            if (all == null) all = new int[length + length / 8]; // die Zahl der Kacheln schwankt von Stück zu Stück
+            System.arraycopy(flat, 0, all, 0, flat.length);
+            Arrays.fill(all, flat.length, all.length, 0);
+            return all;
+        }
+
+        /** Die Karte ist zu: nichts davon behalten. */
+        public static void forgetSpare() { synchronized (SPARE) { SPARE.clear(); } }
 
         /** Wie {@link #draw}, dazu das Netz; {@code null}: abgebrochen. */
         public Raised raised(String layer, int x0, int z0, int blocks, int px, int shadow, int shadowLength, boolean lit, BooleanSupplier cancelled) {
@@ -333,7 +364,7 @@ public final class ImageRenderer {
             Sheet sheet = new Sheet(ground, x0, z0, px, stand, blocks);
             Relief3d.Mesh mesh = Relief3d.mesh(heights, kind, blocks, sheet, view == null ? null : sheet, terrain, cut ? cutY : Float.MAX_VALUE);
             int side = blocks * px, rows = (sheet.tiles.size() + blocks - 1) / blocks;
-            int[] all = Arrays.copyOf(flat, side * (side + (rows + 1) * px));
+            int[] all = sheet(flat, side * (side + (rows + 1) * px));
             for (int row = 0; row < px; row++) System.arraycopy(all, (side - 1) * side, all, (side + row) * side, side); // Abstand wie der Rand
             for (int t = 0; t < sheet.tiles.size(); t++) {
                 int[] tile = sheet.tiles.get(t);

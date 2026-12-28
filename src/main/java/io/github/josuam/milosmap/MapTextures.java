@@ -48,7 +48,10 @@ final class MapTextures {
     /** Side of a detailed piece in blocks from 8 pixels per block on; see {@link #pieceBlocks}. */
     private static final int PIECE = 32;
     /** Computing threads: the tiles of a view no longer wait for each other. */
-    private static final int THREADS = Math.max(2, Math.min(6, Runtime.getRuntime().availableProcessors() / 2));
+    private static final int THREADS = threads(Runtime.getRuntime().availableProcessors());
+
+    /** Bis vier Kerne nur einer: Zwei nähmen dem Spiel auf einem einfachen PC beim Zoomen die Hälfte der Bilder je Sekunde. */
+    private static int threads(int cores) { return cores <= 4 ? 1 : cores <= 6 ? 2 : Math.min(6, cores / 2); }
     /**
      * Reihenfolge der wartenden Aufträge: erst abgelegte Bilder holen (Millisekunden, die Karte ist sofort da), dann zeichnen,
      * was noch gar nicht zu sehen ist, zuletzt das auffrischen, was schon mit altem Stand im Bild liegt.
@@ -343,6 +346,8 @@ final class MapTextures {
         viewOpen = false;
         miniShown = Long.MAX_VALUE;
         VISIBLE.clear();
+        ImageRenderer.Piece.forgetSpare();
+        ReliefLayer.forget();
     }
 
     /** Das laufende oder gerade erst vergangene Bild zählt noch als sichtbar; so kostet ein Bildwechsel keine gültigen Aufträge. */
@@ -877,6 +882,7 @@ final class MapTextures {
                         e.cut = cut(layer);
                         e.unsure = image.unsure() ? skins : -1;
                     } finally {
+                        image.done();
                         e.loading = false;
                     }
                 });

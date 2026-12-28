@@ -81,6 +81,8 @@ public final class SharedMap {
     private static final long INDEX_MS = 10 * 60_000, IDLE_MS = 10_000, PING_MS = 50_000, FAILED_MS = 30_000;
     /** So oft werden die Kacheln im Blick auch ohne Neuigkeit durchgesehen (Wartezeiten nach Fehlern laufen ab). */
     private static final long LOOK_AGAIN_MS = 2_000;
+    /** Pause zwischen zwei Übersichtsbildern, die bei geschlossener Karte vorab kommen. */
+    private static final long AHEAD_MS = 1_000;
     private static final int LAUB = 0x59AE30;
 
     /** A player of the map, where they are and whether their client reports them as afk. */
@@ -99,7 +101,7 @@ public final class SharedMap {
         return point != null ? point : new Tracks.Point(player.x(), player.z());
     }
 
-    private record View(String layer, int fromX, int toX, int fromZ, int toZ, long at) {}
+    private record View(String layer, int fromX, int toX, int fromZ, int toZ, boolean open, long at) {}
 
     private static volatile Session session;
     private static ScheduledExecutorService worker;
@@ -210,11 +212,11 @@ public final class SharedMap {
     }
 
     /**
-     * Called by the map screen while it is open: what it shows, in tiles of 512 blocks. Only this is fetched.
+     * What is looked at, in tiles of 512 blocks. Only this is fetched. {@code open}: von der offenen Karte, sonst nur rund um dich.
      */
-    static void look(String layer, int fromX, int toX, int fromZ, int toZ) {
+    static void look(String layer, int fromX, int toX, int fromZ, int toZ, boolean open) {
         Session s = session;
-        if (s != null) s.view = new View(layer, fromX, toX, fromZ, toZ, System.currentTimeMillis());
+        if (s != null) s.view = new View(layer, fromX, toX, fromZ, toZ, open, System.currentTimeMillis());
     }
 
     /**
@@ -551,7 +553,7 @@ public final class SharedMap {
             }
             if (!built) {
                 save();
-                ahead(dimension, wanted);
+                ahead(dimension, wanted, v.open);
                 settled = at;
                 settledAt = now;
             }
@@ -566,11 +568,15 @@ public final class SharedMap {
         private Looked settled;
         private long settledAt;
 
+        /** Wann zuletzt bei geschlossener Karte ein Übersichtsbild vorab geholt wurde. */
+        private long aheadAt;
+
         /**
          * Vorab von der Webseite, sobald das Sichtbare da ist: die eingebauten Kacheln im Blick und die Übersichtsbilder der
          * Gebiete dieser Welt. Das zählt nicht zu den Anfragen an den Kartenserver und liegt danach auf der Platte.
+         * Bei geschlossener Karte kommen die Gebiete einzeln und langsam: Es sind Dutzende MB, und so lange wird gespielt.
          */
-        private void ahead(String dimension, List<int[]> wanted) throws IOException {
+        private void ahead(String dimension, List<int[]> wanted, boolean open) throws IOException {
             for (int[] r : wanted) {
                 for (int i = 0; i < 4; i++) {
                     if (fetching.size() >= MOST_AT_ONCE) return;
@@ -580,7 +586,8 @@ public final class SharedMap {
                 }
             }
             Worlds.World world = ShareClient.currentMapWorld();
-            if (world == null) return;
+            long now = System.currentTimeMillis();
+            if (world == null || !open && (!fetching.isEmpty() || now - aheadAt < AHEAD_MS)) return;
             for (var area : world.areas()) {
                 if (!dimension.endsWith(area.dimension())) continue;
                 int fromX = Math.floorDiv(Math.min(area.x1(), area.x2()), Region.SIZE), toX = Math.floorDiv(Math.max(area.x1(), area.x2()), Region.SIZE);
@@ -588,8 +595,13 @@ public final class SharedMap {
                 if ((long) (toX - fromX + 1) * (toZ - fromZ + 1) > MOST_OVERVIEWS_IN_VIEW) continue;
                 for (int rz = fromZ; rz <= toZ; rz++) {
                     for (int rx = fromX; rx <= toX; rx++) {
-                        if (fetching.size() >= MOST_AT_ONCE) return;
+                        int before = fetching.size();
+                        if (before >= MOST_AT_ONCE) return;
                         ensureOverview(dimension, rx, rz);
+                        if (!open && fetching.size() > before) {
+                            aheadAt = now;
+                            return;
+                        }
                     }
                 }
             }

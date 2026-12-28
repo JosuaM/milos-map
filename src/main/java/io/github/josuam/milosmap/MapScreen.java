@@ -981,7 +981,7 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
         if (!SharedMap.active() || width == 0) return;
         SharedMap.look(MilosMapClient.viewedLayer(),
                 Math.floorDiv((int) Math.floor(screenToBlockX(0)), Region.SIZE), Math.floorDiv((int) Math.floor(screenToBlockX(width)), Region.SIZE),
-                Math.floorDiv((int) Math.floor(screenToBlockZ(0)), Region.SIZE), Math.floorDiv((int) Math.floor(screenToBlockZ(height)), Region.SIZE));
+                Math.floorDiv((int) Math.floor(screenToBlockZ(0)), Region.SIZE), Math.floorDiv((int) Math.floor(screenToBlockZ(height)), Region.SIZE), true);
     }
 
     /**

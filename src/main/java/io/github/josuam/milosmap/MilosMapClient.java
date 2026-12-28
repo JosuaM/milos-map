@@ -449,7 +449,7 @@ public final class MilosMapClient implements ClientModInitializer {
             // itself what it is looking at.
             int rx = Math.floorDiv((int) Math.floor(mc.player.getX()), Region.SIZE);
             int rz = Math.floorDiv((int) Math.floor(mc.player.getZ()), Region.SIZE);
-            SharedMap.look(pickedLayer == null ? nearLayer() : viewedLayer(), rx - 1, rx + 1, rz - 1, rz + 1);
+            SharedMap.look(pickedLayer == null ? nearLayer() : viewedLayer(), rx - 1, rx + 1, rz - 1, rz + 1, false);
         }
         if (level == null || mc.player == null || !Settings.enabled || !Settings.view) return;
         WorldGuard.tick(mc, level);

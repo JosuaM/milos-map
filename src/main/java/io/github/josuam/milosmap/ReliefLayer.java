@@ -12,6 +12,10 @@ import net.minecraft.client.gui.render.TextureSetup;
 import net.minecraft.client.renderer.state.gui.GuiElementRenderState;
 import org.joml.Matrix3x2f;
 
+import java.util.Arrays;
+import java.util.Map;
+import java.util.WeakHashMap;
+
 /**
  * Zeichnet die Stücke der Karte räumlich ({@link Relief3d}). Die Oberfläche des Spiels kennt keine Tiefe: Deshalb kommt zuerst, was
  * weit von der Bildmitte weg ist, und was näher an ihr steht, deckt es zu. So auch die Reihenfolge der Stücke untereinander.
@@ -20,7 +24,24 @@ final class ReliefLayer {
     /** Wände, die auf dem Bildschirm schmaler sind, fallen weg (Bildpunkte). */
     private static final float THINNEST = 0.3f;
 
+    /** Je Fläche: acht Orte, vier Bildkanten, zwei Helligkeiten (0 bis 255). */
+    private static final int CORNERS = 14;
+    /** Die Flächen des Stücks, das gerade gerechnet wird; nur der Spielthread zeichnet. */
+    private static float[] sheet = new float[CORNERS * 1024];
+    private static int used;
+    /** Steht die Karte still, bleiben die gerechneten Flächen stehen: Sie je Bild neu zu rechnen kostet schwache PCs viel. */
+    private static final Map<Mesh, Still> STILL = new WeakHashMap<>();
+
+    private static final class Still {
+        private View view;
+        private int x, z;
+        private float[] corners;
+    }
+
     private ReliefLayer() {}
+
+    /** Die Karte ist zu. */
+    static void forget() { STILL.clear(); }
 
     /** {@code left} …: der sichtbare Ausschnitt; alles in Blöcken ab dem Anker der Karte, {@code tilt} aus {@link Relief3d#tilt}. */
     record View(float middleX, float middleZ, float tilt, float pixels, float left, float top, float right, float bottom) {}
@@ -51,6 +72,34 @@ final class ReliefLayer {
             implements GuiElementRenderState {
         @Override
         public void buildVertices(VertexConsumer out) {
+            Still still = STILL.computeIfAbsent(mesh, m -> new Still());
+            boolean same = view.equals(still.view) && x == still.x && z == still.z;
+            if (same && still.corners != null) {
+                emit(out, still.corners, still.corners.length);
+                return;
+            }
+            used = 0;
+            compute();
+            // Erst ab dem zweiten gleichen Bild: Beim Schieben wäre das Aufheben nur Arbeit.
+            still.corners = same ? Arrays.copyOf(sheet, used) : null;
+            still.view = view;
+            still.x = x;
+            still.z = z;
+            emit(out, sheet, used);
+        }
+
+        private void emit(VertexConsumer out, float[] c, int end) {
+            for (int i = 0; i < end; i += CORNERS) {
+                float u0 = c[i + 8], v0 = c[i + 9], u1 = c[i + 10], v1 = c[i + 11];
+                int color = 0xFF000000 | (int) c[i + 12] * 0x010101, below = 0xFF000000 | (int) c[i + 13] * 0x010101;
+                out.addVertexWith2DPose(pose, c[i], c[i + 1]).setUv(u0, v0).setColor(color);
+                out.addVertexWith2DPose(pose, c[i + 2], c[i + 3]).setUv(u0, v1).setColor(below);
+                out.addVertexWith2DPose(pose, c[i + 4], c[i + 5]).setUv(u1, v1).setColor(below);
+                out.addVertexWith2DPose(pose, c[i + 6], c[i + 7]).setUv(u1, v0).setColor(color);
+            }
+        }
+
+        private void compute() {
             int[] units = mesh.units();
             float mx = view.middleX - x, mz = view.middleZ - z;
             // Die Zeilen von beiden Rändern zur Mitte hin; in jeder ebenso die Oberseiten.
@@ -64,12 +113,12 @@ final class ReliefLayer {
                 if (upper) b = from; else a = to;
                 while (a < b) {
                     float west = mx - units[a * 4 + 2], east = units[(b - 1) * 4 + 1] - mx;
-                    unit(out, west >= east ? a++ : --b, mx, mz);
+                    unit(west >= east ? a++ : --b, mx, mz);
                 }
             }
         }
 
-        private void unit(VertexConsumer out, int unit, float mx, float mz) {
+        private void unit(int unit, float mx, float mz) {
             float[] q = mesh.quads();
             int blocks = mesh.blocks(), px = wide / blocks;
             float tilt = view.tilt, inset = 0.01f;
@@ -113,11 +162,24 @@ final class ReliefLayer {
                 u1 = (u1 - inset) / wide;
                 v0 = (v0 + inset) / high;
                 v1 = (v1 - inset) / high;
-                int color = 0xFF000000 | Math.round(q[i + 9] * 255) * 0x010101, below = 0xFF000000 | Math.round(q[i + 12] * 255) * 0x010101;
-                out.addVertexWith2DPose(pose, ax + x, az + z).setUv(u0, v0).setColor(color);
-                out.addVertexWith2DPose(pose, bx + x, bz + z).setUv(u0, v1).setColor(below);
-                out.addVertexWith2DPose(pose, cx + x, cz + z).setUv(u1, v1).setColor(below);
-                out.addVertexWith2DPose(pose, dx + x, dz + z).setUv(u1, v0).setColor(color);
+                if (used + CORNERS > sheet.length) sheet = Arrays.copyOf(sheet, sheet.length * 2);
+                float[] c = sheet;
+                int at = used;
+                c[at] = ax + x;
+                c[at + 1] = az + z;
+                c[at + 2] = bx + x;
+                c[at + 3] = bz + z;
+                c[at + 4] = cx + x;
+                c[at + 5] = cz + z;
+                c[at + 6] = dx + x;
+                c[at + 7] = dz + z;
+                c[at + 8] = u0;
+                c[at + 9] = v0;
+                c[at + 10] = u1;
+                c[at + 11] = v1;
+                c[at + 12] = Math.round(q[i + 9] * 255);
+                c[at + 13] = Math.round(q[i + 12] * 255);
+                used = at + CORNERS;
             }
         }
 

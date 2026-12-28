@@ -137,8 +137,9 @@ public final class SaeulenTempo {
                     for (int i = 0; i < 16; i++) {
                         var image = piece.raised(whole ? LAYER : cut, 128 + i % 4 * 32, 128 + i / 4 * 32, 32, px, 40, 100, true, () -> false);
                         var mesh = image.mesh();
-                        sum = sum * 31 + Arrays.hashCode(image.argb());
+                        sum = sum * 31 + Arrays.hashCode(Arrays.copyOf(image.argb(), image.width() * image.height()));
                         sum = sum * 31 + Arrays.hashCode(Arrays.copyOf(mesh.quads(), mesh.units()[mesh.unitCount() * 4] * Relief3d.Mesh.NUMBERS));
+                        image.done();
                     }
                     return sum;
                 });
@@ -147,7 +148,7 @@ public final class SaeulenTempo {
         int[] step = {0};
         time("Eine Stufe des Reglers, 15 Stücke im Blick", 1, () -> {
             MapStore.cutY(70 + step[0]++ % 24);
-            for (int i = 0; i < 15; i++) piece.raised(cut, 448 + i % 5 * 32, 480 + i / 5 * 32, 32, 16, 40, 100, true, () -> false);
+            for (int i = 0; i < 15; i++) piece.raised(cut, 448 + i % 5 * 32, 480 + i / 5 * 32, 32, 16, 40, 100, true, () -> false).done();
             return 0;
         });
         System.gc();
