@@ -320,7 +320,14 @@ loom {
             vmArg "-Dvergleich.mit=${mit}"
             // -Pjfr=<Datei>: womit die Threads ihre Zeit verbringen (danach: jfr view hot-methods <Datei>)
             if (findProperty('jfr')) vmArg "-XX:StartFlightRecording=filename=${findProperty('jfr')},settings=profile"
-            programArgs '--width', '1600', '--height', '900'
+            // -Pfenster=640x360: Der Grafikchip hat kaum etwas zu tun, die Bildrate zeigt dann den Prozessor. -Pkurz: nur stehen und fliegen.
+            def fenster = (findProperty('fenster') ?: '1600x900').toString().split('x')
+            programArgs '--width', fenster[0], '--height', fenster[1]
+            if (findProperty('kurz') != null) vmArg '-Dvergleich.kurz=true'
+        }
+        // -Pgrafik=opengl|vulkan: womit runVergleich und runClientGameTest zeichnen. Ohne Angabe wählt Minecraft (am Mac Vulkan).
+        if (findProperty('grafik')) {
+            matching { it.name in ['vergleich', 'clientGameTest'] }.configureEach { programArgs '--graphicsBackend', findProperty('grafik').toString() }
         }
     }
 }

@@ -43,7 +43,7 @@ import net.minecraft.world.level.material.Fluids;
 final class ChunkScanner {
     private static final long BUDGET_IDLE = 1_000_000L;   // 1 ms per tick for the quiet re-check
     private static final long BUDGET_NEW = 2_500_000L;    // 2.5 ms per tick while new chunks are waiting
-    private static final long BUDGET_BACKLOG = 6_000_000L; // 6 ms per tick on a large backlog (e.g. after teleporting)
+    private static final long BUDGET_BACKLOG = 3_500_000L; // 3.5 ms per tick on a large backlog (e.g. after teleporting)
     private static final int BACKLOG_FROM = 24;           // this many waiting chunks count as a backlog
     /** Chunks um den Spieler, die der Rundgang höchstens umfasst. */
     private static final int ROUND_RADIUS = 32;

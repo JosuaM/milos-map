@@ -380,6 +380,8 @@ public final class MilosMapClient implements ClientModInitializer {
         return true;
     }
 
+    private static String rawKey, safeKey;
+
     /** Folder name of the current world: server address or single-player world name, made safe for file systems. */
     private static String worldKeyOf(Minecraft mc) {
         ServerData server = mc.getCurrentServer();
@@ -393,7 +395,12 @@ public final class MilosMapClient implements ClientModInitializer {
         } else {
             return "";
         }
-        return raw.replaceAll("[^A-Za-z0-9_.-]", "_");
+        // Gefragt wird in jedem Tick und bei jedem geladenen Chunk.
+        if (!raw.equals(rawKey)) {
+            safeKey = raw.replaceAll("[^A-Za-z0-9_.-]", "_");
+            rawKey = raw;
+        }
+        return safeKey;
     }
 
     /** Ob die Aufnahme im letzten Tick lief. Sonst sind ihr vielleicht Änderungen entgangen. */

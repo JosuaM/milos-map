@@ -5,6 +5,7 @@ import io.github.josuam.milosmap.daynight.DayNightFeature;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.network.chat.Component;
+import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.util.Util;
 import net.minecraft.world.level.LightLayer;
 import io.github.josuam.milosmap.MilosMapClient;
@@ -32,6 +33,9 @@ public final class MinimapRenderer {
     private static final int RIM_DARK = 0xFF101010, RIM_LIGHT = 0xFFC6C6C6;
 
     private static boolean drawn;
+    /** Die Zeilen darunter, wie sie zuletzt dastanden, und ihre fertige Schrift. */
+    private static List<String> written = List.of();
+    private static List<FormattedCharSequence> texts = List.of();
 
     private MinimapRenderer() {}
 
@@ -189,7 +193,7 @@ public final class MinimapRenderer {
         for (int rz = Math.floorDiv((int) Math.floor(top), Region.SIZE); rz <= Math.floorDiv((int) Math.floor(bottom), Region.SIZE); rz++) {
             for (int rx = Math.floorDiv((int) Math.floor(left), Region.SIZE); rx <= Math.floorDiv((int) Math.floor(right), Region.SIZE); rx++) {
                 float tx = view.x(rx * (double) Region.SIZE), ty = view.z(rz * (double) Region.SIZE);
-                MapBridge.Tile tile = MapBridge.tile(store, layer, rx, rz, lod);
+                MapBridge.Tile tile = MapBridge.tile(store, layer, rx, rz, lod, pixels >= 1.5);
                 Identifier over = MapBridge.overview(layer, rx, rz, pixels <= 2 || tile == null);
                 if (over != null) Geometry.image(g, over, tx, ty, side, side, shape, bounds);
                 if (tile == null) continue;
@@ -319,7 +323,11 @@ public final class MinimapRenderer {
         int top = Math.round(y + size) + 2;
         if (top + words.size() * 12 > g.guiHeight()) top = Math.round(y) - words.size() * 12;
         Font font = mc.font;
-        for (String line : words) {
+        if (!words.equals(written)) {
+            written = words;
+            texts = words.stream().map(line -> Component.literal(line).getVisualOrderText()).toList();
+        }
+        for (FormattedCharSequence line : texts) {
             int w = font.width(line) + 6;
             int left = Math.max(2, Math.min(g.guiWidth() - w - 2, Math.round(x + size / 2) - w / 2));
             g.fill(left, top, left + w, top + 11, 0xA0101820);

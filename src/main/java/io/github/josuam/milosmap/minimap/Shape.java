@@ -58,7 +58,9 @@ public final class Shape {
 
     /** Behält die Seite, auf der {@code sign * (Koordinate - at) >= 0} ist. */
     private static float[] half(float[] points, int axis, float at, int sign) {
-        int n = points.length / 2;
+        int n = points.length / 2, kept = 0;
+        while (kept < n && sign * (points[2 * kept + axis] - at) >= 0) kept++;
+        if (kept == n) return points; // meist liegt die ganze Fläche auf dieser Seite
         float[] out = new float[(n + 2) * 2];
         int count = 0;
         for (int i = 0; i < n; i++) {

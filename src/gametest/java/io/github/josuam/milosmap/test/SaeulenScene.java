@@ -94,6 +94,7 @@ final class SaeulenScene {
         fill(run, -40, 0, -30, 40, 19, 30, "stone");
         fill(run, -40, 20, -30, 40, 22, 30, "dirt");
         fill(run, -40, 23, -30, 40, 23, 30, "grass_block");
+        fill(run, -20, 23, -10, -8, 23, 0, "dirt"); // unter dem Haus würde Gras von selbst zu Erde, mitten in der Prüfung
         // Haus: Steinziegel, Fachwerk, Glasfenster, Satteldach aus Treppen, Keller.
         fill(run, -20, 24, -10, -8, 27, 0, "stone_bricks hollow");
         fill(run, -20, 28, -10, -8, 31, 0, "spruce_planks hollow");

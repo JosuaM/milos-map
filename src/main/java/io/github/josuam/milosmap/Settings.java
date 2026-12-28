@@ -95,6 +95,8 @@ public final class Settings {
     public static volatile String autojoin = "";
     /** Choices of single parts of the mod, so that a new one needs no field here ({@link #setOption}). */
     private static final Map<String, String> options = new TreeMap<>();
+    /** Steigt mit jeder Änderung: Was in jedem Bild gefragt wird, liest seine Wahl nur dann neu. */
+    private static volatile int optionsRevision;
     /** The small status lines in the game. */
     public static volatile boolean hud = true;
     /** The map in the game: records what you see and shows it. Off until you say yes; sharing works without it. */
@@ -171,6 +173,7 @@ public final class Settings {
         autojoin = p.getProperty("autojoin", "").trim();
         options.clear();
         for (String key : p.stringPropertyNames()) if (key.startsWith("opt.")) options.put(key.substring(4), p.getProperty(key));
+        optionsRevision++;
         presets.clear();
         presets.addAll(presetsOf(p));
     }
@@ -269,10 +272,13 @@ public final class Settings {
         return options.getOrDefault(key, fallback);
     }
 
+    public static int optionsRevision() { return optionsRevision; }
+
     /** {@code null} forgets the choice. */
     public static synchronized void setOption(String key, String value) {
         if (value == null) options.remove(key);
         else options.put(key, value);
+        optionsRevision++;
         save();
     }
 

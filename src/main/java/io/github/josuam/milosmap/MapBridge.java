@@ -61,8 +61,9 @@ public final class MapBridge {
         return MapTextures.pieceBlocks(px);
     }
 
-    public static Tile tile(MapStore store, String layer, int rx, int rz, int lod) {
-        MapTextures.Tex tex = MapTextures.get(store, layer, rx, rz, lod);
+    /** {@code covered}: Darüber liegen die scharfen Stücke. */
+    public static Tile tile(MapStore store, String layer, int rx, int rz, int lod, boolean covered) {
+        MapTextures.Tex tex = MapTextures.get(store, layer, rx, rz, lod, covered);
         return tex == null ? null : new Tile(tex.id(), tex.size());
     }
 

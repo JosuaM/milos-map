@@ -81,6 +81,8 @@ final class MapTextures {
     }
     /** Ein Bild, das nur wegen neuer Blöcke veraltet ist, wird höchstens so oft neu gezeichnet (Felder, Wasser, Live-Änderungen). */
     private static final long REDRAW_PAUSE = 1_500_000_000L;
+    /** Dasselbe für ein Bild, das unter scharfen Stücken liegt oder nur vorgewärmt wird. Es ganz neu zu rechnen ist beim Fliegen der größte Posten der Bildfäden. */
+    private static final long COVERED_PAUSE = 6_000_000_000L;
     /** Side of an overview image in pixels (the website's picture has 1024; it is shown far out only). */
     static final int OVERVIEW = 256;
 
@@ -400,14 +402,17 @@ final class MapTextures {
     }
 
     /** The texture of a map tile, or one of the same tile in another resolution while this one is still being computed. Call on the game thread only. */
-    static Tex get(MapStore store, String dimension, int rx, int rz, int lod) {
+    static Tex get(MapStore store, String dimension, int rx, int rz, int lod) { return get(store, dimension, rx, rz, lod, false); }
+
+    /** {@code covered}: Scharfe Stücke liegen darüber, dann genügt es, das Bild seltener aufzufrischen. */
+    static Tex get(MapStore store, String dimension, int rx, int rz, int lod, boolean covered) {
         Key key = new Key(dimension, rx, rz, lod, 0);
         seen(key);
         if (lod < 4 && !ENTRIES.containsKey(key)) peekCoarse(store, dimension, rx, rz);
         Entry e = ENTRIES.computeIfAbsent(key, k -> new Entry());
         e.lastUsed = ++clock;
         takeOver(e);
-        if (prepare(store, key, e)) {
+        if (prepare(store, key, e, covered ? COVERED_PAUSE : REDRAW_PAUSE)) {
             int gen = generation;
             Minecraft mc = Minecraft.getInstance();
             long number = JOB_NUMBER.incrementAndGet();
@@ -473,7 +478,8 @@ final class MapTextures {
         Key key = new Key(dimension, rx, rz, lod, 0);
         Entry e = ENTRIES.computeIfAbsent(key, k -> new Entry());
         e.lastUsed = ++clock;
-        if (prepare(store, key, e)) {
+        // Niemand sieht hin: Öffnet sich die Karte, frischt sie ein älteres Bild sofort selbst auf.
+        if (prepare(store, key, e, COVERED_PAUSE)) {
             e.requestedAt = 0; // nobody waits for a warmed tile: it must not count as the time a visible piece takes
             int gen = generation;
             Minecraft mc = Minecraft.getInstance();
@@ -556,11 +562,11 @@ final class MapTextures {
      * Whether the entry has to be (re)computed; if so {@link Entry#loading} is set and the caller submits the task.
      * Game thread.
      */
-    private static boolean prepare(MapStore store, Key key, Entry e) {
+    private static boolean prepare(MapStore store, Key key, Entry e, long pause) {
         long now = System.nanoTime();
         wake(store, key, e, now);
         int look = Settings.look();
-        boolean outdated = !e.loading && !e.empty && now - e.computedAt > REDRAW_PAUSE && outOfDate(store, key, e)
+        boolean outdated = !e.loading && !e.empty && now - e.computedAt > pause && outOfDate(store, key, e)
                 || e.id != null && (e.look != look || e.cut != cut(key.dimension()));
         if (e.loading || !(e.stale || !e.empty && (e.id == null || outdated))) return false;
         e.loading = true;

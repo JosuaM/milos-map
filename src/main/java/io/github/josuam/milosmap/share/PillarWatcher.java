@@ -22,6 +22,7 @@ import java.util.Arrays;
 import java.util.Base64;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
 import java.util.Iterator;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -210,21 +211,9 @@ public final class PillarWatcher {
                 return new Job(dim, cx - AROUND - 1, cz - AROUND - 1, 2 * AROUND + 3, targets, new Eye(px, py, pz, SIGHT));
             }
         }
-        long best = Long.MAX_VALUE, first = 0;
-        for (var it = due.entrySet().iterator(); it.hasNext();) {
-            var e = it.next();
-            if (e.getValue() > now) continue;
-            int x = (int) (e.getKey() >> 32), z = (int) (long) e.getKey(), far = Math.max(Math.abs(x - cx), Math.abs(z - cz));
-            if (far > NEAR) continue;
-            if (!surrounded(x, z)) { // kommt mit dem fehlenden Nachbarn wieder
-                it.remove();
-                done.remove(e.getKey());
-                continue;
-            }
-            if (far < best) { best = far; first = e.getKey(); }
-        }
-        if (best == Long.MAX_VALUE) return null;
-        int fx = Math.floorDiv((int) (first >> 32), FIELD) * FIELD, fz = Math.floorDiv((int) first, FIELD) * FIELD;
+        Long first = nearest(cx, cz, now);
+        if (first == null) return null;
+        int fx = Math.floorDiv((int) (first >> 32), FIELD) * FIELD, fz = Math.floorDiv((int) (long) first, FIELD) * FIELD;
         Set<Long> targets = new HashSet<>();
         for (int x = fx; x < fx + FIELD; x++) {
             for (int z = fz; z < fz + FIELD; z++) {
@@ -245,6 +234,24 @@ public final class PillarWatcher {
             z1 = Math.max(z1, (int) k);
         }
         return new Job(dim, x0 - 1, z0 - 1, Math.max(x1 - x0, z1 - z0) + 3, targets, null);
+    }
+
+    /** Der nächste fällige Chunk um dich, Ring für Ring: Wartende gibt es beim Fliegen Hunderte, die meisten zu weit weg. */
+    private static Long nearest(int cx, int cz, long now) {
+        if (due.isEmpty()) return null;
+        for (int far = 0; far <= NEAR; far++) {
+            for (int x = cx - far; x <= cx + far; x++) {
+                for (int z = cz - far; z <= cz + far; z += x == cx - far || x == cx + far ? 1 : 2 * far) {
+                    long k = key(x, z);
+                    Long at = due.get(k);
+                    if (at == null || at > now) continue;
+                    if (surrounded(x, z)) return k;
+                    due.remove(k); // kommt mit dem fehlenden Nachbarn wieder
+                    done.remove(k);
+                }
+            }
+        }
+        return null;
     }
 
     private static LevelChunk loaded(int cx, int cz) { return level.getChunkSource().getChunkNow(cx, cz); }
@@ -316,7 +323,22 @@ public final class PillarWatcher {
         return out;
     }
 
+    /** Jede Blockart eines Abschnitts, aus seiner Liste statt aus allen 4096 Blöcken. Sie darf eine zu viel nennen (gerade abgebaut). */
+    private static void kinds(PalettedContainer<BlockState> section, java.util.function.Consumer<BlockState> each) {
+        boolean[] listed = {false};
+        section.maybeHas(state -> {
+            listed[0] = true;
+            each.accept(state);
+            return false;
+        });
+        // Sehr bunte Abschnitte führen keine eigene Liste.
+        if (!listed[0]) section.getAll(each);
+    }
+
     // ----- Ein Auftrag ------------------------------------------------------------------------------------------------------------
+
+    /** Der Ausschnitt eines Auftrags, mehrere Megabyte: Der eine Arbeitsfaden nimmt ihn immer wieder. */
+    private static char[] cells = new char[0];
 
     private static final class Job {
         final String dim;
@@ -329,6 +351,8 @@ public final class PillarWatcher {
         final int bottom = level.getMinY();
         final List<PalettedContainer<BlockState>[]> chunks = new ArrayList<>();
         int highest = Integer.MIN_VALUE, lowest = Integer.MAX_VALUE;
+        /** Die Höhen sind bekannt: Abgezogen wird erst ab {@link #floor}, denn der meiste Boden liegt tiefer. */
+        private boolean[] measured;
         /** Es fehlen noch Blockarten: Der Spielthread sieht sie an und schickt den Auftrag dann weiter. */
         volatile boolean waits;
 
@@ -347,26 +371,42 @@ public final class PillarWatcher {
         @SuppressWarnings("unchecked")
         void snap() {
             long start = System.nanoTime();
+            if (measured == null) measure();
+            int from = highest == Integer.MIN_VALUE ? 0 : floor() - bottom >> 4;
             do {
                 int n = chunks.size();
-                LevelChunk chunk = loaded(cx + n % wide, cz + n / wide);
+                // Erst nach dem Messen geladen: Seine Höhen fehlen, er zählt noch als nicht da.
+                LevelChunk chunk = measured[n] ? loaded(cx + n % wide, cz + n / wide) : null;
                 if (chunk == null) {
                     chunks.add(null);
                     without(cx + n % wide, cz + n / wide);
                     continue;
                 }
-                for (int i = 0; i < 256; i++) {
+                LevelChunkSection[] sections = chunk.getSections();
+                PalettedContainer<BlockState>[] copy = new PalettedContainer[sections.length];
+                for (int s = from; s < sections.length; s++) if (!sections[s].hasOnlyAir()) copy[s] = sections[s].getStates().copy();
+                chunks.add(copy);
+            } while (snapping() && System.nanoTime() - start < SNAP_NANOS);
+            if (!snapping()) work();
+        }
+
+        private void measure() {
+            measured = new boolean[wide * wide];
+            for (int n = 0; n < wide * wide; n++) {
+                LevelChunk chunk = loaded(cx + n % wide, cz + n / wide);
+                measured[n] = chunk != null;
+                for (int i = 0; chunk != null && i < 256; i++) {
                     int h = chunk.getHeight(Heightmap.Types.WORLD_SURFACE, i & 15, i >> 4);
                     if (h <= bottom) continue;
                     highest = Math.max(highest, h);
                     lowest = Math.min(lowest, h);
                 }
-                LevelChunkSection[] sections = chunk.getSections();
-                PalettedContainer<BlockState>[] copy = new PalettedContainer[sections.length];
-                for (int s = 0; s < sections.length; s++) if (!sections[s].hasOnlyAir()) copy[s] = sections[s].getStates().copy();
-                chunks.add(copy);
-            } while (snapping() && System.nanoTime() - start < SNAP_NANOS);
-            if (!snapping()) work();
+            }
+        }
+
+        /** Die unterste Höhe, die dieser Auftrag ansieht. */
+        private int floor() {
+            return Math.max(bottom, eye == null ? lowest - DEEP : Math.min(eye.y(), lowest) - (eye.y() < lowest ? BELOW : DEEP));
         }
 
         /** Dieser Chunk ist inzwischen weg: Er und seine Nachbarn kommen dran, wenn er wieder da ist. */
@@ -393,7 +433,7 @@ public final class PillarWatcher {
                     // Neue Blockarten lernt der Spielthread in kleinen Portionen kennen; so lange wartet der Auftrag.
                     Known now = known;
                     Set<BlockState> missing = new HashSet<>();
-                    for (var chunk : chunks) if (chunk != null) for (var section : chunk) if (section != null) section.getAll(s -> { if (!now.cells.containsKey(s)) missing.add(s); });
+                    for (var chunk : chunks) if (chunk != null) for (var section : chunk) if (section != null) kinds(section, s -> { if (!now.cells.containsKey(s)) missing.add(s); });
                     if (!missing.isEmpty()) {
                         unknown.addAll(missing);
                         waits = true;
@@ -412,12 +452,15 @@ public final class PillarWatcher {
         }
 
         private void compute(Known known) {
-            int y0 = Math.max(bottom, eye == null ? lowest - DEEP : Math.min(eye.y(), lowest) - (eye.y() < lowest ? BELOW : DEEP));
+            int y0 = floor();
             int high = highest + 2 - y0, side = wide * 16;
-            char[] all = new char[side * side * high];
+            int size = side * side * high;
+            if (cells.length < size) cells = new char[size];
+            else Arrays.fill(cells, 0, size, (char) 0);
+            char[] all = cells;
             boolean[] missing = new boolean[side * side];
             List<Cell> palette = new ArrayList<>(List.of(Cell.AIR));
-            Map<BlockState, Character> numbers = new HashMap<>();
+            Map<BlockState, Character> numbers = new IdentityHashMap<>();
             Map<Cell, Character> same = new HashMap<>(Map.of(Cell.AIR, (char) 0));
             for (int n = 0; n < chunks.size(); n++) {
                 int ox = n % wide * 16, oz = n / wide * 16;

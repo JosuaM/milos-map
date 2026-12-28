@@ -130,6 +130,10 @@ public final class Vergleich implements ClientModInitializer {
         STEPS.add(mc -> report(mc, "fliegen"));
         then(40, mc -> {});
         measure("danach stehen", 80);
+        if (Boolean.getBoolean("vergleich.kurz")) {
+            then(0, mc -> mc.stop());
+            return;
+        }
         then(0, mc -> { mc.gui.setScreen(null); start(); key(mc); });
         then(60, mc -> {});
         STEPS.add(mc -> report(mc, "Karte öffnen (3 s)"));

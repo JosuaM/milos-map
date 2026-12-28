@@ -1,5 +1,12 @@
 # Änderungen
 
+## 0.53.4
+**Fehlerbehebung**
+
+- Beim Fliegen arbeitet die Karte im Hintergrund deutlich weniger und braucht weniger Arbeitsspeicher nebenbei.
+- Die Minimap kostet weniger Leistung.
+- Das Spielprotokoll wird nicht mehr mit Meldungen über gesendete Blöcke gefüllt.
+
 ## 0.53.3
 **Fehlerbehebung**
 

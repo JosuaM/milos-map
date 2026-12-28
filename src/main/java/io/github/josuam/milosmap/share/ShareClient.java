@@ -926,7 +926,7 @@ public final class ShareClient {
 
             @Override
             public void sent(int columns, long millis) {
-                MilosMapClient.LOG.info("Sent {} changed column(s), {} ms after the change", columns, millis);
+                MilosMapClient.LOG.debug("Sent {} changed column(s), {} ms after the change", columns, millis);
                 Minecraft.getInstance().execute(() -> {
                     if (sender != self[0]) return;
                     Messung.sync(columns, millis);
