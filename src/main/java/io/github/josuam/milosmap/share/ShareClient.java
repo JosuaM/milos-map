@@ -1,5 +1,6 @@
 package io.github.josuam.milosmap.share;
 
+import io.github.josuam.milosmap.Messung;
 import io.github.josuam.milosmap.SharedMap;
 import io.github.josuam.milosmap.MilosMapClient;
 import io.github.josuam.milosmap.biome.Biomes;
@@ -14,6 +15,7 @@ import io.github.josuam.milosmap.share.core.Sender;
 import io.github.josuam.milosmap.share.core.Stock;
 import io.github.josuam.milosmap.share.core.Worlds;
 import io.github.josuam.milosmap.Settings;
+import io.github.josuam.milosmap.update.Updater;
 import com.google.gson.JsonObject;
 import java.io.IOException;
 import java.lang.ref.WeakReference;
@@ -237,7 +239,7 @@ public final class ShareClient {
             Discovery.reset();
             if (joined == handler.getConnection()) return;
             joined = handler.getConnection();
-            io.github.josuam.milosmap.update.Updater.joined();
+            Updater.joined();
             release = null;
             freshWorlds.clear();
             askAt = 0;
@@ -927,7 +929,7 @@ public final class ShareClient {
                 MilosMapClient.LOG.info("Sent {} changed column(s), {} ms after the change", columns, millis);
                 Minecraft.getInstance().execute(() -> {
                     if (sender != self[0]) return;
-                    io.github.josuam.milosmap.Messung.sync(columns, millis);
+                    Messung.sync(columns, millis);
                     if (millis >= 0) {
                         lastMillis = millis;
                     }
@@ -964,7 +966,7 @@ public final class ShareClient {
         sender = self[0];
         ChangeWatcher.watch(outbox, here);
         tempo();
-        io.github.josuam.milosmap.Messung.connecting();
+        Messung.connecting();
         sender.start();
     }
 
@@ -997,8 +999,8 @@ public final class ShareClient {
         MilosMapClient.LOG.info("Map sharing: {} ({})", now, detail);
         switch (now) {
             case CONNECTED -> {
-                io.github.josuam.milosmap.Messung.connected();
-                io.github.josuam.milosmap.update.Updater.connected();
+                Messung.connected();
+                Updater.connected();
             }
             case CONNECTING, UNREACHABLE, MAP_FULL, REFUSED_DATA, NO_CERTIFICATE, CERTIFICATE_EXPIRED, TOO_MANY -> {}
             case AREAS_CHANGED -> {

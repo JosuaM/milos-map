@@ -223,7 +223,7 @@ public final class Biomes {
 
     private static Tile load(Path file) {
         if (!Files.isRegularFile(file)) return null;
-        try (DataInputStream in = new DataInputStream(new GZIPInputStream(Files.newInputStream(file)))) {
+        try (DataInputStream in = new DataInputStream(new java.io.BufferedInputStream(new GZIPInputStream(Files.newInputStream(file))))) {
             Tile tile = new Tile();
             for (int n = in.readInt(); n > 0 && tile.names.size() < 250; n--) tile.names.add(in.readUTF());
             in.readFully(tile.cells);
@@ -243,7 +243,7 @@ public final class Biomes {
             try {
                 Files.createDirectories(file.getParent());
                 Path temp = file.resolveSibling(file.getFileName() + ".tmp");
-                try (DataOutputStream out = new DataOutputStream(new GZIPOutputStream(Files.newOutputStream(temp)))) {
+                try (DataOutputStream out = new DataOutputStream(new java.io.BufferedOutputStream(new GZIPOutputStream(Files.newOutputStream(temp))))) {
                     out.writeInt(tile.names.size());
                     for (String name : tile.names) out.writeUTF(name);
                     out.write(tile.cells);

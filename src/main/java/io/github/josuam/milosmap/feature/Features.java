@@ -11,21 +11,26 @@ import io.github.josuam.milosmap.friends.FriendsFeature;
 import io.github.josuam.milosmap.help.HelpFeature;
 import io.github.josuam.milosmap.inbox.InboxFeature;
 import io.github.josuam.milosmap.minimap.MinimapFeature;
+import io.github.josuam.milosmap.photos.PhotoFeature;
+import io.github.josuam.milosmap.radar.RadarFeature;
 import io.github.josuam.milosmap.report.ReportFeature;
 import io.github.josuam.milosmap.stats.StatsFeature;
 import io.github.josuam.milosmap.tasks.TaskFeature;
 import io.github.josuam.milosmap.trail.TrailFeature;
+import io.github.josuam.milosmap.waypoints.InfoBoard;
+import io.github.josuam.milosmap.waypoints.OwnPointsFeature;
 import io.github.josuam.milosmap.waypoints.Waypoints;
+import io.github.josuam.milosmap.xaero.XaeroOffer;
 import java.util.List;
 import java.util.function.Consumer;
 
 /** Die Liste aller Funktionen. Ein Fehler in einer hält die anderen und das Spiel nicht auf. */
 public final class Features {
-    private static final List<Feature> ALL = List.of(new TeamCommands(), new io.github.josuam.milosmap.waypoints.InfoBoard(), new Waypoints(), new ReportFeature(), new FriendsFeature(),
+    private static final List<Feature> ALL = List.of(new TeamCommands(), new InfoBoard(), new Waypoints(), new ReportFeature(), new FriendsFeature(),
             new InboxFeature(), new DrawingFeature(), new DayNightFeature(), new TaskFeature(),
             new TrailFeature(), new HelpFeature(), new MinimapFeature(), new StatsFeature(),
-            new io.github.josuam.milosmap.radar.RadarFeature(), new io.github.josuam.milosmap.xaero.XaeroOffer(), new io.github.josuam.milosmap.waypoints.OwnPointsFeature(),
-            new io.github.josuam.milosmap.photos.PhotoFeature());
+            new RadarFeature(), new XaeroOffer(), new OwnPointsFeature(),
+            new PhotoFeature());
 
     private Features() {}
 

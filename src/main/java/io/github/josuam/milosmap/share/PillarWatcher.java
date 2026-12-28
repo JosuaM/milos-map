@@ -28,7 +28,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientChunkEvents;
@@ -69,15 +68,21 @@ public final class PillarWatcher {
     private static ClientLevel level;
     private static MapStore store;
     private static ExecutorService worker;
-    private static Job job;
+    private static volatile Job job;
     private static long insideAt;
     private static int insideX, insideY, insideZ;
 
     private static BlockLooks looks = new BlockLooks();
-    private static final Map<BlockState, Cell> cells = new ConcurrentHashMap<>();
-    private static final ConcurrentLinkedQueue<BlockState> unknown = new ConcurrentLinkedQueue<>();
     private record Tinter(BlockState state, net.minecraft.client.color.block.BlockTintSource source) {}
-    private static final Map<Kind, Tinter> tinters = new ConcurrentHashMap<>();
+
+    /** Was über die Blockarten bekannt ist. Bei einem anderen Ressourcenpaket gibt es ein neues; ein laufender Auftrag behält seines. */
+    private static final class Known {
+        final Map<BlockState, Cell> cells = new ConcurrentHashMap<>();
+        final Map<Kind, Tinter> tinters = new ConcurrentHashMap<>();
+    }
+
+    private static volatile Known known = new Known();
+    private static final Set<BlockState> unknown = ConcurrentHashMap.newKeySet();
     /** Ein Blockzustand, der so heißt: Damit findet die Karte seine Bilder ({@link io.github.josuam.milosmap.PillarLooks}). */
     private static final Map<String, BlockState> examples = new ConcurrentHashMap<>();
 
@@ -131,27 +136,54 @@ public final class PillarWatcher {
     /** Ein anderes Ressourcenpaket: Farben und Bilder neu ansehen. */
     static void forgetLooks() {
         looks = new BlockLooks();
-        cells.clear();
-        tinters.clear();
+        known = new Known();
         examples.clear();
+    }
+
+    /** Die Welt ist zu: nichts von ihr behalten. Das Trennen meldet sich vom Netzfaden. */
+    public static void leave(MapStore left) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.isSameThread()) { if (store == left) forget(); }
+        else mc.execute(() -> { if (store == left) forget(); });
+    }
+
+    private static void forget() {
+        unsure();
+        synchronized (waiting) { waiting.clear(); }
+        begin(null);
+        store = null;
+        unknown.clear();
+    }
+
+    /** Der Aufnahme sind vielleicht Änderungen entgangen: alles Geladene noch einmal ansehen. */
+    public static void missedSome(Minecraft mc) {
+        done.clear();
+        if (mc.player == null || level == null) return;
+        int cx = mc.player.getBlockX() >> 4, cz = mc.player.getBlockZ() >> 4, far = mc.options.getEffectiveRenderDistance() + 2;
+        long at = System.currentTimeMillis() + SETTLE_MS;
+        for (int x = cx - far; x <= cx + far; x++) for (int z = cz - far; z <= cz + far; z++) if (loaded(x, z) != null) due.putIfAbsent(key(x, z), at);
     }
 
     /** Einmal je Spieltick, solange aufgezeichnet wird. */
     public static void tick(Minecraft mc, ClientLevel now, MapStore map) {
         if (now != level) begin(now);
         if (map != store) {
+            forget();
             store = map;
-            job = null;
-            done.keySet().forEach(k -> due.putIfAbsent(k, 0L));
-            done.clear();
-            synchronized (waiting) { waiting.clear(); }
+            level = now;
+            missedSome(mc);
         }
         if (mc.player == null) return;
         lookUp(mc);
         String dim = dimension(level);
         if (dim == null) return;
         if (job == null) job = next(mc, dim);
-        if (job != null && job.snapping()) job.snap();
+        if (job == null) return;
+        if (job.snapping()) job.snap();
+        else if (job.waits && unknown.isEmpty()) {
+            job.waits = false;
+            job.work();
+        }
     }
 
     /** Im Nether sieht man von oben nur die Decke: dort gibt es keine Säulen. */
@@ -167,7 +199,7 @@ public final class PillarWatcher {
         long now = System.currentTimeMillis();
         int px = mc.player.getBlockX(), py = mc.player.getBlockY() + 1, pz = mc.player.getBlockZ(), cx = px >> 4, cz = pz >> 4;
         if (now >= insideAt && insideAllowed() && level.getBrightness(LightLayer.SKY, new BlockPos(px, py, pz)) < 15
-                && Math.abs(px - insideX) + Math.abs(py - insideY) + Math.abs(pz - insideZ) >= 5) {
+                && (insideAt == 0 || Math.abs(px - insideX) + Math.abs(py - insideY) + Math.abs(pz - insideZ) >= 5)) {
             Set<Long> targets = new HashSet<>();
             for (int x = cx - AROUND; x <= cx + AROUND; x++) for (int z = cz - AROUND; z <= cz + AROUND; z++) if (surrounded(x, z)) targets.add(key(x, z));
             if (!targets.isEmpty()) {
@@ -184,7 +216,11 @@ public final class PillarWatcher {
             if (e.getValue() > now) continue;
             int x = (int) (e.getKey() >> 32), z = (int) (long) e.getKey(), far = Math.max(Math.abs(x - cx), Math.abs(z - cz));
             if (far > NEAR) continue;
-            if (!surrounded(x, z)) { it.remove(); continue; } // kommt mit dem fehlenden Nachbarn wieder
+            if (!surrounded(x, z)) { // kommt mit dem fehlenden Nachbarn wieder
+                it.remove();
+                done.remove(e.getKey());
+                continue;
+            }
             if (far < best) { best = far; first = e.getKey(); }
         }
         if (best == Long.MAX_VALUE) return null;
@@ -200,7 +236,15 @@ public final class PillarWatcher {
                 }
             }
         }
-        return new Job(dim, fx - 1, fz - 1, FIELD + 2, targets, null);
+        // Nur so groß wie nötig: Meist hat sich beim Bauen ein einziger Chunk geändert.
+        int x0 = Integer.MAX_VALUE, z0 = x0, x1 = Integer.MIN_VALUE, z1 = x1;
+        for (long k : targets) {
+            x0 = Math.min(x0, (int) (k >> 32));
+            x1 = Math.max(x1, (int) (k >> 32));
+            z0 = Math.min(z0, (int) k);
+            z1 = Math.max(z1, (int) k);
+        }
+        return new Job(dim, x0 - 1, z0 - 1, Math.max(x1 - x0, z1 - z0) + 3, targets, null);
     }
 
     private static LevelChunk loaded(int cx, int cz) { return level.getChunkSource().getChunkNow(cx, cz); }
@@ -214,15 +258,17 @@ public final class PillarWatcher {
 
     private static void lookUp(Minecraft mc) {
         long start = System.nanoTime();
-        for (BlockState state; System.nanoTime() - start < LOOK_NANOS && (state = unknown.poll()) != null;) {
-            if (cells.containsKey(state)) continue;
+        for (var it = unknown.iterator(); it.hasNext() && System.nanoTime() - start < LOOK_NANOS;) {
+            BlockState state = it.next();
+            it.remove();
+            if (known.cells.containsKey(state)) continue;
             Cell cell;
             try {
                 cell = cell(mc, state);
             } catch (RuntimeException e) {
                 cell = Cell.AIR; // ein unbekannter Block darf nichts aufhalten
             }
-            cells.put(state, cell);
+            known.cells.put(state, cell);
         }
     }
 
@@ -247,7 +293,7 @@ public final class PillarWatcher {
             for (int f = 0; f < 6; f++) if (Block.isShapeFullBlock(state.getFaceOcclusionShape(order[f]))) closed |= 1 << f;
         }
         examples.putIfAbsent(kind.name(), state);
-        if (look.tint() != null) tinters.putIfAbsent(kind, new Tinter(state, look.tint()));
+        if (look.tint() != null) known.tinters.putIfAbsent(kind, new Tinter(state, look.tint()));
         return new Cell(kind, closed, look.tint() != null);
     }
 
@@ -283,6 +329,8 @@ public final class PillarWatcher {
         final int bottom = level.getMinY();
         final List<PalettedContainer<BlockState>[]> chunks = new ArrayList<>();
         int highest = Integer.MIN_VALUE, lowest = Integer.MAX_VALUE;
+        /** Es fehlen noch Blockarten: Der Spielthread sieht sie an und schickt den Auftrag dann weiter. */
+        volatile boolean waits;
 
         Job(String dim, int cx, int cz, int wide, Set<Long> targets, Eye eye) {
             this.dim = dim;
@@ -304,6 +352,7 @@ public final class PillarWatcher {
                 LevelChunk chunk = loaded(cx + n % wide, cz + n / wide);
                 if (chunk == null) {
                     chunks.add(null);
+                    without(cx + n % wide, cz + n / wide);
                     continue;
                 }
                 for (int i = 0; i < 256; i++) {
@@ -320,8 +369,18 @@ public final class PillarWatcher {
             if (!snapping()) work();
         }
 
+        /** Dieser Chunk ist inzwischen weg: Er und seine Nachbarn kommen dran, wenn er wieder da ist. */
+        private void without(int x, int z) {
+            for (int dx = -1; dx <= 1; dx++) {
+                for (int dz = -1; dz <= 1; dz++) {
+                    long k = key(x + dx, z + dz);
+                    if (targets.remove(k)) done.remove(k);
+                }
+            }
+        }
+
         private void work() {
-            if (highest == Integer.MIN_VALUE) { finish(); return; }
+            if (highest == Integer.MIN_VALUE || targets.isEmpty()) { finish(); return; }
             if (worker == null) worker = Executors.newSingleThreadExecutor(r -> {
                 Thread t = new Thread(r, "milosmap-saeulen");
                 t.setDaemon(true);
@@ -330,19 +389,17 @@ public final class PillarWatcher {
             });
             worker.execute(() -> {
                 try {
-                    if (level != world) { finish(); return; }
+                    if (job != this) return; // inzwischen in einer anderen Welt
                     // Neue Blockarten lernt der Spielthread in kleinen Portionen kennen; so lange wartet der Auftrag.
+                    Known now = known;
                     Set<BlockState> missing = new HashSet<>();
-                    for (var chunk : chunks) if (chunk != null) for (var section : chunk) if (section != null) section.getAll(s -> { if (!cells.containsKey(s)) missing.add(s); });
+                    for (var chunk : chunks) if (chunk != null) for (var section : chunk) if (section != null) section.getAll(s -> { if (!now.cells.containsKey(s)) missing.add(s); });
                     if (!missing.isEmpty()) {
                         unknown.addAll(missing);
-                        Thread.sleep(150);
-                        work();
+                        waits = true;
                         return;
                     }
-                    compute();
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
+                    compute(now);
                 } catch (RuntimeException e) {
                     MilosMapClient.LOG.warn("Could not record the blocks of an area", e);
                 }
@@ -354,7 +411,7 @@ public final class PillarWatcher {
             Minecraft.getInstance().execute(() -> { if (job == this) job = null; });
         }
 
-        private void compute() {
+        private void compute(Known known) {
             int y0 = Math.max(bottom, eye == null ? lowest - DEEP : Math.min(eye.y(), lowest) - (eye.y() < lowest ? BELOW : DEEP));
             int high = highest + 2 - y0, side = wide * 16;
             char[] all = new char[side * side * high];
@@ -383,7 +440,7 @@ public final class PillarWatcher {
                                 if (state != last) {
                                     last = state;
                                     number = numbers.computeIfAbsent(state, k -> {
-                                        Cell cell = cells.getOrDefault(k, Cell.AIR);
+                                        Cell cell = known.cells.get(k);
                                         return same.computeIfAbsent(cell, c -> { palette.add(c); return (char) (palette.size() - 1); });
                                     });
                                 }
@@ -397,7 +454,7 @@ public final class PillarWatcher {
             byte[] seen = Pillars.seen(v, inside, inside ? eye : null);
             BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
             Pillars.Tints tints = (x, y, z, kind) -> {
-                Tinter t = tinters.get(kind);
+                Tinter t = known.tinters.get(kind);
                 // Etwas gröber: So bleiben gleiche Blöcke übereinander ein Stück.
                 return t == null ? Pillars.UNTINTED : t.source.colorInWorld(t.state, world, pos.set(x, y, z)) & 0xFCFCFC;
             };
@@ -434,15 +491,51 @@ public final class PillarWatcher {
     // ----- Zum Kartenserver -------------------------------------------------------------------------------------------------------
 
     private record Place(String dim, int cx, int cz) {}
-    private record Said(Place place, boolean inside) {}
+    private record Said(Place place, boolean inside, byte[] packed) {}
+
+    private static final class Message {
+        final PillarStore pillars;
+        final List<Said> said;
+        private boolean lost;
+
+        Message(PillarStore pillars, List<Said> said) {
+            this.pillars = pillars;
+            this.said = said;
+        }
+
+        /** Auf dem Arbeitsfaden, vielleicht erst nach {@link #lose}: Dann gilt sie nicht mehr als angekommen. */
+        synchronized void arrived() {
+            if (!lost) for (Said s : said) pillars.arrived(s.place.dim, s.place.cx, s.place.cz, s.inside, s.packed);
+        }
+
+        synchronized void lose() {
+            lost = true;
+            for (Said s : said) pillars.lost(s.place.dim, s.place.cx, s.place.cz, s.inside);
+        }
+    }
 
     private static final LinkedHashSet<Place> waiting = new LinkedHashSet<>();
     /** Die letzten Nachrichten: Reißt die Leitung ab, weiß niemand, ob sie noch ankamen. */
-    private static final ArrayDeque<List<Said>> lastSaid = new ArrayDeque<>();
+    private static final ArrayDeque<Message> lastSaid = new ArrayDeque<>();
     private static final int MOST_CHUNKS = 48, MOST_TEXT = 56_000, MOST_PACKED = 24 * 1024;
     private static final long SEND_MS = 6000;
     private static int connection;
     private static long shareAt;
+
+    /** Die letzten Nachrichten gelten wieder als nicht gesendet, jede bei der Karte, zu der sie gehört. */
+    private static void unsure() {
+        for (Message m : lastSaid) {
+            m.lose();
+            synchronized (waiting) { for (Said s : m.said) waiting.add(s.place); }
+        }
+        lastSaid.clear();
+    }
+
+    /** Doch nicht gesendet. In einer anderen Welt gelten die Orte nicht mehr; dort sind sie weiter als ungesendet vermerkt. */
+    private static void again(PillarStore pillars, List<Place> places) {
+        if (store == null || store.pillars != pillars) return;
+        synchronized (waiting) { waiting.addAll(places); }
+    }
 
     /** Ab und zu eine Nachricht mit neuen Chunks. {@code scope}: was der Kartenserver nimmt, ohne die Sperrzonen. Spielthread. */
     static void share(Sender sender, Worlds.World scope) {
@@ -452,13 +545,7 @@ public final class PillarWatcher {
         shareAt = now + SEND_MS;
         if (open != connection) {
             connection = open;
-            for (List<Said> said : lastSaid) {
-                for (Said s : said) {
-                    store.pillars.sent(s.place.dim, s.place.cx, s.place.cz, s.inside, false);
-                    synchronized (waiting) { waiting.add(s.place); }
-                }
-            }
-            lastSaid.clear();
+            unsure();
         }
         boolean caves = ShareConfig.caves && CaveWatcher.available();
         List<Place> places = new ArrayList<>();
@@ -479,13 +566,19 @@ public final class PillarWatcher {
         Runnable pack = () -> {
             JsonArray chunks = new JsonArray();
             List<Said> said = new ArrayList<>();
+            List<Place> later = new ArrayList<>();
             int size = 0;
             for (Place p : places) {
-                String outside = text(pillars, p, false), inside = caves ? text(pillars, p, true) : "";
+                byte[] out = unsent(pillars, p, false), in = caves ? unsent(pillars, p, true) : null;
+                String outside = text(out), inside = text(in);
                 if (outside.isEmpty() && inside.isEmpty()) continue;
                 if (size > 0 && size + outside.length() + inside.length() > MOST_TEXT) {
-                    synchronized (waiting) { waiting.add(p); } // mit der nächsten Nachricht
+                    later.add(p); // mit der nächsten Nachricht
                     continue;
+                }
+                if (outside.length() + inside.length() > MOST_TEXT) { // zu groß für eine Nachricht: innen kommt mit der nächsten
+                    later.add(p);
+                    inside = "";
                 }
                 size += outside.length() + inside.length() + 24;
                 JsonArray entry = new JsonArray();
@@ -494,8 +587,8 @@ public final class PillarWatcher {
                 entry.add(outside);
                 entry.add(inside);
                 chunks.add(entry);
-                if (!outside.isEmpty()) said.add(new Said(p, false));
-                if (!inside.isEmpty()) said.add(new Said(p, true));
+                if (!outside.isEmpty()) said.add(new Said(p, false, out));
+                if (!inside.isEmpty()) said.add(new Said(p, true, in));
             }
             if (chunks.isEmpty()) return;
             JsonObject body = new JsonObject(), message = new JsonObject();
@@ -504,13 +597,16 @@ public final class PillarWatcher {
             message.add("saeulen", body);
             String text = message.toString();
             Minecraft.getInstance().execute(() -> {
-                if (sender.pillars() != open) {
-                    synchronized (waiting) { waiting.addAll(places); }
+                if (sender.pillars() != open || store == null || store.pillars != pillars) {
+                    again(pillars, places);
                     return;
                 }
+                again(pillars, later);
                 sender.sayPillars(text);
-                for (Said s : said) pillars.sent(s.place.dim, s.place.cx, s.place.cz, s.inside, true);
-                lastSaid.add(said);
+                // Nicht auf dem Spielthread: Die Ablage schreibt vielleicht gerade auf eine langsame Platte.
+                Message sent = new Message(pillars, said);
+                worker.execute(sent::arrived);
+                lastSaid.add(sent);
                 if (lastSaid.size() > 4) lastSaid.removeFirst();
             });
         };
@@ -518,8 +614,10 @@ public final class PillarWatcher {
         else synchronized (waiting) { waiting.addAll(places); }
     }
 
-    private static String text(PillarStore pillars, Place p, boolean inside) {
+    private static byte[] unsent(PillarStore pillars, Place p, boolean inside) {
         byte[] packed = pillars.unsent(p.dim, p.cx, p.cz, inside);
-        return packed == null || packed.length > MOST_PACKED ? "" : Base64.getEncoder().encodeToString(packed);
+        return packed == null || packed.length > MOST_PACKED ? null : packed;
     }
+
+    private static String text(byte[] packed) { return packed == null ? "" : Base64.getEncoder().encodeToString(packed); }
 }

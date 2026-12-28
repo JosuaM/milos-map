@@ -826,6 +826,9 @@ public final class SelfTest {
         SharedFormat.Changes change = SharedFormat.part(packed(part.array()), 0, packed(part.array()).length).changes().get(0);
         expect(change.dimension() + " " + change.x()[0] + " " + change.z()[0] + " " + (int) change.id()[2], "overworld -3 700 20001");
 
+        // The number in front of a part, on the public line and on the members' one (behind the layer).
+        expect(SharedFormat.number(new byte[] {1, 2, 0, 0, 9}, 0) + " " + SharedFormat.number(new byte[] {2, 1, 2, 0, 0, 9}, 1), "513 513");
+
         // The shared map lies on top of the own one, column by column.
         MapStore store = new MapStore(folder.resolve("shared"), 8);
         String layer = "minecraft_overworld";

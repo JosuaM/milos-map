@@ -174,10 +174,17 @@ public final class OwnPoints {
         return back;
     }
 
+    private boolean known(String id) {
+        return set(id) != null || history.stream().anyMatch(g -> g.point().setId().equals(id));
+    }
+
+    /** Jede Kennung nur einmal: Sonst erbte ein neues Set, was für ein gelöschtes eingestellt war, und der Verlauf legte dessen Punkte hinein. */
     public LocalSet addSet(String name) throws IOException {
-        int n = 1;
-        while (set("local-" + n) != null) n++;
-        LocalSet set = new LocalSet("local-" + n, name, 0, 0);
+        String id;
+        long n = System.currentTimeMillis();
+        do id = PRIVATE + "-" + Long.toString(n++, 36);
+        while (known(id));
+        LocalSet set = new LocalSet(id, name, 0, 0);
         sets.add(set);
         save();
         return set;

@@ -19,6 +19,7 @@ import io.github.josuam.milosmap.Settings;
 import io.github.josuam.milosmap.SidePanel;
 import io.github.josuam.milosmap.feature.MapView;
 import io.github.josuam.milosmap.feature.PanelTab;
+import io.github.josuam.milosmap.feature.Text;
 import io.github.josuam.milosmap.share.Members;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -723,7 +724,7 @@ public final class WaypointPanel extends PanelTab {
         OwnPoints own = OwnPointsFeature.points();
         Minecraft mc = Minecraft.getInstance();
         int y = height != null ? height : mc.player == null ? 64 : mc.player.getBlockY();
-        String title = io.github.josuam.milosmap.feature.Text.plain(form.title, 32);
+        String title = Text.plain(form.title, 32);
         try {
             if (form.spot == null) {
                 own.add(title, SidePanel.text("milosmap_waypoints.own.point"), form.dimension, x, y, z, form.set, form.category, form.icon);

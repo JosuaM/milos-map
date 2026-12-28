@@ -244,7 +244,7 @@ public final class TaskPanel extends PanelTab {
             panel.row("task_item" + i, PAD, INNER, 14, (g, left, top, w, hovered) -> {
                 g.fill(left + 2, top + 2, left + 11, top + 11, 0xFF000000);
                 g.outline(left + 2, top + 2, 9, 9, hovered && TaskFeature.helper() ? GuiStyle.WHITE : 0xFF909090);
-                if (item.done()) io.github.josuam.milosmap.Icons.draw(g, "check", left + 1, top + 1, GuiStyle.GOOD);
+                if (item.done()) Icons.draw(g, "check", left + 1, top + 1, GuiStyle.GOOD);
                 g.text(panel.font(), panel.font().plainSubstrByWidth(item.words(), w - 16), left + 15, top + 3, item.done() ? GuiStyle.MUTED : GuiStyle.WHITE);
             }, at -> {
                 if (TaskFeature.helper()) toggle(panel, t, index);

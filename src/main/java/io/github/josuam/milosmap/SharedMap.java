@@ -1,6 +1,7 @@
 package io.github.josuam.milosmap;
 
 import java.util.function.IntPredicate;
+import io.github.josuam.milosmap.share.PillarNet;
 import io.github.josuam.milosmap.share.core.Caves;
 import io.github.josuam.milosmap.core.Names;
 import com.google.gson.JsonArray;
@@ -18,6 +19,7 @@ import io.github.josuam.milosmap.share.ShareConfig;
 import io.github.josuam.milosmap.share.core.Line;
 import io.github.josuam.milosmap.share.core.NetStats;
 import io.github.josuam.milosmap.share.core.Web;
+import io.github.josuam.milosmap.share.core.Worlds;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -132,8 +134,8 @@ public final class SharedMap {
 
     /** The server dimension that belongs on top of a layer, or {@code null} (a height under the nether ceiling has none). */
     private static String dimensionFor(String layer) {
-        if (layer.equals("minecraft_overworld") || layer.equals(Names.CUT)) return "overworld";
-        if (io.github.josuam.milosmap.core.Names.isCave(layer)) return CAVES;
+        if (layer.equals("minecraft_overworld") || Names.isCut(layer)) return "overworld";
+        if (Names.isCave(layer)) return CAVES;
         if (layer.equals("minecraft_the_nether_roof")) return "nether";
         if (layer.equals("minecraft_the_end")) return "end";
         return null;
@@ -149,7 +151,7 @@ public final class SharedMap {
 
     /** Die Dimension, in der die Spieler stehen, deren Orte zu dieser Ebene gehören: auch unter der Netherdecke. */
     static String positionDimension(String layer) {
-        String dimension = io.github.josuam.milosmap.core.Names.dimensionOf(layer);
+        String dimension = Names.dimensionOf(layer);
         return serverDimension(dimension.equals("minecraft_the_nether") ? "minecraft_the_nether_roof" : dimension);
     }
 
@@ -577,7 +579,7 @@ public final class SharedMap {
                     if (!base.isEmpty()) present("base/" + dimension + "/" + tx + "_" + tz, base, basis + "/" + dimension + "/" + tx + "_" + tz + ".bin?v=" + base, false, null);
                 }
             }
-            io.github.josuam.milosmap.share.core.Worlds.World world = ShareClient.currentMapWorld();
+            Worlds.World world = ShareClient.currentMapWorld();
             if (world == null) return;
             for (var area : world.areas()) {
                 if (!dimension.endsWith(area.dimension())) continue;
@@ -1182,6 +1184,7 @@ public final class SharedMap {
         private void lost(WebSocket ws) {
             if (socket != ws) return;
             socket = null;
+            io.github.josuam.milosmap.share.PillarNet.lost();
             players = List.of();
             TRACKS.clear();
             greeted = false;
@@ -1229,7 +1232,7 @@ public final class SharedMap {
                 players = List.copyOf(list);
             }
             if (m.has("saeulen")) {
-                io.github.josuam.milosmap.share.PillarNet.note(store, m.getAsJsonObject("saeulen"), false);
+                PillarNet.note(store, m.getAsJsonObject("saeulen"), false, false);
                 return;
             }
             if (m.has("kartenbestand")) {
@@ -1252,13 +1255,13 @@ public final class SharedMap {
 
         private void changed(byte[] message) throws IOException {
             if (session != this || message.length < 8 || index == null || blocks == null) return;
-            // Public line: [number][part]. Members' channel: [layer][number, little-endian][part].
+            // Public line: [number, little-endian][part]. Members' channel: [layer][number, little-endian][part].
             Layer into = open;
             int nr, from = 4;
-            if (member == null) nr = ByteBuffer.wrap(message).getInt();
+            if (member == null) nr = SharedFormat.number(message, 0);
             else {
                 if (message[0] == 2) into = hidden;
-                nr = ByteBuffer.wrap(message, 1, 4).order(ByteOrder.LITTLE_ENDIAN).getInt();
+                nr = SharedFormat.number(message, 1);
                 from = 5;
             }
             SharedFormat.Part part = SharedFormat.part(message, from, message.length - from);

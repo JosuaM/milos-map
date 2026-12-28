@@ -113,8 +113,10 @@ final class MapTextures {
         Relief3d.Mesh mesh;
         /** Einem Block fehlte noch das Bild: der Stand von {@link PillarLooks#revision}, sonst -1. */
         int unsure = -1;
-        /** The shadow settings a detailed piece was drawn with. */
-        int shadows;
+        /** Womit das Bild gezeichnet ist: {@link Settings#look}. */
+        int look;
+        /** Und auf welcher Höhe, bei einem aufgeschnittenen; sonst 0. */
+        int cut;
         /** Reads that failed although the file is there (a file in the moment of being replaced); after a few the tile counts as empty. */
         int failedReads;
         /** The file an overview image was made of (the website's version changes give a new path). */
@@ -194,6 +196,7 @@ final class MapTextures {
             pool = new ThreadPoolExecutor(THREADS, THREADS, 0, TimeUnit.MILLISECONDS, new PriorityBlockingQueue<>(), r -> {
                 Thread t = new Thread(r, "milosmap-images");
                 t.setDaemon(true);
+                t.setPriority(Thread.NORM_PRIORITY - 1); // auf einem PC mit zwei Kernen geht das Spiel vor
                 return t;
             });
         }
@@ -239,8 +242,8 @@ final class MapTextures {
         return sum;
     }
 
-    /** Womit ein Bild gezeichnet ist: Licht, Schatten und bei einem aufgeschnittenen die Höhe. Ändert es sich, wird sofort neu gezeichnet. */
-    private static int look(Key key) { return Names.isCut(key.dimension()) ? Settings.look() * 31 + MapStore.cutY() + 1000 : Settings.look(); }
+    /** Auf welcher Höhe diese Ebene gerade aufgeschnitten ist; 0: gar nicht. Ändert sie sich, wird sofort neu gezeichnet. */
+    private static int cut(String layer) { return Names.isCut(layer) ? Names.cutAt(layer) : 0; }
 
     /** Ob sich seit dem Zeichnen etwas geändert hat, das im Bild zu sehen ist. Steht alles still, kostet die Frage nichts. */
     private static boolean outOfDate(MapStore store, Key key, Entry e) {
@@ -550,13 +553,13 @@ final class MapTextures {
     private static boolean prepare(MapStore store, Key key, Entry e) {
         long now = System.nanoTime();
         wake(store, key, e, now);
-        int look = look(key);
+        int look = Settings.look();
         boolean outdated = !e.loading && !e.empty && now - e.computedAt > REDRAW_PAUSE && outOfDate(store, key, e)
-                || e.id != null && e.shadows != look;
+                || e.id != null && (e.look != look || e.cut != cut(key.dimension()));
         if (e.loading || !(e.stale || !e.empty && (e.id == null || outdated))) return false;
         e.loading = true;
         e.stale = false;
-        e.shadows = look;
+        e.look = look;
         e.computedAt = e.requestedAt = now;
         return true;
     }
@@ -609,7 +612,8 @@ final class MapTextures {
                 return;
             }
             // Die Rechenfäden teilen sich gelesene Kacheln: jede sind 6 MB, die sonst je Bild neu entstehen.
-            Region region = store.viewRegion(key.dimension(), key.rx(), key.rz());
+            String layer = Names.fixed(key.dimension()); // der Regler darf beim Zeichnen weiterwandern
+            Region region = store.viewRegion(layer, key.rx(), key.rz());
             if (region == null) {
                 // A file that is there but could not be read is not an empty tile: try again on a later frame (a few times).
                 boolean there = store.tileFileExists(key.dimension(), key.rx(), key.rz());
@@ -632,11 +636,12 @@ final class MapTextures {
             }
             // In voller Auflösung reichen Schatten und Gelände über den Kachelrand: dann gehören die Nachbarn dazu.
             Overview.Shading shading = !lit ? null : new Overview.Shading(strength, length,
-                    key.lod() > 1 ? null : (dx, dz) -> store.heights(key.dimension(), key.rx() + dx, key.rz() + dz));
+                    key.lod() > 1 ? null : (dx, dz) -> store.heights(layer, key.rx() + dx, key.rz() + dz));
             int[] image = Overview.colors(region, texturesFor(store), key.lod(), shading);
             (warm ? UPLOADS_WARM : UPLOADS).add(() -> {
                 try {
                     upload(mc, key, e, image, size, state, gen, warm);
+                    e.cut = cut(layer);
                 } finally {
                     e.loading = false;
                 }
@@ -815,16 +820,16 @@ final class MapTextures {
         String dimension = key.dimension();
         int bx = key.rx(), bz = key.rz(), px = key.px(), side = pieceBlocks(px);
         int rx = Math.floorDiv(bx, Region.SIZE / side), rz = Math.floorDiv(bz, Region.SIZE / side);
-        int shadow = Settings.shadowStrength, shadowLength = Settings.shadowLength, shadows = look(key), skins = PillarLooks.revision();
+        int shadow = Settings.shadowStrength, shadowLength = Settings.shadowLength, look = Settings.look(), skins = PillarLooks.revision();
         boolean lit = Settings.lightingOn();
         long now = System.nanoTime();
         wake(store, key, e, now);
         boolean outdated = !e.loading && !e.empty && now - e.computedAt > REDRAW_PAUSE && outOfDate(store, key, e)
-                || e.id != null && (e.shadows != shadows || e.unsure >= 0 && e.unsure != skins);
+                || e.id != null && (e.look != look || e.cut != cut(dimension) || e.unsure >= 0 && e.unsure != skins);
         if (e.loading || !(e.stale || !e.empty && (e.id == null || outdated))) return;
         e.loading = true;
         e.stale = false;
-        e.shadows = shadows;
+        e.look = look;
         e.computedAt = now;
         e.requestedAt = warm ? 0 : now;
         int gen = generation;
@@ -854,11 +859,12 @@ final class MapTextures {
                     cancelCompute(mc, e);
                     return;
                 }
+                String layer = Names.fixed(dimension); // der Regler darf beim Zeichnen weiterwandern
                 ImageRenderer.Piece.Raised image;
                 if (key.raised()) {
-                    image = holder.piece.raised(dimension, bx * side, bz * side, side, px, shadow, shadowLength, lit, gone);
+                    image = holder.piece.raised(layer, bx * side, bz * side, side, px, shadow, shadowLength, lit, gone);
                 } else {
-                    int[] flat = holder.piece.draw(dimension, bx * side, bz * side, side, px, shadow, shadowLength, lit, gone);
+                    int[] flat = holder.piece.draw(layer, bx * side, bz * side, side, px, shadow, shadowLength, lit, gone);
                     image = flat == null ? null : new ImageRenderer.Piece.Raised(flat, side * px, side * px, null, false);
                 }
                 if (image == null) {
@@ -868,6 +874,7 @@ final class MapTextures {
                 (warm ? UPLOADS_WARM : UPLOADS).add(() -> {
                     try {
                         upload(mc, key, e, image, state, gen, warm);
+                        e.cut = cut(layer);
                         e.unsure = image.unsure() ? skins : -1;
                     } finally {
                         e.loading = false;

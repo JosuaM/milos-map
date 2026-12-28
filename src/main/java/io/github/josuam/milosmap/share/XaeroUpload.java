@@ -5,6 +5,7 @@ import io.github.josuam.milosmap.Settings;
 import io.github.josuam.milosmap.SharedMap;
 import io.github.josuam.milosmap.biome.Biomes;
 import io.github.josuam.milosmap.core.MapStore;
+import io.github.josuam.milosmap.core.Region;
 import io.github.josuam.milosmap.core.XaeroImport;
 import io.github.josuam.milosmap.share.core.Column;
 import io.github.josuam.milosmap.share.core.Outbox;
@@ -157,7 +158,7 @@ public final class XaeroUpload implements Sender.Bulk {
                 Map<Long, XaeroImport.Column[]> found = XaeroImport.chunks(region.getValue(), rx, rz);
                 // Auch weg, was die gemeinsame Karte längst hat: die Mod lädt ihre Kacheln dauernd herunter, sie liegen
                 // schon hier. Nur was wirklich fehlt, wird noch einmal gesendet.
-                io.github.josuam.milosmap.core.Region shared =
+                Region shared =
                         store.readRegion(MapStore.sharedLayer("minecraft_overworld"), rx, rz);
                 found.keySet().removeIf(key -> covered(under, rx, rz, (int) (key >> 32), key.intValue())
                         || shared != null && sharedChunk(shared, (int) (key >> 32), key.intValue()));
@@ -293,10 +294,10 @@ public final class XaeroUpload implements Sender.Bulk {
     }
 
     /** Ob in der schon geladenen gemeinsamen Karte in diesem Chunk irgendeine Spalte bekannt ist. */
-    private static boolean sharedChunk(io.github.josuam.milosmap.core.Region shared, int cx, int cz) {
+    private static boolean sharedChunk(Region shared, int cx, int cz) {
         for (int dz = 0; dz < 16; dz++) {
             for (int dx = 0; dx < 16; dx++) {
-                if (shared.isKnown(io.github.josuam.milosmap.core.Region.index(cx * 16 + dx, cz * 16 + dz))) return true;
+                if (shared.isKnown(Region.index(cx * 16 + dx, cz * 16 + dz))) return true;
             }
         }
         return false;

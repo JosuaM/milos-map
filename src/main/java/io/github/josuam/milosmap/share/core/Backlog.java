@@ -34,7 +34,7 @@ public final class Backlog {
             return;
         }
         Path temporary = file.resolveSibling(file.getFileName() + ".tmp");
-        try (OutputStream raw = Files.newOutputStream(temporary); DataOutputStream out = new DataOutputStream(new GZIPOutputStream(raw))) {
+        try (OutputStream raw = Files.newOutputStream(temporary); DataOutputStream out = new DataOutputStream(new java.io.BufferedOutputStream(new GZIPOutputStream(raw)))) {
             Map<String, Integer> numbers = new LinkedHashMap<>();
             List<Tex> textures = new ArrayList<>();
             for (Outbox.Item item : items) {
@@ -86,7 +86,7 @@ public final class Backlog {
     /** What the file holds for this world, as background columns; nothing if it is for another world, too old or damaged. */
     public static List<Outbox.Item> load(Path file, String world, long now) {
         if (!Files.isRegularFile(file)) return List.of();
-        try (InputStream raw = Files.newInputStream(file); DataInputStream in = new DataInputStream(new GZIPInputStream(raw))) {
+        try (InputStream raw = Files.newInputStream(file); DataInputStream in = new DataInputStream(new java.io.BufferedInputStream(new GZIPInputStream(raw)))) {
             if (in.readInt() != MAGIC || in.readInt() != VERSION) return List.of();
             String saved = in.readUTF();
             long at = in.readLong();

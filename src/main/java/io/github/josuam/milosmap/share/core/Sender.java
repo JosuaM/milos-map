@@ -771,7 +771,12 @@ public final class Sender implements AutoCloseable {
         String detail = event.closeCode() + " " + reason;
         switch (event.closeCode()) {
             case 4001 -> throw new Final(State.WRONG_KEY, detail);
-            case 4002 -> throw new Final(refusal(reason), detail);
+            case 4002 -> {
+                // Das Spiel holt sich von Mojang bald ein neues Zertifikat: später noch einmal, nicht für immer aufgeben.
+                State why = refusal(reason);
+                if (why == State.CERTIFICATE_EXPIRED) return new Later(why, detail);
+                throw new Final(why, detail);
+            }
             // Often only connections that broke off and that the server has not noticed yet.
             case 4003 -> {
                 return new Later(State.TOO_MANY, detail);

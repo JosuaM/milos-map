@@ -99,6 +99,7 @@ public final class MapSearch {
     private volatile List<Biomes.Hit> biomes = List.of();
     private String biomesFor = "";
     private List<JsonObject> people;
+    private long askAgainAt;
     private boolean loading, looking;
     /** Die Zeilen, wie sie gerade dastehen: Zeichnen und Klicken fragen dieselben, neu gerechnet wird nicht in jedem Bild. */
     private List<Line> lines = List.of();
@@ -223,14 +224,18 @@ public final class MapSearch {
     }
 
     private void load() {
-        if (people != null || loading) return;
+        if (people != null || loading || System.currentTimeMillis() < askAgainAt) return;
         var asking = ShareClient.people();
         if (asking == null) return;
         loading = true;
         asking.whenComplete((answer, error) -> Minecraft.getInstance().execute(() -> {
             loading = false;
+            if (answer == null) { // keine Antwort heißt nicht: niemand
+                askAgainAt = System.currentTimeMillis() + 10_000;
+                return;
+            }
             List<JsonObject> list = new ArrayList<>();
-            if (answer != null && answer.has("personen")) for (JsonElement e : answer.getAsJsonArray("personen")) list.add(e.getAsJsonObject());
+            if (answer.has("personen")) for (JsonElement e : answer.getAsJsonArray("personen")) list.add(e.getAsJsonObject());
             people = list;
         }));
     }

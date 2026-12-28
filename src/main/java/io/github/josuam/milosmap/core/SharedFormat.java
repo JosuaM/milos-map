@@ -51,6 +51,11 @@ public final class SharedFormat {
 
     public record Part(List<Named> named, List<Changes> changes) {}
 
+    /** Die Nummer eines Teils (u32, kleinstes Byte zuerst): öffentlich ganz vorn, auf der Leitung der Mitglieder ({@code from} 1) hinter der Schicht. */
+    public static int number(byte[] message, int from) {
+        return ByteBuffer.wrap(message, from, 4).order(ByteOrder.LITTLE_ENDIAN).getInt();
+    }
+
     static byte[] unpack(byte[] data, int from, int length) throws IOException {
         try (InputStream in = new GZIPInputStream(new ByteArrayInputStream(data, from, length))) {
             byte[] all = in.readNBytes(MOST_BYTES + 1);

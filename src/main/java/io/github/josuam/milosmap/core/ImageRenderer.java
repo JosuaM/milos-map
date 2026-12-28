@@ -261,7 +261,10 @@ public final class ImageRenderer {
             int rx0 = Math.floorDiv(x0 - before, Region.SIZE), rz0 = Math.floorDiv(z0 - before, Region.SIZE);
             int across = Math.floorDiv(x0 + blocks + past, Region.SIZE) - rx0 + 1, down = Math.floorDiv(z0 + blocks + past, Region.SIZE) - rz0 + 1;
             Region[] near = new Region[across * down];
-            for (int n = 0; n < near.length; n++) near[n] = store.viewRegion(layer, rx0 + n % across, rz0 + n / across);
+            for (int n = 0; n < near.length; n++) {
+                int rx = rx0 + n % across, rz = rz0 + n / across, left = rx * Region.SIZE, top = rz * Region.SIZE;
+                near[n] = store.viewRegion(layer, rx, rz, x0 - before - left, z0 - before - top, x0 + blocks + past - left, z0 + blocks + past - top);
+            }
             return new Ground() {
                 @Override
                 public Region full(int x, int z) {
@@ -306,7 +309,7 @@ public final class ImageRenderer {
             if (cancelled.getAsBoolean()) return null;
             // Aufgeschnitten: Der weiche Grund kommt von der Oberfläche der Karte, sonst spränge das Bild bei jeder Stufe des Reglers.
             boolean cut = Names.isCut(layer);
-            int cutY = MapStore.cutY();
+            int cutY = cut ? Names.cutAt(layer) : 0;
             float[] terrain = heights;
             if (cut) {
                 Ground whole = ground(MapStore.above(layer), x0, z0, blocks, margin, margin);

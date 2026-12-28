@@ -85,8 +85,9 @@ public final class Pillars {
             }
         }
         if (all > MOST_ALL || kinds.size() > MOST_BLOCKS || tints.size() > MOST_TINTS) return null;
-        ByteArrayOutputStream bytes = new ByteArrayOutputStream(2048);
-        try (GZIPOutputStream out = new GZIPOutputStream(bytes)) {
+        // Erst alles beisammen, dann packen: Byte für Byte in den Packer dauerte zehnmal so lange.
+        ByteArrayOutputStream out = new ByteArrayOutputStream(4096 + all * 8), bytes = new ByteArrayOutputStream(2048);
+        try {
             out.write(VERSION);
             two(out, kinds.size());
             for (Kind k : kinds.keySet()) {
@@ -110,6 +111,7 @@ public final class Pillars {
                     two(out, r.tint == UNTINTED ? 0 : tints.get(r.tint & 0xFFFFFF));
                 }
             }
+            try (GZIPOutputStream packer = new GZIPOutputStream(bytes)) { out.writeTo(packer); }
         } catch (IOException e) {
             throw new IllegalStateException(e); // nur Speicher
         }
@@ -185,6 +187,13 @@ public final class Pillars {
 
         private static int two(byte[] b, int o) { return b[o] & 255 | (b[o + 1] & 255) << 8; }
 
+        /** Was er im Speicher belegt, ungefähr. */
+        int weight() { return bytes.length + 1200; }
+
+        private int top(int o) { return (short) two(bytes, o); }
+        private int bottom(int o) { return top(o) - (bytes[o + 2] & 255); }
+        private int faces(int o) { return bytes[o + 5] & 255; }
+
         /** Die Säule {@code (x & 15) << 4 | (z & 15)}. */
         public Run[] column(int c) {
             int o = at[c], n = bytes[o++] & 255;
@@ -237,18 +246,30 @@ public final class Pillars {
         byte[] seen = new byte[all];
         byte[] closed = new byte[v.palette.size()];
         for (int i = 0; i < closed.length; i++) closed[i] = (byte) v.palette.get(i).closed;
+        int[] low = new int[layer]; // bis hierhin ist die Säule von oben offen
         for (int c = 0; c < layer; c++) {
+            low[c] = v.high;
             if (v.missing[c]) continue;
             for (int i = all - layer + c; i >= 0; i -= layer) {
                 int here = closed[v.cells[i]];
                 if ((here & UP) != 0) break;
                 seen[i] = OUTSIDE;
+                low[c] = i / layer;
                 if ((here & DOWN) != 0) break;
             }
         }
         Spread spread = new Spread(v, closed);
-        // Nur der Rand der offenen Stellen kann weiterführen: Sein Nachbar ist frei und noch nicht erreicht.
-        for (int i = 0; i < all; i++) if (seen[i] != 0 && spread.leads(seen, i)) spread.add(i);
+        // Nur der Rand der offenen Stellen kann weiterführen: Sein Nachbar ist frei und noch nicht erreicht. Über der höchsten Säule
+        // ringsum ist alles offen, dort braucht niemand zu suchen.
+        for (int c = 0; c < layer; c++) {
+            if (low[c] == v.high) continue;
+            int x = c % n, z = c / n, high = low[c] + 1;
+            if (x > 0) high = Math.max(high, low[c - 1]);
+            if (x < n - 1) high = Math.max(high, low[c + 1]);
+            if (z > 0) high = Math.max(high, low[c - n]);
+            if (z < n - 1) high = Math.max(high, low[c + n]);
+            for (int y = low[c]; y < high; y++) if (spread.leads(seen, y * layer + c)) spread.add(y * layer + c);
+        }
         spread.go(seen, 0, inside ? ROOM : EAVES);
         if (inside && eye != null) {
             int x = eye.x - v.x0, y = eye.y - v.y0, z = eye.z - v.z0;
@@ -344,24 +365,32 @@ public final class Pillars {
         List<Run> runs = new ArrayList<>();
         int[] step = {layer, -layer, -n, 1, n, -1};
         byte[] before = known == null ? null : new byte[v.high];
+        Cell[] palette = v.palette.toArray(Cell[]::new);
+        boolean[] full = new boolean[palette.length];
+        for (int i = 0; i < full.length; i++) full[i] = palette[i].solid();
         for (int c = 0; c < 256; c++) {
             int x = (cx << 4 | c >> 4) - v.x0, z = (cz << 4 | c & 15) - v.z0, column = z * n + x;
             runs.clear();
             if (before != null) remember(before, known.columns[c], v.y0);
             Kind kind = null;
             int top = 0, size = 0, faces = 0, tint = UNTINTED;
+            boolean middle = x > 0 && z > 0 && x < n - 1 && z < n - 1;
             for (int y = v.high - 1; y >= 0; y--) {
                 int i = y * layer + column;
-                Cell cell = v.palette.get(v.cells[i]);
+                // Die allermeisten Blöcke stecken mitten im Boden: Ringsum hat niemand hingesehen.
+                if (middle && size == 0 && y > 0 && y < v.high - 1 && full[v.cells[i]] && (before == null || before[y] == 0)
+                        && (seen[i - 1] | seen[i + 1] | seen[i - n] | seen[i + n] | seen[i - layer] | seen[i + layer]) == 0) continue;
+                Cell cell = palette[v.cells[i]];
                 int free = 0;
                 if (cell.kind != null) {
                     int old = before == null ? 0 : before[y];
                     for (int f = 0; f < 6; f++) {
                         int bit = 1 << f;
                         if (f == 0 && y == v.high - 1) { if (!inside) free |= bit; continue; }
-                        if (f == 1 && y == 0 || f == 2 && z == 0 || f == 3 && x == n - 1 || f == 4 && z == n - 1 || f == 5 && x == 0) continue;
+                        if (f == 1 && y == 0) { free |= old & bit; continue; } // was darunter liegt, zeigt dieser Ausschnitt nicht
+                        if (f == 2 && z == 0 || f == 3 && x == n - 1 || f == 4 && z == n - 1 || f == 5 && x == 0) continue;
                         int j = i + step[f];
-                        Cell beside = v.palette.get(v.cells[j]);
+                        Cell beside = palette[v.cells[j]];
                         if ((beside.closed & BACK[f]) != 0) continue;
                         // Zwischen gleichen durchsichtigen Blöcken (Wasser, Glas) ist keine Seite zu sehen.
                         if (!cell.solid() && beside.kind != null && beside.kind.name.equals(cell.kind.name) && cell.kind.boxes.length == 0) continue;
@@ -479,6 +508,75 @@ public final class Pillars {
             break;
         }
         return above == null || (above.faces & DOWN) != 0 || (above.kind.flags & 1) == 0 ? Cut.OPEN : Cut.ROCK;
+    }
+
+    /**
+     * Von einer Höhe aus eine Säule hinab, außen und innen zusammen: dasselbe wie {@link #merge}, {@link #cut(Run[], int)} und {@link #below},
+     * aber ohne ein einziges Objekt je Säule. Beim Aufschneiden sind es hunderttausende je Stufe des Reglers.
+     */
+    static final class Walk {
+        private Raw a, b;
+        /** Je Teil das nächste Stück und wie viele noch kommen. */
+        private int ao, an, bo, bn, last, c;
+        private boolean first;
+        /** Das Stück, auf dem {@link #next} steht. */
+        int top, tint;
+        Kind kind;
+
+        /** {@code a} geht vor, wo beide denselben Block kennen; einer von beiden darf {@code null} sein. */
+        Cut start(Raw a, Raw b, int c, int y) {
+            this.a = a;
+            this.b = b;
+            this.c = c;
+            ao = bo = an = bn = 0;
+            int above = 0, below = 0; // die letzten Stücke, die ganz über der Höhe liegen
+            if (a != null) {
+                an = a.bytes[ao = a.at[c]] & 255;
+                for (ao++; an > 0 && a.bottom(ao) > y; an--, ao += 8) above = ao;
+            }
+            if (b != null) {
+                bn = b.bytes[bo = b.at[c]] & 255;
+                for (bo++; bn > 0 && b.bottom(bo) > y; bn--, bo += 8) below = bo;
+            }
+            last = y + 1;
+            first = an > 0 && a.top(ao) >= y || bn > 0 && b.top(bo) >= y;
+            if (first) return Cut.BLOCK;
+            if (above == 0 && below == 0) return Cut.OPEN;
+            int low = Math.min(above == 0 ? Integer.MAX_VALUE : a.bottom(above), below == 0 ? Integer.MAX_VALUE : b.bottom(below));
+            boolean inA = above != 0 && a.bottom(above) == low, inB = below != 0 && b.bottom(below) == low;
+            if (inA && (a.faces(above) & DOWN) != 0 || inB && (b.faces(below) & DOWN) != 0) return Cut.OPEN;
+            Kind over = inA ? a.kinds[Raw.two(a.bytes, above + 3)] : b.kinds[Raw.two(b.bytes, below + 3)];
+            return (over.flags & 1) == 0 ? Cut.OPEN : Cut.ROCK;
+        }
+
+        /** Weiter zur nächsten Oberseite darunter; die Schnittfläche selbst zählt als eine. {@code false}: Es kommt keine mehr. */
+        boolean next() {
+            int at;
+            if (first) at = last - 1;
+            else {
+                while (an > 0 && (a.top(ao) >= last || (a.faces(ao) & UP) == 0)) { an--; ao += 8; }
+                while (bn > 0 && (b.top(bo) >= last || (b.faces(bo) & UP) == 0)) { bn--; bo += 8; }
+                if (an == 0 && bn == 0) return false;
+                at = Math.max(an == 0 ? Integer.MIN_VALUE : a.top(ao), bn == 0 ? Integer.MIN_VALUE : b.top(bo));
+            }
+            first = false;
+            last = at;
+            int o = a == null ? 0 : holding(a, at);
+            Raw from = o == 0 ? b : a;
+            if (o == 0) o = holding(b, at);
+            int t = Raw.two(from.bytes, o + 6);
+            top = at;
+            kind = from.kinds[Raw.two(from.bytes, o + 3)];
+            tint = t == 0 ? UNTINTED : from.tints[t - 1];
+            return true;
+        }
+
+        /** Das Stück mit dem Block auf dieser Höhe, oder 0. */
+        private int holding(Raw r, int y) {
+            int o = r.at[c], n = r.bytes[o++] & 255;
+            for (; n > 0; n--, o += 8) if (r.bottom(o) <= y) return r.top(o) >= y ? o : 0;
+            return 0;
+        }
     }
 
     /** Die Säule bis zur Höhe {@code y}; ein durchgeschnittener Block zeigt seine Schnittfläche. */

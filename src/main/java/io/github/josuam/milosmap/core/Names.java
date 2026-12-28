@@ -35,10 +35,28 @@ public final class Names {
     /** The shared cave map at the height picked on the map screen, and at your own height (minimap). */
     public static final String CAVE = "minecraft_overworld_hoehle0", CAVE_NEAR = "minecraft_overworld_hoehle1";
 
-    /** Die Oberwelt, aufgeschnitten auf einer Höhe ({@link MapStore#cutY}): nichts Aufgezeichnetes, erst beim Zeichnen zusammengesetzt. */
+    /**
+     * Die Oberwelt, aufgeschnitten auf einer Höhe: nichts Aufgezeichnetes, erst beim Zeichnen zusammengesetzt. So heißt sie auf der Höhe des
+     * Reglers ({@link MapStore#cutY}); mit einer Zahl dahinter ({@link #fixed}) bleibt sie auf dieser.
+     */
     public static final String CUT = "minecraft_overworld_schnitt";
+    private static final Pattern CUT_LAYER = Pattern.compile(CUT + "(-?\\d{1,5})?");
 
-    public static boolean isCut(String layer) { return plain(layer).equals(CUT); }
+    public static boolean isCut(String layer) { return layer.startsWith(CUT) && CUT_LAYER.matcher(plain(layer)).matches(); }
+
+    /** Auf welcher Höhe diese Ebene ({@link #isCut}) aufgeschnitten ist. */
+    public static int cutAt(String layer) {
+        String y = plain(layer).substring(CUT.length());
+        return y.isEmpty() ? MapStore.cutY() : Integer.parseInt(y);
+    }
+
+    /** Dieselbe Ebene; eine aufgeschnittene bleibt auf der jetzigen Höhe, auch wenn der Regler weiterwandert. */
+    public static String fixed(String layer) {
+        return isCut(layer) ? CUT + cutAt(layer) + layer.substring(plain(layer).length()) : layer;
+    }
+
+    /** Die Ebene, auf der aufgezeichnet wird, was diese zeigt: zu einer aufgeschnittenen die ganze Oberfläche. */
+    public static String recorded(String layer) { return isCut(layer) ? dimensionOf(layer) : layer; }
 
     public static boolean isCave(String layer) {
         String id = plain(layer);
@@ -89,7 +107,7 @@ public final class Names {
         String id = MapStore.folderName(plain(layer));
         if (isRoof(id)) return dimensionLabel(id) + "-roof";
         if (isCave(layer)) return dimensionLabel(id) + "-cave";
-        if (isCut(layer)) return dimensionLabel(id) + "-y" + MapStore.cutY();
+        if (isCut(layer)) return dimensionLabel(id) + "-y" + cutAt(layer);
         Integer y = belowY(id);
         if (y == null) return dimensionLabel(id);
         Integer from = fromY(id);

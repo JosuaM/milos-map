@@ -113,6 +113,11 @@ if (hasProperty('waypoints')) {
     tasks.matching { it.name == 'runClientGameTest' }.configureEach { systemProperty 'milosmap.waypoints', 'true' }
 }
 
+// -Pe2e -Pnetz: was ein Spieler im Stehen, Bauen, Laufen, Fliegen und mit offener Karte sendet und empfängt (test/NetzScene).
+if (hasProperty('netz')) {
+    tasks.matching { it.name == 'runClientGameTest' }.configureEach { systemProperty 'milosmap.netz', 'true' }
+}
+
 // The game test plays in singleplayer, which the mod otherwise never shares.
 tasks.matching { it.name == 'runClientGameTest' }.configureEach { systemProperty 'milosmap.test', 'true' }
 
@@ -214,6 +219,12 @@ tasks.register('zeichentempo', JavaExec) {
     args file('build/optik/welt').absolutePath
 }
 
+// Was die echten Blöcke in einer dicht bebauten Gegend kosten: erfassen, ablegen, aufschneiden, zeichnen (core/SaeulenTempo).
+tasks.register('saeulentempo', JavaExec) {
+    classpath = sourceSets.optik.runtimeClasspath
+    mainClass = 'io.github.josuam.milosmap.core.SaeulenTempo'
+}
+
 // Die Zahlen von Licht, Blockseiten und Nachtlicht für den Abgleich mit der Webseite (tools/karte/licht-abgleich.mjs).
 tasks.register('lichtblatt', JavaExec) {
     classpath = sourceSets.optik.runtimeClasspath
@@ -287,7 +298,7 @@ tasks.matching { it.name == 'runVergleich' }.configureEach {
         def datei = file("build/run/vergleich-${mit}/config/milos-map.properties")
         def werte = new Properties()
         if (datei.exists()) datei.withInputStream { werte.load(it) }
-        werte.putAll([enabled: 'true', view: 'true', 'opt.welcome': 'done'])
+        werte.putAll([enabled: 'true', view: 'true', 'opt.welcome': 'done', mini: hasProperty('lite').toString()])
         datei.parentFile.mkdirs()
         datei.withOutputStream { werte.store(it, null) }
     }
@@ -301,7 +312,11 @@ loom {
             client()
             source sourceSets.vergleich
             runDir "build/run/vergleich-${mit}"
-            vmArg '-Xmx4g'
+            // Ein einfacher PC, nachgestellt: -Pheap=1536m -Pkerne=2 -Psicht=8 -Psparkerne (nur die langsamen Kerne des Macs), dazu -Plite.
+            vmArg "-Xmx${findProperty('heap') ?: '4g'}"
+            if (findProperty('kerne')) vmArg "-XX:ActiveProcessorCount=${findProperty('kerne')}"
+            if (findProperty('sicht')) vmArg "-Dvergleich.sicht=${findProperty('sicht')}"
+            if (hasProperty('sparkerne')) vmArg '-Dvergleich.sparkerne=true'
             vmArg "-Dvergleich.mit=${mit}"
             // -Pjfr=<Datei>: womit die Threads ihre Zeit verbringen (danach: jfr view hot-methods <Datei>)
             if (findProperty('jfr')) vmArg "-XX:StartFlightRecording=filename=${findProperty('jfr')},settings=profile"

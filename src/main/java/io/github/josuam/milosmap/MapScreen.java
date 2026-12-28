@@ -10,6 +10,7 @@ import io.github.josuam.milosmap.share.ShareScreen;
 import io.github.josuam.milosmap.share.ShareConfig;
 import io.github.josuam.milosmap.share.Discovery;
 import io.github.josuam.milosmap.panel.PicturePanel;
+import io.github.josuam.milosmap.stats.StatsFeature;
 import io.github.josuam.milosmap.waypoints.Points;
 import net.minecraft.client.input.CharacterEvent;
 import com.mojang.blaze3d.platform.InputConstants;
@@ -69,9 +70,9 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
     private static final int LEFT = InputConstants.MOUSE_BUTTON_LEFT, MIDDLE = InputConstants.MOUSE_BUTTON_MIDDLE,
             RIGHT = InputConstants.MOUSE_BUTTON_RIGHT;
     private static final int UI_TOP = 6, ICON = 20, ICON_GAP = 4, DROP_X = 6;
-    /** Die Spalte rechts von unten nach oben; die Ecke darunter gehört dem kleinen Knopf für den Rest. */
     /** Höhe des Verbindungsvorschlags unter der Suche. */
     private static final int OFFER = 22;
+    /** Die Spalte rechts von unten nach oben; die Ecke darunter gehört dem kleinen Knopf für den Rest. */
     private static final List<String> RAIL = List.of("waypoints", "tasks", "draw", "inbox", "admin");
     private static final List<String> MORE = List.of("share", "help", "gallery", "stats", "settings");
     /** Die unterste Stelle der Spalte liegt so viel höher als die Ecke. */
@@ -386,7 +387,7 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
 
     private boolean railAvailable(String id) {
         if (id.equals("draw")) return Settings.enabled && MilosMapClient.store() != null;
-        if (id.equals("stats")) return Settings.enabled && io.github.josuam.milosmap.stats.StatsFeature.offered();
+        if (id.equals("stats")) return Settings.enabled && StatsFeature.offered();
         return panel.tabs().stream().anyMatch(t -> t.id().equals(id));
     }
 
@@ -423,7 +424,8 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
         Settings.pixelsPerBlock = preset.px();
         Settings.selection = new int[] {preset.x1(), preset.z1(), preset.x2(), preset.z2()};
         Settings.save();
-        showLayer(preset.layer());
+        if (Names.isCut(preset.layer())) cutAt(Names.cutAt(preset.layer()));
+        else showLayer(preset.layer());
         centerX = (preset.x1() + (double) preset.x2()) / 2;
         centerZ = (preset.z1() + (double) preset.z2()) / 2;
         centerDimension = Names.dimensionOf(preset.layer());
@@ -771,7 +773,6 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
         g.text(font, toast, x + 6, 50, GuiStyle.GOOD);
     }
 
-    /** Status und Hinweis neben dem Suchfeld; die Mini-Zeile darüber. */
     /** Wie breit der Vorschlag „Mit … verbinden“ ist; 0, solange es keinen gibt. */
     private int offerWidth() {
         String[] offer = offerRow();
@@ -1549,7 +1550,7 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
         }
         if (id.equals("stats")) {
             if (!railAvailable(id)) return false;
-            io.github.josuam.milosmap.stats.StatsFeature.show();
+            StatsFeature.show();
             return true;
         }
         PanelTab tab = tab(id);

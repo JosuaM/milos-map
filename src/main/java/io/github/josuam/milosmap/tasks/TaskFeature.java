@@ -127,7 +127,7 @@ public final class TaskFeature implements Feature {
     }
 
     /** Die Todespunkte sammeln sich an; die Karte fragt sie in jedem Bild. */
-    static List<Tasks.Death> deaths() {
+    public static List<Tasks.Death> deaths() {
         return DEATHS.get(() -> Members.objects().of("death").stream().map(Tasks::death).filter(Objects::nonNull).toList(),
                 Members.objects().revision());
     }

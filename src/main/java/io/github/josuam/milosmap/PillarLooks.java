@@ -36,10 +36,13 @@ public final class PillarLooks implements Pillars.Skins {
 
     static int revision() { return revision; }
 
+    /** Ein ganzer Block und einer aus Quadern können gleich heißen; ein Bild braucht nur der zweite. */
+    private static String key(Pillars.Kind kind) { return kind.boxes().length == 0 ? kind.name() : kind.name() + "+"; }
+
     @Override
     public Pillars.Skin of(Pillars.Kind kind) {
-        Pillars.Skin skin = known.get(kind.name());
-        if (skin == null && asked.putIfAbsent(kind.name(), kind) == null) queue.add(kind);
+        Pillars.Skin skin = known.get(key(kind));
+        if (skin == null && asked.putIfAbsent(key(kind), kind) == null) queue.add(kind);
         return skin;
     }
 
@@ -56,7 +59,7 @@ public final class PillarLooks implements Pillars.Skins {
             } catch (RuntimeException e) {
                 skin = new Pillars.Skin(0, null);
             }
-            known.put(kind.name(), skin);
+            known.put(key(kind), skin);
         }
         if (queue.isEmpty()) {
             revision++;

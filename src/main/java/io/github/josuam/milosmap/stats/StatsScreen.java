@@ -317,8 +317,9 @@ final class StatsScreen extends CompatScreen {
             }, false));
         }
         if (profile == null) {
-            profile = new JsonObject();
+            JsonObject asked = profile = new JsonObject();
             get("/spieler/" + viewed, answer -> {
+                if (profile != asked) return; // inzwischen ein anderer Spieler
                 profile = answer;
                 build();
             });
@@ -369,11 +370,12 @@ final class StatsScreen extends CompatScreen {
     }
 
     private void open(JsonObject e) {
-        event = new JsonObject();
+        JsonObject asked = event = new JsonObject();
         event.add("event", e);
         scroll = 0;
         rebuild();
         get("/events/" + e.get("id").getAsString(), answer -> {
+            if (event != asked) return; // inzwischen ein anderes oder wieder die Liste
             event = answer;
             build();
         });

@@ -14,8 +14,10 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Die Blocksäulen ({@link Pillars}) einer Welt, je Gegend aus 8 × 8 Chunks: die selbst gesehenen ({@code saeulen/eigene/…}) und die vom
@@ -23,7 +25,7 @@ import java.util.Map;
  */
 public final class PillarStore {
     public static final int CHUNKS = 8, BLOCKS = CHUNKS * 16;
-    private static final int MOST_AREAS = 96, MOST_RAW = 900, MAGIC = 0x4D53_4131; // "MSA1"
+    private static final int MOST_AREAS = 96, MAGIC = 0x4D53_4131; // "MSA1"
     /** Merkmal in der eigenen Datei: Das hat der Kartenserver noch nicht. */
     private static final int UNSENT = 0x10;
 
@@ -39,12 +41,16 @@ public final class PillarStore {
     private final Path root;
     private final MapStore store;
     private final Map<String, Area> areas = new LinkedHashMap<>(64, 0.75f, true);
-    private final Map<String, Raw> raws = new LinkedHashMap<>(256, 0.75f, true) {
-        @Override
-        protected boolean removeEldestEntry(Map.Entry<String, Raw> eldest) { return size() > MOST_RAW; }
-    };
+    /** Ausgepackte Chunks, die am längsten unbenutzten zuerst; so viele, wie ein kleiner Rechner entbehren kann. */
+    private final Map<String, Raw> raws = new LinkedHashMap<>(256, 0.75f, true);
+    private static final long MOST_RAW = Math.max(8L << 20, Math.min(32L << 20, Runtime.getRuntime().maxMemory() / 100));
+    private long rawBytes;
     /** Stände des Kartenservers je {@code Dimension/rx_rz}: "außen.innen". */
     private final Map<String, String> versions = new HashMap<>();
+    /** Die Übersicht ist da, mit allem, was Mitglieder sehen: Erst dann heißt „nicht genannt“ auch „nicht da“. */
+    private boolean known;
+    /** Was in dieser Sitzung schon hinausging oder noch einmal hinausgeht: höchstens einmal nachschicken. */
+    private final Set<String> told = new HashSet<>();
     private String tag = "";
 
     PillarStore(MapStore store) {
@@ -55,8 +61,9 @@ public final class PillarStore {
     /** Die Dimension der Säulen zu einer Ebene der Karte, oder {@code null}: Dort gibt es keine. */
     public static String dimensionOf(String layer) {
         String plain = layer.endsWith(MapStore.SHARED) ? layer.substring(0, layer.length() - MapStore.SHARED.length()) : layer;
+        if (Names.isCut(plain)) return "overworld";
         return switch (plain) {
-            case "minecraft_overworld", Names.CUT -> "overworld";
+            case "minecraft_overworld" -> "overworld";
             case "minecraft_the_end" -> "end";
             default -> null;
         };
@@ -160,11 +167,17 @@ public final class PillarStore {
             Area area = area(key, true);
             int kind = inside ? 1 : 0, at = place(cx, cz);
             changed = !Arrays.equals(area.packed[kind][at], packed);
-            if (!changed) return area.unsent[kind][at];
+            if (!changed) {
+                if (!area.unsent[kind][at] && missing(dim, cx, cz, kind) && told.add(chunk(dim, cx, cz, kind))) {
+                    area.unsent[kind][at] = true;
+                    area.dirty = true;
+                }
+                return area.unsent[kind][at];
+            }
             area.packed[kind][at] = packed;
             area.unsent[kind][at] = true;
             area.dirty = true;
-            raws.remove(key + "/" + kind + "/" + at);
+            stale(key + "/" + kind + "/" + at);
         }
         store.pillarsChanged(dim, cx, cz);
         return true;
@@ -177,11 +190,36 @@ public final class PillarStore {
         return area == null || !area.unsent[kind][at] ? null : area.packed[kind][at];
     }
 
-    /** Der Kartenserver hat ihn jetzt ({@code false}: doch nicht). */
-    public synchronized void sent(String dim, int cx, int cz, boolean inside, boolean arrived) {
+    /** Der Kartenserver hat {@code packed} jetzt. Ist der Chunk seit dem Packen ein anderer, steht der neue Stand weiter aus. */
+    public synchronized void arrived(String dim, int cx, int cz, boolean inside, byte[] packed) {
+        if (!Arrays.equals(unsent(dim, cx, cz, inside), packed)) return;
+        mark(dim, cx, cz, inside, false);
+        told.add(chunk(dim, cx, cz, inside ? 1 : 0));
+    }
+
+    private static String chunk(String dim, int cx, int cz, int kind) { return dim + "/" + cx + "_" + cz + "/" + kind; }
+
+    /**
+     * Ob der Kartenserver diesen Chunk nachweislich nicht hat, obwohl er einmal hinausging: Sein Speicher war für den Tag voll, oder das
+     * Gebiet war ausgeblendet und ist es nicht mehr. Nur unter der Sperre.
+     */
+    private boolean missing(String dim, int cx, int cz, int kind) {
+        follow();
+        if (!known) return false;
+        String version = versions.get(dim + "/" + (cx >> 3) + "_" + (cz >> 3));
+        if (version == null) return true;
+        Area there = area(key(false, dim, cx >> 3, cz >> 3), false);
+        return there != null && there.version.equals(version) && there.packed[kind][place(cx, cz)] == null;
+    }
+
+    /** Niemand weiß, ob er ankam: noch einmal schicken. */
+    public synchronized void lost(String dim, int cx, int cz, boolean inside) { mark(dim, cx, cz, inside, true); }
+
+    private void mark(String dim, int cx, int cz, boolean inside, boolean unsent) {
         Area area = area(key(true, dim, cx >> 3, cz >> 3), false);
-        if (area == null || area.unsent[inside ? 1 : 0][place(cx, cz)] != arrived) return;
-        area.unsent[inside ? 1 : 0][place(cx, cz)] = !arrived;
+        int kind = inside ? 1 : 0, at = place(cx, cz);
+        if (area == null || area.packed[kind][at] == null || area.unsent[kind][at] == unsent) return;
+        area.unsent[kind][at] = unsent;
         area.dirty = true;
     }
 
@@ -192,15 +230,20 @@ public final class PillarStore {
         String now = MapStore.sharedTag;
         if (now.equals(tag)) return;
         areas.keySet().removeIf(k -> k.startsWith("netz/"));
-        raws.keySet().removeIf(k -> k.startsWith("netz/"));
+        for (String k : raws.keySet().stream().filter(k -> k.startsWith("netz/")).toList()) stale(k);
         versions.clear();
+        known = false;
+        told.clear();
         tag = now;
     }
 
-    /** Neue Stände: je {@code Dimension/rx_rz} "außen.innen". */
-    public synchronized void versions(Map<String, String> news, boolean all) {
+    /** Neue Stände: je {@code Dimension/rx_rz} "außen.innen". {@code all}: die ganze Übersicht; {@code member}: mit Ausweis geholt. */
+    public synchronized void versions(Map<String, String> news, boolean all, boolean member) {
         follow();
-        if (all) versions.clear();
+        if (all) {
+            versions.clear();
+            known = member;
+        }
         versions.putAll(news);
     }
 
@@ -235,7 +278,7 @@ public final class PillarStore {
             for (int at = 0; at < 64; at++) {
                 for (int kind = 0; kind < 2; kind++) {
                     if (Arrays.equals(before == null ? null : before.packed[kind][at], area.packed[kind][at])) continue;
-                    raws.remove(key + "/" + kind + "/" + at);
+                    stale(key + "/" + kind + "/" + at);
                     news[at] = true;
                 }
             }
@@ -259,7 +302,18 @@ public final class PillarStore {
             return null;
         }
         raws.put(key, raw);
+        rawBytes += raw.weight();
+        for (var it = raws.values().iterator(); rawBytes > MOST_RAW && it.hasNext();) {
+            rawBytes -= it.next().weight();
+            it.remove();
+        }
         return raw;
+    }
+
+    /** Vergisst den ausgepackten Chunk. Nur unter der Sperre. */
+    private void stale(String key) {
+        Raw raw = raws.remove(key);
+        if (raw != null) rawBytes -= raw.weight();
     }
 
     /** Die Säulen einer Dimension, wie eine Ebene der Karte sie zeigt. Für einen Faden. */
@@ -299,6 +353,17 @@ public final class PillarStore {
             int c = (x & 15) << 4 | z & 15;
             Run[] first = column(0, c);
             return first != null ? first : column(1, c);
+        }
+
+        /** Wie {@link #all}, aufgeschnitten auf der Höhe {@code y}: was an der Kante steht, und {@code walk} geht von dort hinab. {@code null}: nichts bekannt. */
+        Cut cut(int x, int z, int y, Pillars.Walk walk) {
+            go(x, z);
+            for (int n = 0; n < 2; n++) {
+                Raw outside = found[n][0], inside = found[n][1];
+                if (outside == null && inside == null) continue;
+                return walk.start(outside, inside != null ? inside : found[1 - n][1], (x & 15) << 4 | z & 15, y);
+            }
+            return null;
         }
 
         /** Ob hier jemand in Räume und Höhlen gesehen hat. */

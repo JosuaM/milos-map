@@ -54,8 +54,8 @@ final class NotizScene {
             if (Math.abs(MapScreen.center()[0] - me[0]) > 2) throw new AssertionError("The map does not open on you");
             ctx.runOnClient(mc -> ModLanguage.choose("de_de"));
             ctx.runOnClient(mc -> {
-                String words = Component.translatable("milos_map.screen.current").getString();
-                if (!words.equals("(Aktuell)")) throw new AssertionError("The chosen language does not apply: " + words);
+                String words = Component.translatable("milos_map.screen.surface").getString();
+                if (!words.equals("Oberfläche")) throw new AssertionError("The chosen language does not apply: " + words);
             });
             ctx.runOnClient(mc -> ((MapScreen) mc.gui.screen()).open("settings"));
             ctx.waitTicks(10);

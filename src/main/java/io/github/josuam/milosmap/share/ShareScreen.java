@@ -209,26 +209,13 @@ public final class ShareScreen extends CompatScreen {
 
     /** The switch (public for the game test). */
     public void flip() {
-        problem = null;
-        if (ShareConfig.enabled) {
-            ShareConfig.enabled = false;
-        } else {
-            String typed = field.getValue().trim();
-            String line = typed.isEmpty() ? ShareConfig.line : typed;
-            Line parsed = Line.parse(line);
-            if (parsed == null) {
-                problem = Component.translatable(typed.isEmpty() ? "milos_map.share.problem.no_line" : "milos_map.share.problem.bad_line");
-                return;
-            }
-            // What another map server said about its maps, worlds and areas does not apply to this one.
-            if (!line.equals(ShareConfig.line)) ShareConfig.clearRemote();
-            ShareConfig.line = line;
-            ShareConfig.enabled = true;
+        boolean on = !ShareConfig.enabled;
+        problem = ShareClient.share(on, field.getValue());
+        if (problem != null) return;
+        if (on) {
             field.setValue("");
-            field.setHint(Component.translatable("milos_map.share.field.saved", parsed.label()));
+            field.setHint(Component.translatable("milos_map.share.field.saved", Line.parse(ShareConfig.line).label()));
         }
-        ShareConfig.save();
-        ShareClient.restart();
         toggle.setMessage(label());
     }
 

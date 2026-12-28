@@ -104,7 +104,7 @@ public final class Guide {
         int side = ChunkTimes.SIDE;
         for (int rz = Math.floorDiv(cz1, side); rz <= Math.floorDiv(cz2, side); rz++) {
             for (int rx = Math.floorDiv(cx1, side); rx <= Math.floorDiv(cx2, side); rx++) {
-                int[] seen = times.tile(area.layer(), rx, rz);
+                int[] seen = times.tile(Names.recorded(area.layer()), rx, rz);
                 for (int cz = Math.max(cz1, rz * side); cz <= Math.min(cz2, rz * side + side - 1); cz++) {
                     for (int cx = Math.max(cx1, rx * side); cx <= Math.min(cx2, rx * side + side - 1); cx++) {
                         if (seen[(cz - rz * side) * side + cx - rx * side] != 0) continue;

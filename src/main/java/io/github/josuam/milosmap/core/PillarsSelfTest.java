@@ -96,6 +96,13 @@ public final class PillarsSelfTest {
         fill(v, 4, 45, 4, 8, 48, 8, STONE);
         for (Run[] c : Pillars.chunk(v, seen, 0, 0, true, cave, NO_TINT).columns()) for (Run r : c) require(r.top() > 55, "a filled cave is gone");
 
+        // Endet der Ausschnitt unten genau an der Höhlendecke, bleibt deren bekannte Unterseite.
+        Volume flat = new Volume(-16, 49, -16, 48, 41, java.util.Arrays.copyOfRange(world().cells(), 48 * 48 * 9, 48 * 48 * 50), PALETTE, new boolean[48 * 48]);
+        Run[] ceiling = column(Pillars.chunk(flat, Pillars.seen(flat, true, null), 0, 0, true, cave, NO_TINT), 6, 6);
+        require(ceiling.length > 0 && ceiling[ceiling.length - 1].top() == 49 && (ceiling[ceiling.length - 1].faces() & Pillars.DOWN) != 0, "the face below the section stays known");
+
+        store(folder.resolve("ablage"), Pillars.encode(out), Pillars.encode(cave));
+
         // Zusammen, gepackt und wieder ausgepackt.
         Chunk all = Pillars.merge(out, cave), again = Pillars.decode(Pillars.encode(all));
         for (int c = 0; c < 256; c++) require(java.util.Arrays.equals(all.columns()[c], again.columns()[c]), "encode and decode");
@@ -113,6 +120,16 @@ public final class PillarsSelfTest {
         Run[] open = Pillars.below(column(all, 2, 6), 66);
         require(open[0].top() == 66 && open[0].size() == 3 && (open[0].faces() & Pillars.UP) != 0, "cut wall shows its top");
         require(Pillars.floor(column(all, 5, 5), 66).top() == 63 && Pillars.floor(column(all, 6, 6), 60).top() == 44, "floors below the cut");
+
+        // Der schnelle Gang hinab sagt auf jeder Höhe dasselbe, auch wenn eine der beiden Arten fehlt.
+        Pillars.Raw outRaw = Pillars.Raw.read(Pillars.encode(out)), caveRaw = Pillars.Raw.read(Pillars.encode(cave));
+        Pillars.Walk walk = new Pillars.Walk();
+        for (int c = 0; c < 256; c++) for (int y = 38; y < 92; y++) for (int parts = 1; parts < 4; parts++) {
+            Run[] whole = Pillars.merge((parts & 1) == 0 ? Pillars.NONE : out.columns()[c], (parts & 2) == 0 ? Pillars.NONE : cave.columns()[c]);
+            require(walk.start((parts & 1) == 0 ? null : outRaw, (parts & 2) == 0 ? null : caveRaw, c, y) == Pillars.cut(whole, y), "walk finds the edge");
+            for (Run r : Pillars.below(whole, y)) if ((r.faces() & Pillars.UP) != 0) require(walk.next() && walk.top == r.top() && walk.kind.equals(r.kind()) && walk.tint == r.tint(), "walk goes down");
+            require(!walk.next(), "walk ends");
+        }
 
         // Für den Abgleich mit der Webseite (tools/karte/saeulen-abgleich.mjs).
         Files.createDirectories(folder);
@@ -143,6 +160,53 @@ public final class PillarsSelfTest {
             best = Math.min(best, System.nanoTime() - start);
         }
         System.out.printf("  ok     pillars: walls, windows, rooms, caves, cuts; 16 chunks in %.1f ms, %d bytes each%n", best / 1e6, bytes / 16);
+    }
+
+    /** Was der Kartenserver schon hat: Ändert sich ein Chunk zwischen Packen und Senden, steht der neue Stand weiter aus. */
+    private static void store(Path folder, byte[] first, byte[] second) throws Exception {
+        MapStore map = new MapStore(folder, 4);
+        PillarStore p = map.pillars;
+        require(p.put("overworld", 1, 2, false, first) && p.unsent("overworld", 1, 2, false) == first, "a new chunk is unsent");
+        require(p.put("overworld", 1, 2, false, second), "a changed chunk");
+        p.arrived("overworld", 1, 2, false, first);
+        require(p.unsent("overworld", 1, 2, false) == second, "a newer state counted as sent");
+        p.arrived("overworld", 1, 2, false, second);
+        require(p.unsent("overworld", 1, 2, false) == null && !p.put("overworld", 1, 2, false, second), "a sent chunk");
+        p.lost("overworld", 1, 2, false);
+        p.lost("overworld", 1, 2, true);
+        map.saveAll();
+        PillarStore again = new MapStore(folder, 4).pillars;
+        require(java.util.Arrays.equals(again.unsent("overworld", 1, 2, false), second) && again.unsent("overworld", 1, 2, true) == null, "a lost message is sent again");
+
+        // Der Kartenserver hat einen gesendeten Chunk nicht (mehr): einmal je Sitzung noch einmal schicken, sonst nie.
+        MapStore lateMap = new MapStore(Files.createTempDirectory("saeulen-nachsenden"), 4);
+        PillarStore late = lateMap.pillars;
+        late.put("overworld", 1, 2, false, first);
+        late.arrived("overworld", 1, 2, false, first);
+        late.versions(java.util.Map.of(), true, true);
+        require(!late.put("overworld", 1, 2, false, first), "just sent, not again");
+        late.save();
+        PillarStore next = new MapStore(lateMap.root(), 4).pillars;
+        require(!next.put("overworld", 1, 2, false, first), "without the overview nothing is missing");
+        next.versions(java.util.Map.of(), true, false);
+        require(!next.put("overworld", 1, 2, false, first), "the public overview does not name everything");
+        next.versions(java.util.Map.of("overworld/0_0", "5.0"), true, true);
+        require(!next.put("overworld", 1, 2, false, first), "an area that is not loaded says nothing");
+        next.fetched(MapStore.sharedTag, "overworld", 0, 0, "5.0", null);
+        require(next.put("overworld", 1, 2, false, first), "a chunk the map server lost is sent again");
+        next.arrived("overworld", 1, 2, false, first);
+        require(!next.put("overworld", 1, 2, false, first), "but only once");
+
+        // Eine aufgeschnittene Ebene mit fester Höhe folgt dem Regler nicht.
+        int before = MapStore.cutY();
+        MapStore.cutY(-12);
+        String fixed = Names.fixed(Names.CUT + MapStore.SHARED);
+        MapStore.cutY(70);
+        require(fixed.equals(Names.CUT + "-12" + MapStore.SHARED) && Names.isCut(fixed) && Names.cutAt(fixed) == -12 && Names.cutAt(Names.CUT) == 70
+                && Names.fixed(fixed).equals(fixed) && Names.label(fixed).equals("overworld-y-12") && Names.dimensionOf(fixed).equals("minecraft_overworld")
+                && "overworld".equals(PillarStore.dimensionOf(fixed)) && Names.recorded(Names.CUT + "5").equals("minecraft_overworld")
+                && !Names.isCut("minecraft_overworld") && Names.fixed("minecraft_the_end").equals("minecraft_the_end"), "a cut with a fixed height");
+        MapStore.cutY(before);
     }
 
     private static void each(Run[] column, int[] faces) {

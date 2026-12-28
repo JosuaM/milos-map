@@ -4,6 +4,7 @@ import io.github.josuam.milosmap.ServerRules;
 import io.github.josuam.milosmap.Settings;
 import io.github.josuam.milosmap.feature.Cached;
 import io.github.josuam.milosmap.share.Members;
+import io.github.josuam.milosmap.tasks.TaskFeature;
 import io.github.josuam.milosmap.tasks.Tasks;
 import java.util.ArrayList;
 import java.util.List;
@@ -20,7 +21,7 @@ public final class Marks {
         }
     }
 
-    private static final Cached<List<Mark>> MARKS = new Cached<>();
+    private static final Cached<List<Mark>> MARKS = new Cached<>(), DEATHS = new Cached<>();
 
     private Marks() {}
 
@@ -80,12 +81,17 @@ public final class Marks {
     static List<Mark> deaths(String dimension) {
         if (ServerRules.blocked(ServerRules.Block.WAYPOINTS)) return List.of();
         if (forTest != null) return forTest.stream().filter(Mark::death).toList();
+        boolean member = Members.member();
+        return DEATHS.get(() -> deaths(dimension, member), dimension, member, Members.objects().revision(), Members.world(),
+                OwnPointsFeature.revision(), OwnPointsFeature.points());
+    }
+
+    private static List<Mark> deaths(String dimension, boolean member) {
         List<Mark> own = OwnPointsFeature.marks(dimension);
-        if (!Members.member()) return own;
+        if (!member) return own;
         List<Mark> marks = new ArrayList<>();
-        for (var object : Members.objects().of("death")) {
-            Tasks.Death death = Tasks.death(object);
-            if (death != null && dimension.equals(death.dimension())
+        for (Tasks.Death death : TaskFeature.deaths()) {
+            if (dimension.equals(death.dimension())
                     && (death.world() == null || Members.world() == null || death.world().equals(Members.world()))) {
                 marks.add(new Mark(death.x(), death.y(), death.z(), death.name(), OwnPointsFeature.DEATH, true, ""));
             }

@@ -11,6 +11,7 @@ import io.github.josuam.milosmap.Settings;
 import io.github.josuam.milosmap.SharedMap;
 import io.github.josuam.milosmap.feature.Feature;
 import io.github.josuam.milosmap.feature.Features;
+import io.github.josuam.milosmap.feature.Text;
 import java.io.IOException;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
@@ -395,7 +396,7 @@ public final class StatsFeature implements Feature {
             List<String> ids = new ArrayList<>(), names = new ArrayList<>(), old = new ArrayList<>();
             for (JsonElement row : entry.getValue().getAsJsonArray()) {
                 ids.add(row.getAsJsonArray().get(0).getAsString());
-                names.add(io.github.josuam.milosmap.feature.Text.plain(row.getAsJsonArray().get(1).getAsString(), 16));
+                names.add(Text.plain(row.getAsJsonArray().get(1).getAsString(), 16));
             }
             if (before.has(entry.getKey())) before.getAsJsonArray(entry.getKey()).forEach(e -> old.add(e.getAsString()));
             int said = 0;

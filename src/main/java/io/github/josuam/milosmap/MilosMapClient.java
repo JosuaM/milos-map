@@ -1,6 +1,7 @@
 package io.github.josuam.milosmap;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import io.github.josuam.milosmap.core.Migration;
 import io.github.josuam.milosmap.minimap.MinimapSettings;
 import io.github.josuam.milosmap.share.CaveWatcher;
 import io.github.josuam.milosmap.core.ChunkTimes;
@@ -98,7 +99,7 @@ public final class MilosMapClient implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
         // Zuerst: alles aus der Zeit als „High Resolution Map Picture“ an seinen neuen Platz.
-        for (String problem : io.github.josuam.milosmap.core.Migration.run(FabricLoader.getInstance().getGameDir(), FabricLoader.getInstance().getConfigDir()))
+        for (String problem : Migration.run(FabricLoader.getInstance().getGameDir(), FabricLoader.getInstance().getConfigDir()))
             LOG.warn("Could not move old data: {}", problem);
         PaletteBuilder.warmUp();
         Settings.load();
@@ -457,7 +458,10 @@ public final class MilosMapClient implements ClientModInitializer {
         if (pillarLooks != null) pillarLooks.tick(mc);
         // Mini: die Karte bleibt offen zum Ansehen, aufgezeichnet und vorbereitet wird nichts.
         if (Settings.mini) return;
-        if (!recorded) scanner.missedSome();
+        if (!recorded) {
+            scanner.missedSome();
+            PillarWatcher.missedSome(mc);
+        }
         recording = true;
         scanner.tick(mc, level);
         PillarWatcher.tick(mc, level, store);
@@ -519,6 +523,8 @@ public final class MilosMapClient implements ClientModInitializer {
     private static void leaveWorld() {
         MapStore s = store;
         ChunkTimes t = times;
+        PillarWatcher.leave(s);
+        pillarLooks = null;
         if (s != null) lastSaver = Thread.ofPlatform().name("milosmap-save").start(() -> { s.saveAll(); if (t != null) t.save(); });
         times = null;
         Guide.reset();
@@ -694,7 +700,7 @@ public final class MilosMapClient implements ClientModInitializer {
 
     /** Starts the image job in the background. The game reports the result in chat. */
     public static void startRender(ImageRenderer.Request request) {
-        startRender(request, SharedMap.shown(viewedLayer()));
+        startRender(request, SharedMap.shown(Names.fixed(viewedLayer()))); // der Regler darf weiterwandern, das Bild bleibt auf dieser Höhe
     }
 
     private static void startRender(ImageRenderer.Request request, String layer) {

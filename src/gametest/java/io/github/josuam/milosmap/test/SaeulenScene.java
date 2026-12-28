@@ -67,8 +67,26 @@ final class SaeulenScene {
                 System.out.println("[SaeulenScene] cutting one tile: median " + took[15] / 100_000 / 10.0 + " ms, longest " + took[29] / 100_000 / 10.0 + " ms");
             });
             ctx.runOnClient(mc -> MilosMapClient.pickLayer(null));
+            wieder(ctx, world, x, y, z);
         }
     }
+
+    /** Karte aus und wieder an, ohne dass ein Chunk neu geladen wird: Was derweil gebaut wurde, kommt trotzdem dazu, das Bekannte bleibt. */
+    private static void wieder(ClientGameTestContext ctx, TestSingleplayerContext world, int x, int y, int z) {
+        int cx = x - 14 >> 4, cz = z - 5 >> 4;
+        byte[][] before = ctx.computeOnClient(mc -> new byte[][] {own(cx, cz, false), own(cx, cz, true)});
+        if (before[0] == null || before[1] == null) throw new AssertionError("The house is not recorded");
+        ctx.setScreen(() -> null);
+        ctx.runOnClient(mc -> MilosMapClient.setView(false, false));
+        ctx.waitTicks(5);
+        world.getServer().runCommand("setblock " + (x - 14) + " " + (y + 39) + " " + (z - 5) + " minecraft:gold_block");
+        ctx.waitTicks(20);
+        ctx.runOnClient(mc -> MilosMapClient.setView(true, false));
+        ctx.waitFor(mc -> MilosMapClient.store() != null && own(cx, cz, false) != null && !Arrays.equals(before[0], own(cx, cz, false)), 1200);
+        if (!Arrays.equals(before[1], ctx.computeOnClient(mc -> own(cx, cz, true)))) throw new AssertionError("Rooms changed by switching the map off and on");
+    }
+
+    private static byte[] own(int cx, int cz, boolean inside) { return MilosMapClient.store().pillars.packed(true, "overworld", cx, cz, inside); }
 
     private static void dorf(Consumer<String> run) {
         // Boden: Erde und Stein, damit es unter dem Gras etwas gibt.

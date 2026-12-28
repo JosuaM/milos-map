@@ -22,6 +22,8 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.core.BlockPos;
 import net.minecraft.tags.BlockTags;
+import net.minecraft.world.level.block.CropBlock;
+import net.minecraft.world.level.block.NetherWartBlock;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
@@ -40,6 +42,11 @@ final class MapSync {
     private static final int SHOWN_SINCE_071 = 0x5bd1e995;
     /** Mixed into the hash of blocks in another than their usual state: they only show as they look since 0.7.2. */
     private static final int SHOWN_SINCE_072 = 0x1b873593;
+    /**
+     * Für gewachsene Feldpflanzen: Am 27.12.2026 kannte die Webseite ihre neuen Bilder (0.50.0) noch nicht, da kamen sie als Keimling an
+     * und galten danach als gemeldet. So zählt jedes Feld einmal als anders.
+     */
+    private static final int GROWN_SINCE_0531 = 0x52dce729;
     /**
      * How far around the player chunks are looked at again: soon after a block in them changed ({@link #touched}), and very slowly
      * in turn to be sure. Every chunk is looked at once anyway, when it is loaded.
@@ -380,7 +387,8 @@ final class MapSync {
     private static int hash(BlockState state) {
         BlockState shown = ChangeWatcher.looksUsual(state) ? state.getBlock().defaultBlockState() : state;
         return shown.toString().hashCode() ^ (BlockLooks.shownSince071(shown) ? SHOWN_SINCE_071 : 0)
-                ^ (shown != shown.getBlock().defaultBlockState() ? SHOWN_SINCE_072 : 0);
+                ^ (shown == shown.getBlock().defaultBlockState() ? 0 : SHOWN_SINCE_072
+                ^ (shown.getBlock() instanceof CropBlock || shown.getBlock() instanceof NetherWartBlock ? GROWN_SINCE_0531 : 0));
     }
 
     /** All chunk offsets within the largest radius, nearest ring first. */

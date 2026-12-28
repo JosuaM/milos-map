@@ -37,12 +37,16 @@ public final class OwnPointsFeature implements Feature {
     private KeyMapping add;
     private boolean dead;
 
+    /** Die Liste, wie sie zuletzt im Chat stand: Ihre Löschen-Knöpfe nennen Nummern daraus, auch wenn inzwischen Punkte fehlen. */
+    private static List<OwnPoints.Own> listed = List.of();
+
     /** Die Punkte dieses Servers; {@code null} ohne offene Karte. */
     static OwnPoints points() {
         MapStore store = MilosMapClient.store();
         if (store == null) return null;
         if (store != of) {
             of = store;
+            listed = List.of();
             points = new OwnPoints(store.root().resolve(OwnPoints.FILE));
         }
         return points;
@@ -123,6 +127,7 @@ public final class OwnPointsFeature implements Feature {
             say(Component.translatable("milosmap_waypoints.own.none"));
             return 1;
         }
+        listed = all;
         for (int i = 0; i < all.size(); i++) {
             OwnPoints.Own p = all.get(i);
             String words = p.x() + " " + p.y() + " " + p.z();
@@ -157,10 +162,13 @@ public final class OwnPointsFeature implements Feature {
                 .then(literal("remove").then(ClientCommands.argument("number", IntegerArgumentType.integer(1)).executes(ctx -> {
                     OwnPoints own = points();
                     int number = IntegerArgumentType.getInteger(ctx, "number");
-                    if (own == null || number > own.all().size()) return 1;
-                    OwnPoints.Own point = own.all().get(number - 1);
+                    if (own == null) return 1;
+                    List<OwnPoints.Own> from = listed.isEmpty() ? own.all() : listed;
+                    if (number > from.size()) return list();
+                    OwnPoints.Own point = from.get(number - 1);
                     try {
-                        if (own.remove(point)) say(Component.translatable("milosmap_waypoints.own.removed", point.name()));
+                        if (!own.remove(point)) return list(); // schon weg: die Nummern von jetzt zeigen
+                        say(Component.translatable("milosmap_waypoints.own.removed", point.name()));
                     } catch (IOException e) {
                         say(Component.translatable("milosmap_waypoints.own.failed"));
                     }

@@ -739,6 +739,9 @@ public final class SelfTest {
         final List<String> said = new CopyOnWriteArrayList<>();
         volatile boolean old;
 
+        /** Womit er den Ausweis ablehnt. */
+        volatile String refusal = "Ausweis ungueltig: format";
+
         FakeServer(boolean refuse) throws IOException {
             Thread thread = new Thread(() -> {
                 while (!server.isClosed()) {
@@ -791,7 +794,7 @@ public final class SelfTest {
                         send(out, 8, ByteBuffer.allocate(2 + reason.length).putShort((short) 4005).put(reason).array());
                     } else if (texts == 1) send(out, 1, ("{\"zufall\":\"" + "ab".repeat(32) + "\"}").getBytes(StandardCharsets.UTF_8));
                     else if (texts == 2 && refuse) {
-                        byte[] reason = "Ausweis ungueltig: format".getBytes(StandardCharsets.US_ASCII);
+                        byte[] reason = refusal.getBytes(StandardCharsets.US_ASCII);
                         send(out, 8, ByteBuffer.allocate(2 + reason.length).putShort((short) 4002).put(reason).array());
                     } else if (texts == 2) send(out, 1, welcome.getBytes(StandardCharsets.UTF_8));
                     else if (text.startsWith("{\"objekt\":")) {
@@ -910,6 +913,15 @@ public final class SelfTest {
             Sender sender = new Sender(server.line(), "test", "w", new Outbox(), who, listener).start();
             for (int i = 0; i < 200 && server.connections.get() < 2; i++) Thread.sleep(50);
             check(states.contains(Sender.State.NO_CERTIFICATE) && server.connections.get() >= 2, "without a certificate it is said, and tried again");
+            sender.close(2000);
+        }
+        states.clear();
+        Sender.laterPauseMs = 100;
+        try (FakeServer server = new FakeServer(true)) {
+            server.refusal = "Ausweis ungueltig: abgelaufen";
+            Sender sender = new Sender(server.line(), "test", "w", new Outbox(), who, listener).start();
+            for (int i = 0; i < 200 && server.connections.get() < 2; i++) Thread.sleep(50);
+            check(states.contains(Sender.State.CERTIFICATE_EXPIRED) && server.connections.get() >= 2 && !sender.ended(), "an expired certificate is tried again: the game gets a new one");
             sender.close(2000);
         } finally {
             Sender.laterPauseMs = 30_000;

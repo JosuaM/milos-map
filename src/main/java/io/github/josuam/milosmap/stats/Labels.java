@@ -1,5 +1,6 @@
 package io.github.josuam.milosmap.stats;
 
+import io.github.josuam.milosmap.feature.Text;
 import java.util.List;
 import java.util.Locale;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -27,7 +28,7 @@ final class Labels {
             var entity = BuiltInRegistries.ENTITY_TYPE.getOptional(key);
             if (entity.isPresent()) return entity.get().getDescription();
         }
-        return Component.literal(io.github.josuam.milosmap.feature.Text.plain(id.substring(id.indexOf(':') + 1).replace('_', ' '), 40));
+        return Component.literal(Text.plain(id.substring(id.indexOf(':') + 1).replace('_', ' '), 40));
     }
 
     static ItemStack icon(String id) {

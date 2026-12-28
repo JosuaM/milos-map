@@ -324,7 +324,7 @@ public final class PicturePanel extends PanelTab {
         String name = Names.sanitize(newName);
         int[] a = coords();
         if (name.isEmpty() || a == null) return;
-        if (!Settings.putPreset(new Settings.Preset(name, a[0], a[1], a[2], a[3], Settings.pixelsPerBlock, MilosMapClient.viewedLayer(), MilosMapClient.worldKey()))) {
+        if (!Settings.putPreset(new Settings.Preset(name, a[0], a[1], a[2], a[3], Settings.pixelsPerBlock, Names.fixed(MilosMapClient.viewedLayer()), MilosMapClient.worldKey()))) {
             problem = Component.translatable("milos_map.panel.areas_full", Settings.MAX_PRESETS);
             panel.screen().rebuild();
             return;

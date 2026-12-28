@@ -473,5 +473,6 @@ public final class PhotoFeature implements Feature {
     @Override
     public void disconnected() {
         asked.clear();
+        shots.clear(); // ein Foto von hier gehört nicht auf die nächste Karte
     }
 }

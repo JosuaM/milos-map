@@ -41,6 +41,9 @@ public final class Symbols {
     private static final Map<String, MapPictures.Picture> LOADED = new HashMap<>();
     private static String source = "", folder = "";
     private static int generation, revision;
+    /** Kam gar kein Bild an (Webseite kurz weg), wird dann noch einmal gefragt; 0: nicht nötig. */
+    private static long againAt;
+    private static final long AGAIN_MS = 300_000;
     /** Nur für den Spieltest: eine Liste auf diesem Rechner statt der des Kartenservers. */
     private static String forTest;
 
@@ -70,7 +73,9 @@ public final class Symbols {
         String here = store == null ? "" : store.root().resolve("symbole").toString();
         String from = here.isEmpty() ? "" : forTest != null ? forTest : sourceOf(ShareClient.mapAbout());
         boolean changed = !here.equals(folder);
-        if (!changed && (from.isEmpty() || from.equals(source))) return;
+        boolean again = againAt != 0 && System.currentTimeMillis() >= againAt;
+        if (!changed && (from.isEmpty() || from.equals(source) && !again)) return;
+        againAt = 0;
         if (changed) {
             LOADED.values().forEach(MapPictures.Picture::close);
             LOADED.clear();
@@ -135,11 +140,14 @@ public final class Symbols {
             if (answer != null) wanted.putAll(parse(new String(answer, StandardCharsets.UTF_8), list));
             if (wanted.isEmpty()) KNOWN.forEach((key, file) -> wanted.put(key, list.resolve(file)));
             Files.createDirectories(dir);
+            int came = 0;
             for (var entry : wanted.entrySet()) {
                 byte[] bytes = fetch(entry.getValue(), MOST_PICTURE);
                 if (bytes == null) continue;
+                came++;
                 if (show(mine, entry.getKey(), bytes)) Files.write(dir.resolve(entry.getKey() + ".png"), bytes);
             }
+            if (came == 0) Minecraft.getInstance().execute(() -> { if (mine == generation) againAt = System.currentTimeMillis() + AGAIN_MS; });
         } catch (Exception e) {
             MilosMapClient.LOG.warn("Cannot load the waypoint symbols: {}", e.toString());
         }

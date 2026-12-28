@@ -1,5 +1,18 @@
 # Änderungen
 
+## 0.53.1
+**Fehlerbehebung**
+
+- Der Höhenregler läuft viel flüssiger, und die Karte wird nah herangezoomt schneller fertig.
+- Räume und Häuser fehlen nicht mehr, wenn du beim Laden schnell weiterläufst, die Welt wechselst oder die Verbindung kurz abreißt.
+- Nach dem Aus- und Wiedereinschalten der Karte kommt nach, was in der Zwischenzeit gebaut wurde.
+- Aufgeschnittenes als Bild oder Bereich gespeichert: Die Höhe bleibt, auch wenn du den Regler danach weiterschiebst.
+- Fehlende Blöcke auf der gemeinsamen Karte werden von selbst nachgereicht.
+- Felder zeigen auf der gemeinsamen Karte wieder, wie weit sie gewachsen sind.
+- Läuft dein Spielerausweis ab, verbindet sich die Karte von selbst neu.
+- `/map point remove` entfernt immer den Punkt, der in der letzten Liste stand.
+- Die Suche nach Spielern und die Symbole der Wegpunkte versuchen es nach einem Aussetzer von selbst noch einmal.
+
 ## 0.53.0
 **Großes Update**
 

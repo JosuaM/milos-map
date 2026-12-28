@@ -52,9 +52,20 @@ public final class Vergleich implements ClientModInitializer {
             throw new IllegalStateException("Falsche Mods geladen für „" + WITH + "“: milos_map " + milo + ", Xaero " + xaero);
         }
         ClientTickEvents.END_CLIENT_TICK.register(Vergleich::tick);
+        if (Boolean.getBoolean("vergleich.sparkerne")) slow();
         Thread game = Thread.currentThread(), watch = new Thread(() -> watch(game), "vergleich-ruckler");
         watch.setDaemon(true);
         watch.start();
+    }
+
+    /** Nur auf dem Mac: Das ganze Spiel läuft auf den sparsamen Kernen, je nach Aufgabe rund ein Drittel so schnell. */
+    private static void slow() {
+        try {
+            int code = new ProcessBuilder("taskpolicy", "-b", "-p", Long.toString(ProcessHandle.current().pid())).inheritIO().start().waitFor();
+            System.out.println("[Vergleich] Sparkerne: " + (code == 0 ? "an" : "ging nicht"));
+        } catch (java.io.IOException | InterruptedException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     /** Hängt ein Bild länger als 40 ms, zeigt der Stapel des Spielthreads, woran. */
@@ -88,7 +99,7 @@ public final class Vergleich implements ClientModInitializer {
             mc.options.framerateLimit().set(260);
             mc.options.inactivityFpsLimit().set(InactivityFpsLimit.MINIMIZED);
             mc.options.pauseOnLostFocus = false; // sonst mäße ein Klick in ein anderes Fenster das Pausenmenü
-            mc.options.renderDistance().set(12);
+            mc.options.renderDistance().set(Integer.getInteger("vergleich.sicht", 12));
             mc.options.tutorialStep = net.minecraft.client.tutorial.TutorialSteps.NONE;
             plan();
             mc.createWorldOpenFlows().createFreshLevel("vergleich",
@@ -138,11 +149,14 @@ public final class Vergleich implements ClientModInitializer {
         measure("nah stehen", 60);
         drag("nah schieben");
         then(40, mc -> picture(mc, "karte-nah"));
+        if (WITH.equals("milo")) cutting();
         then(40, mc -> mc.gui.setScreen(null));
         then(10, mc -> picture(mc, "hud"));
         then(20, mc -> System.gc());
         then(0, mc -> {
             var memory = ManagementFactory.getMemoryMXBean();
+            long peak = ManagementFactory.getMemoryPoolMXBeans().stream().filter(p -> p.getType() == java.lang.management.MemoryType.HEAP).mapToLong(p -> p.getPeakUsage().getUsed()).sum();
+            System.out.printf("[Vergleich] %s | Heap-Spitze %d MB, Aufräumpausen im ganzen Lauf %d ms%n", WITH, peak >> 20, gcMillis());
             System.out.printf("[Vergleich] %s | Speicher nach Aufräumen: Heap %d MB, außerhalb %d MB, Direktpuffer %d MB%n", WITH,
                     memory.getHeapMemoryUsage().getUsed() >> 20, memory.getNonHeapMemoryUsage().getUsed() >> 20,
                     ManagementFactory.getPlatformMXBeans(java.lang.management.BufferPoolMXBean.class).stream().mapToLong(b -> Math.max(0, b.getMemoryUsed())).sum() >> 20);
@@ -163,6 +177,25 @@ public final class Vergleich implements ClientModInitializer {
             then(0, mc -> button(mc, 0));
         }
         STEPS.add(mc -> report(mc, name));
+    }
+
+    /** Der Höhenregler, gezogen wie von Hand: alle zwei Ticks eine Stufe tiefer. Xaero hat nichts Vergleichbares. */
+    private static void cutting() {
+        STEPS.add(mc -> start());
+        for (int i = 0; i < 40; i++) {
+            int y = 100 - i;
+            then(2, mc -> {
+                try {
+                    var cut = mc.gui.screen().getClass().getDeclaredMethod("cutAt", Integer.class);
+                    cut.setAccessible(true);
+                    cut.invoke(mc.gui.screen(), y);
+                } catch (ReflectiveOperationException e) {
+                    throw new IllegalStateException(e);
+                }
+            });
+        }
+        STEPS.add(mc -> report(mc, "Höhenregler ziehen"));
+        then(40, mc -> picture(mc, "karte-schnitt"));
     }
 
     private static void measure(String name, int ticks) {

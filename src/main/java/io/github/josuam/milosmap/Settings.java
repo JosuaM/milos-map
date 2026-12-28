@@ -2,6 +2,7 @@ package io.github.josuam.milosmap;
 
 import io.github.josuam.milosmap.core.Light;
 import io.github.josuam.milosmap.core.MapStore;
+import io.github.josuam.milosmap.core.Names;
 import io.github.josuam.milosmap.core.Worlds;
 import io.github.josuam.milosmap.core.XaeroImport;
 import java.io.IOException;
@@ -311,7 +312,7 @@ public final class Settings {
     /** The heights {low, high} of the cross-section that applies to this chunk in this layer, or {@code null}: the surface counts. */
     public static synchronized int[] slice(String world, String layer, int cx, int cz) {
         for (Preset p : presets) {
-            if (!p.sliced() || layer.contains("nether") || !p.in(world) || !MapStore.folderName(p.layer()).equals(layer)) continue;
+            if (!p.sliced() || layer.contains("nether") || !p.in(world) || !Names.recorded(MapStore.folderName(p.layer())).equals(layer)) continue;
             if (cx >= Math.floorDiv(Math.min(p.x1(), p.x2()), 16) && cx <= Math.floorDiv(Math.max(p.x1(), p.x2()), 16)
                     && cz >= Math.floorDiv(Math.min(p.z1(), p.z2()), 16) && cz <= Math.floorDiv(Math.max(p.z1(), p.z2()), 16)) {
                 return new int[] {p.yMin(), p.yMax()};

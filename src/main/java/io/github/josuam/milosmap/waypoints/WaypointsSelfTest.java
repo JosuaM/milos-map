@@ -142,6 +142,7 @@ public final class WaypointsSelfTest {
         OwnPoints.Own back = new OwnPoints(file).restore(new OwnPoints(file).history().getFirst());
         check(back != null && back.setId().equals(OwnPoints.PRIVATE) && back.category().equals("abbau"), "restore without the set: " + back);
         own = new OwnPoints(file);
+        check(!own.addSet("Neu").id().equals(tour.id()) && !own.addSet("Neu").id().equals(own.sets().getFirst().id()), "a new set gets the id of a deleted one");
         check(own.remove(back) && new OwnPoints(file).history().getFirst().point().name().equals("Mine"), "deleted points are not kept");
         check(Marker.color("abbau", "#112233", "", 0) == Marker.categoryColor("abbau") && Marker.color(null, "#112233", "dorf", 0) == 0xFF112233
                 && Marker.color(null, "", "dorf", 7) == Marker.categoryColor("dorf") && Marker.color(null, "", "", 7) == 7, "marker colours");
