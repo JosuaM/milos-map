@@ -197,6 +197,14 @@ public final class PillarsSelfTest {
         next.arrived("overworld", 1, 2, false, first);
         require(!next.put("overworld", 1, 2, false, first), "but only once");
 
+        // Nur gerade nicht lesbar (hier: ein Ordner an der Stelle der Datei): nie leer neu beginnen und überschreiben.
+        Path lockedRoot = Files.createTempDirectory("saeulen-gesperrt");
+        Path odd = Files.createDirectories(lockedRoot.resolve("saeulen/eigene/overworld/0_0.bin"));
+        PillarStore locked = new MapStore(lockedRoot, 4).pillars;
+        require(!locked.put("overworld", 1, 2, false, first) && locked.unsent("overworld", 1, 2, false) == null, "an unreadable area is not started over");
+        Files.delete(odd);
+        require(locked.put("overworld", 1, 2, false, first), "and works again once it can be read");
+
         // Eine aufgeschnittene Ebene mit fester Höhe folgt dem Regler nicht.
         int before = MapStore.cutY();
         MapStore.cutY(-12);

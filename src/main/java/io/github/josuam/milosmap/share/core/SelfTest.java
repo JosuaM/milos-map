@@ -205,6 +205,8 @@ public final class SelfTest {
     private static void discovery() {
         System.out.println("automatic connection discovery");
         check(DiscoveryCore.bare(" Play.CastCrafter.de.:25570 ").equals("play.castcrafter.de"), "server address without case, port and trailing dots");
+        check(DiscoveryCore.local("localhost:8787") && DiscoveryCore.local("127.0.0.1"), "this computer may be asked without TLS");
+        check(!DiscoveryCore.local("localhost.example.org") && !DiscoveryCore.local("127.0.0.1.example.org:80"), "a name that only begins alike is not this computer");
         check(DiscoveryCore.hostMatches("play.castcrafter.de", "castcrafter.de"), "a subdomain belongs to the public server address");
         check(!DiscoveryCore.hostMatches("fremdcastcrafter.de", "castcrafter.de"), "only real subdomains, not names that merely end alike");
         check(DiscoveryCore.hostMatches("example.net:25570", "example.net"), "a port does not hide the server");
@@ -861,6 +863,18 @@ public final class SelfTest {
             check(server.places.get() >= 1, "the position goes out");
             sender.close(2000);
             check(box.size() == 10, "and the part is kept");
+        }
+        try (FakeServer server = new FakeServer(false)) {
+            server.welcome = "{\"ok\":true,\"orte\":true}";
+            List<Integer> numbers = new ArrayList<>();
+            // Sharing switched off and on again: a new sender, and what was said on the old connection is said anew.
+            for (int n = 0; n < 2; n++) {
+                Sender sender = new Sender(server.line(), "test", "w", new Outbox(), who, listener).start();
+                for (int i = 0; i < 200 && sender.placing() == 0; i++) Thread.sleep(50);
+                numbers.add(sender.placing());
+                sender.close(2000);
+            }
+            check(numbers.get(0) != 0 && numbers.get(1) != 0 && !numbers.get(0).equals(numbers.get(1)), "no two connections share a number, also of two senders");
         }
         states.clear();
         List<Sender.Welcome> welcomes = new CopyOnWriteArrayList<>();

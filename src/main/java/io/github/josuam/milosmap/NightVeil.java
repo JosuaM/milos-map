@@ -33,6 +33,10 @@ final class NightVeil {
     private static ExecutorService pool;
     private static MapStore lastStore;
     private static long clock;
+    /** Der Zählerstand am Anfang des letzten Kartenbilds. */
+    private static long frameStart;
+    /** Zählt jedes Leeren: was für die Welt davor noch wartet, wird dann gar nicht mehr gerechnet. */
+    private static volatile int generation;
 
     private NightVeil() {}
 
@@ -70,13 +74,16 @@ final class NightVeil {
                         return t;
                     });
                 }
+                int asked = generation;
                 pool.execute(() -> {
+                    if (asked != generation) return;
                     int[] veil = null;
                     try {
                         veil = Glow.veil(Glow.of(store, dimension), x, z, SIDE, Region.SIZE / SIDE);
                     } catch (RuntimeException ex) {
                         MilosMapClient.LOG.warn("Could not compute the night lights", ex);
                     }
+                    if (asked != generation) return;
                     int[] image = veil;
                     UPLOADS.add(() -> {
                         e.loading = false;
@@ -96,12 +103,19 @@ final class NightVeil {
                 });
             }
         }
-        if (ENTRIES.size() > MOST) trim();
         return e.image == null ? null : e.image.id;
     }
 
-    private static void trim() {
-        long oldest = clock - MOST / 2;
+    /**
+     * Vor jedem Kartenbild mit Lichtern. Aufgeräumt wird nur hier und nur, was das letzte Bild nicht brauchte: weit herausgezoomt
+     * sind mehr als {@link #MOST} Kacheln zu sehen, und mitten im Bild verworfen würden sie ständig neu gerechnet.
+     */
+    static void newFrame() {
+        if (ENTRIES.size() > MOST) trim(frameStart);
+        frameStart = clock;
+    }
+
+    private static void trim(long oldest) {
         for (Iterator<Entry> it = ENTRIES.values().iterator(); it.hasNext(); ) {
             Entry e = it.next();
             if (e.loading || e.used > oldest) continue;
@@ -111,8 +125,11 @@ final class NightVeil {
     }
 
     static void clear() {
+        generation++;
         for (Entry e : ENTRIES.values()) if (e.image != null) e.image.close();
         ENTRIES.clear();
         UPLOADS.clear();
+        // Sonst hielte der Schleier die Karte einer verlassenen Welt im Speicher.
+        lastStore = null;
     }
 }

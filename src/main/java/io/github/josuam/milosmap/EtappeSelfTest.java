@@ -50,6 +50,23 @@ public final class EtappeSelfTest {
                 && saved.getFirst().get("typ").getAsString().equals("drawing"), "a stroke survives");
         strokes.remove(id);
         require(new LocalStrokes(file).all().isEmpty(), "erased");
+
+        // Nur gerade nicht lesbar: nie darüber schreiben. (Windows kennt diese Sperre nicht, dort entfällt die Prüfung.)
+        strokes.put(id, object("{'daten':{'breite':4}}"));
+        if (file.toFile().setReadable(false) && !Files.isReadable(file)) {
+            LocalStrokes locked = new LocalStrokes(file);
+            boolean refused = false;
+            try {
+                locked.put(LocalStrokes.newId(), object("{'daten':{'breite':2}}"));
+            } catch (IOException expected) {
+                refused = true;
+            }
+            require(refused, "an unreadable file is not overwritten");
+            file.toFile().setReadable(true);
+            locked.put(LocalStrokes.newId(), object("{'daten':{'breite':2}}"));
+            require(new LocalStrokes(file).all().size() == 2, "and nothing is lost once it can be read");
+        }
+        file.toFile().setReadable(true);
     }
 
     private static void photos(Path file) throws IOException {

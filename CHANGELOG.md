@@ -1,5 +1,18 @@
 # Änderungen
 
+## 0.53.3
+**Fehlerbehebung**
+
+- Zeichnest du für eine Gruppe, landet der Strich nicht mehr versehentlich bei allen.
+- Deine Wegpunkte und Zeichnungen werden nicht mehr überschrieben, wenn ihre Datei kurz nicht lesbar ist. Auch gesehene Räume bleiben dann erhalten.
+- Nach Teilen aus und wieder ein sehen dich die anderen auch, wenn du stillstehst.
+- Clan-Stats gehen nicht mehr verloren, wenn der Server lange nicht erreichbar ist.
+- Weit herausgezoomt bleiben die Nachtlichter stehen, statt ständig neu zu erscheinen.
+- Ein Foto aus einer alten Chatfrage landet nicht mehr auf der falschen Karte.
+- Eingetippte Koordinaten eines Gebiets und die Höhe im Nether bleiben richtig.
+- Die Karte ist besser gegen fremde Kartenserver abgesichert.
+- Ein gesendeter Nachrichtentext steht nach einem Neustart nicht wieder im Schreibfeld.
+
 ## 0.53.2
 **Fehlerbehebung**
 

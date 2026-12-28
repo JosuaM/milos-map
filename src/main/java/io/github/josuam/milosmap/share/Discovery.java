@@ -251,7 +251,7 @@ public final class Discovery {
     }
 
     private static String fetchLine(String authority, String map) throws Exception {
-        boolean local = authority.startsWith("localhost") || authority.startsWith("127.0.0.1");
+        boolean local = DiscoveryCore.local(authority);
         String scheme = local ? "http" : "https";
         Line proof = Line.parse(scheme + "://" + authority + "/" + map + "/#beitritt");
         if (proof == null) throw new IOException("bad address");

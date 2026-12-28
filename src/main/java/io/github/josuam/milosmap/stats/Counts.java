@@ -60,13 +60,17 @@ public final class Counts {
      * in ms). Der laufende Eimer wartet sonst: So geht jeder nur einmal über die Leitung.
      */
     public synchronized List<Upload> pending(long before) {
+        return pending(before, 200);
+    }
+
+    private List<Upload> pending(long before, int most) {
         List<Upload> uploads = new ArrayList<>();
         runs.forEach((id, buckets) -> {
             JsonArray list = new JsonArray();
             Map<Long, Integer> versions = new TreeMap<>();
             for (var entry : buckets.entrySet()) {
                 if (entry.getValue().version == entry.getValue().sent || entry.getKey() * BUCKET_MS + BUCKET_MS > before
-                        || list.size() >= 200) continue;
+                        || list.size() >= most) continue;
                 list.add(json(entry.getKey(), entry.getValue()));
                 versions.put(entry.getKey(), entry.getValue().version);
             }
@@ -122,7 +126,7 @@ public final class Counts {
     public synchronized JsonObject save(long now) {
         clean(now);
         JsonObject all = new JsonObject();
-        for (Upload upload : pending()) all.add(upload.run(), upload.body().get("eimer"));
+        for (Upload upload : pending(Long.MAX_VALUE, Integer.MAX_VALUE)) all.add(upload.run(), upload.body().get("eimer"));
         return all;
     }
 

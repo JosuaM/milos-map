@@ -96,6 +96,8 @@ public final class PicturePanel extends PanelTab {
             restored = true;
             newName = Keep.get("area.name");
             coords = Keep.get("area.coords");
+            // Getippte Koordinaten überschreibt erst eine neue Auswahl, nicht die, die schon da ist.
+            if (!coords.isEmpty()) coordsOfSelection = selectionWords();
         }
         if (renderAsked && (Settings.selection != null || MilosMapClient.rendering)) renderSettings();
         else panel.note(SidePanel.text("milos_map.panel.hint"));
@@ -300,12 +302,16 @@ public final class PicturePanel extends PanelTab {
 
     /** A new rectangle on the map goes into the coordinate field; what you typed there stays otherwise. */
     private boolean fillCoords() {
-        int[] s = Settings.selection;
-        String now = s == null ? "" : s[0] + " " + s[1] + " " + s[2] + " " + s[3];
+        String now = selectionWords();
         if (now.equals(coordsOfSelection)) return false;
         coordsOfSelection = now;
         coords = now;
         return true;
+    }
+
+    private static String selectionWords() {
+        int[] s = Settings.selection;
+        return s == null ? "" : s[0] + " " + s[1] + " " + s[2] + " " + s[3];
     }
 
     private int[] coords() {

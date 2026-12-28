@@ -299,7 +299,7 @@ public final class Biomes {
             for (String key : remote.keySet()) if (key.startsWith(dim + "/")) keys.add(key.substring(dim.length() + 1));
         }
         try (Stream<Path> files = Files.isDirectory(folder) ? Files.list(folder) : Stream.empty()) {
-            files.map(f -> f.getFileName().toString()).filter(n -> n.endsWith(".bin")).forEach(n -> keys.add(n.substring(0, n.length() - 4)));
+            files.map(f -> f.getFileName().toString()).filter(n -> n.matches("-?\\d{1,7}_-?\\d{1,7}\\.bin")).forEach(n -> keys.add(n.substring(0, n.length() - 4)));
         } catch (IOException e) {
             // dann nur, was im Speicher ist
         }

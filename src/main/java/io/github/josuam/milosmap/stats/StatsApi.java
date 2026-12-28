@@ -4,6 +4,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import io.github.josuam.milosmap.share.ShareClient;
 import io.github.josuam.milosmap.share.core.Identity;
+import io.github.josuam.milosmap.share.core.Web;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -22,6 +23,9 @@ final class StatsApi {
     static final String ADDRESS = "https://stats-api.cc-insel.de";
     /** Öffentliche Mitgliederliste der Insel: Wer nicht darin steht, fragt den Stats-Server gar nicht erst. */
     static final String MEMBERS = "https://cc-insel.de/s26map/members.json";
+
+    /** Mehr Bytes hat keine Antwort. */
+    private static final int MOST = 2_000_000;
 
     /** {@code code} 0: nicht erreichbar. */
     static final class Failure extends IOException {
@@ -58,9 +62,8 @@ final class StatsApi {
 
     boolean member(String uuid) throws IOException, InterruptedException {
         if (!address().equals(ADDRESS)) return true;
-        HttpResponse<String> answer = http.send(HttpRequest.newBuilder(URI.create(MEMBERS)).timeout(Duration.ofSeconds(15)).build(),
-                HttpResponse.BodyHandlers.ofString());
-        return answer.statusCode() == 200 && answer.body().replace("-", "").toLowerCase(java.util.Locale.ROOT).contains(uuid);
+        HttpResponse<byte[]> answer = Web.get(http, HttpRequest.newBuilder(URI.create(MEMBERS)).timeout(Duration.ofSeconds(15)).build(), MOST, 30);
+        return answer.statusCode() == 200 && new String(answer.body(), StandardCharsets.UTF_8).replace("-", "").toLowerCase(java.util.Locale.ROOT).contains(uuid);
     }
 
     void login() throws IOException, InterruptedException {
@@ -128,10 +131,10 @@ final class StatsApi {
     }
 
     private JsonObject send(HttpRequest.Builder request) throws IOException, InterruptedException {
-        HttpResponse<String> answer = http.send(request.timeout(Duration.ofSeconds(20)).build(), HttpResponse.BodyHandlers.ofString());
-        if (answer.statusCode() != 200 || answer.body().length() > 2_000_000) throw new Failure(answer.statusCode(), "status " + answer.statusCode());
+        HttpResponse<byte[]> answer = Web.get(http, request.timeout(Duration.ofSeconds(20)).build(), MOST, 30);
+        if (answer.statusCode() != 200) throw new Failure(answer.statusCode(), "status " + answer.statusCode());
         try {
-            return JsonParser.parseString(answer.body()).getAsJsonObject();
+            return JsonParser.parseString(new String(answer.body(), StandardCharsets.UTF_8)).getAsJsonObject();
         } catch (RuntimeException e) {
             throw new Failure(0, "bad answer");
         }

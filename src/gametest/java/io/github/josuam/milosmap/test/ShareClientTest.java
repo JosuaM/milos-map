@@ -56,9 +56,11 @@ public class ShareClientTest implements FabricClientGameTest {
             return;
         }
         // Die einzelnen Szenen laufen statt des normalen Tests (MilosMapClientTest), nicht davor.
-        for (String scene : new String[] {"optik", "bedienung", "funktionen", "notizen", "zoom", "tempo"}) {
+        for (String scene : new String[] {"optik", "bedienung", "funktionen", "notizen", "zoom", "tempo", "welt", "vergleich", "etappen", "radar", "extras"}) {
             if (System.getProperty("milosmap." + scene) != null) return;
         }
+        // -Psaeulen läuft mit -Pe2e auch gegen den Testserver (unten), sonst allein.
+        if (System.getProperty("milosmap.saeulen") != null && System.getProperty("milosmap.e2e") == null) return;
         String file = System.getProperty("milosmap.lineFile");
         if (file != null && System.getProperty("milosmap.e2e") != null) {
             if (System.getProperty("milosmap.saeulen") != null) SaeulenScene.server(ctx, Path.of(file));

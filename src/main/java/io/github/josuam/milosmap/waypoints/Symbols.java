@@ -175,9 +175,11 @@ public final class Symbols {
     /** Liest das PNG (auf dem Ladefaden) und legt es auf dem Spielthread auf die Grafikkarte. */
     private static boolean show(int mine, String key, byte[] bytes) {
         if (!key.matches("[a-z0-9_-]{1,40}") || bytes.length < 24 || bytes[1] != 'P' || bytes[2] != 'N' || bytes[3] != 'G') return false;
+        // Die Maße stehen vorn im PNG: erst prüfen, ein winziges Bild mit riesigen Maßen bräuchte sonst Gigabytes.
+        var header = java.nio.ByteBuffer.wrap(bytes);
+        if (header.getInt(16) < 1 || header.getInt(16) > MOST_SIDE || header.getInt(20) < 1 || header.getInt(20) > MOST_SIDE) return false;
         try (NativeImage image = NativeImage.read(bytes)) {
             int w = image.getWidth(), h = image.getHeight();
-            if (w < 1 || h < 1 || w > MOST_SIDE || h > MOST_SIDE) return false;
             int[] argb = new int[w * h];
             for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) argb[y * w + x] = image.getPixel(x, y);
             Minecraft.getInstance().execute(() -> {

@@ -53,26 +53,46 @@ public final class OwnPoints {
     private final List<LocalSet> sets = new ArrayList<>();
     private final List<Gone> history = new ArrayList<>();
     private int revision;
+    private boolean unread;
 
     public OwnPoints(Path file) {
         this.file = file;
+        load();
+    }
+
+    /** Lässt sich die Datei nur gerade nicht lesen, bleibt sie, wie sie ist: nichts wird darüber geschrieben. */
+    private void load() {
+        unread = false;
+        byte[] bytes;
         try {
-            if (Files.isRegularFile(file)) {
-                Saved saved = new Gson().fromJson(Files.readString(file, StandardCharsets.UTF_8), Saved.class);
-                if (saved != null) {
-                    if (saved.points() != null) saved.points().stream().filter(OwnPoints::whole).forEach(points::add);
-                    if (saved.sets() != null) saved.sets().stream().filter(s -> s != null && s.id() != null && s.name() != null).forEach(sets::add);
-                    if (saved.history() != null) saved.history().stream().filter(g -> g != null && whole(g.point())).forEach(history::add);
-                }
+            if (!Files.isRegularFile(file)) return;
+            bytes = Files.readAllBytes(file);
+        } catch (IOException e) {
+            unread = true;
+            return;
+        }
+        try {
+            Saved saved = new Gson().fromJson(new String(bytes, StandardCharsets.UTF_8), Saved.class);
+            if (saved != null) {
+                if (saved.points() != null) saved.points().stream().filter(OwnPoints::whole).forEach(points::add);
+                if (saved.sets() != null) saved.sets().stream().filter(s -> s != null && s.id() != null && s.name() != null).forEach(sets::add);
+                if (saved.history() != null) saved.history().stream().filter(g -> g != null && whole(g.point())).forEach(history::add);
             }
-        } catch (IOException | JsonParseException e) {
-            // Unlesbar: beiseitelegen, damit das nächste Speichern nichts davon überschreibt.
+            revision++;
+        } catch (JsonParseException e) {
+            // Kaputt: beiseitelegen, damit das nächste Speichern nichts davon überschreibt.
             try {
                 Files.move(file, file.resolveSibling(FILE + ".broken"), StandardCopyOption.REPLACE_EXISTING);
-            } catch (IOException ignored) {
-                // bleibt liegen
+            } catch (IOException stays) {
+                unread = true;
             }
         }
+    }
+
+    /** Vor jeder Änderung: eine noch ungelesene Datei erst lesen, sonst ginge ihr Inhalt verloren. */
+    private void ready() throws IOException {
+        if (unread) load();
+        if (unread) throw new IOException(FILE + " cannot be read");
     }
 
     private static boolean whole(Own p) {
@@ -104,6 +124,7 @@ public final class OwnPoints {
 
     public Own add(String name, String prefix, String dimension, int x, int y, int z, String set, String category, String icon)
             throws IOException {
+        ready();
         Own own = new Own(name == null || name.isBlank() ? freeName(prefix) : name, dimension, x, y, z, false,
                 PRIVATE.equals(set) ? null : set, category, icon);
         points.add(own);
@@ -119,6 +140,7 @@ public final class OwnPoints {
     }
 
     public boolean replace(Own old, Own changed) throws IOException {
+        ready();
         int at = points.indexOf(old);
         if (at < 0) return false;
         points.set(at, changed);
@@ -127,6 +149,7 @@ public final class OwnPoints {
     }
 
     public void died(String name, String dimension, int x, int y, int z) throws IOException {
+        ready();
         points.add(new Own(name, dimension, x, y, z, true));
         while (points.stream().filter(Own::death).count() > DEATHS) points.remove(points.stream().filter(Own::death).findFirst().orElseThrow());
         save();
@@ -134,6 +157,7 @@ public final class OwnPoints {
 
     /** Löscht einen Punkt; er steht danach im Verlauf. */
     public boolean remove(Own own) throws IOException {
+        ready();
         if (!points.remove(own)) return false;
         keep(new Gone(own, setName(own.setId()), null, null, System.currentTimeMillis()));
         save();
@@ -147,6 +171,7 @@ public final class OwnPoints {
 
     /** Merkt einen Punkt, der auf dem Kartenserver gelöscht wurde. */
     public void remember(Own point, String setName, String server, String color) throws IOException {
+        ready();
         keep(new Gone(point, setName, server, color, System.currentTimeMillis()));
         save();
     }
@@ -158,6 +183,7 @@ public final class OwnPoints {
 
     /** Nimmt einen Eintrag aus dem Verlauf (etwa nach dem Wiederanlegen auf dem Server). */
     public boolean forget(Gone gone) throws IOException {
+        ready();
         if (!history.remove(gone)) return false;
         save();
         return true;
@@ -165,6 +191,7 @@ public final class OwnPoints {
 
     /** Holt einen privaten Punkt zurück; gibt es sein Set nicht mehr, ins private. */
     public Own restore(Gone gone) throws IOException {
+        ready();
         if (!history.remove(gone)) return null;
         Own p = gone.point();
         Own back = set(p.setId()) != null || PRIVATE.equals(p.setId()) ? p
@@ -180,6 +207,7 @@ public final class OwnPoints {
 
     /** Jede Kennung nur einmal: Sonst erbte ein neues Set, was für ein gelöschtes eingestellt war, und der Verlauf legte dessen Punkte hinein. */
     public LocalSet addSet(String name) throws IOException {
+        ready();
         String id;
         long n = System.currentTimeMillis();
         do id = PRIVATE + "-" + Long.toString(n++, 36);
@@ -192,6 +220,7 @@ public final class OwnPoints {
 
     /** Die Laufzeit eines Sets, gerechnet ab {@code now}; 0 = dauerhaft. Das feste private Set hat keine. */
     public boolean lifetime(String id, int hours, long now) throws IOException {
+        ready();
         LocalSet set = set(id);
         if (set == null) return false;
         sets.set(sets.indexOf(set), new LocalSet(id, set.name(), hours, hours <= 0 ? 0 : now + hours * 3_600_000L));
@@ -201,6 +230,7 @@ public final class OwnPoints {
 
     /** Löscht ein Set; seine Punkte stehen danach im Verlauf. */
     public boolean removeSet(String id) throws IOException {
+        ready();
         LocalSet set = set(id);
         if (set == null) return false;
         long now = System.currentTimeMillis();
@@ -217,6 +247,8 @@ public final class OwnPoints {
 
     /** Räumt abgelaufene Sets weg (Punkte in den Verlauf) und nennt ihre Namen. */
     public List<String> expire(long now) throws IOException {
+        // Läuft jede Sekunde: so erscheinen die Punkte wieder, sobald die Datei lesbar ist.
+        if (unread) load();
         List<String> gone = new ArrayList<>();
         for (LocalSet set : List.copyOf(sets)) {
             if (set.until() > 0 && set.until() <= now) {

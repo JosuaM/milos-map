@@ -20,7 +20,7 @@ import java.util.stream.Stream;
  * Only a limited number of tiles stay in memory; older ones are written out first if they were modified.
  */
 public final class MapStore {
-    private static final Pattern TILE_FILE = Pattern.compile("r\\.(-?\\d+)\\.(-?\\d+)\\.hrm");
+    private static final Pattern TILE_FILE = Pattern.compile("r\\.(-?\\d{1,7})\\.(-?\\d{1,7})\\.hrm");
 
     private final Path root;
     public final Palette palette;

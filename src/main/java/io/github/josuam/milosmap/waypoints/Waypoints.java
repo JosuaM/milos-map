@@ -361,7 +361,8 @@ public final class Waypoints implements Feature {
     /** Schickt eine Änderung; bei Erfolg steht sie sofort hier, sonst sagt der Chat, warum nicht. */
     static void send(JsonObject request, Consumer<JsonObject> done) {
         error = null;
-        Requests.send(request, done, problem -> {
+        // Verschieben und Koppeln brauchen nach dem Erfolg nichts.
+        Requests.send(request, done != null ? done : answer -> {}, problem -> {
             error = problem;
             say(problem.copy().withStyle(ChatFormatting.RED));
         });

@@ -27,21 +27,35 @@ public final class LocalStrokes {
     private final Path file;
     private final Map<String, JsonObject> strokes = new LinkedHashMap<>();
     private int revision;
+    private boolean unread;
 
     public LocalStrokes(Path file) {
         this.file = file;
+        load();
+    }
+
+    /** Lässt sich die Datei nur gerade nicht lesen, bleibt sie, wie sie ist: nichts wird darüber geschrieben. */
+    private void load() {
+        unread = false;
+        byte[] bytes;
         try {
-            if (Files.isRegularFile(file)) {
-                for (JsonElement e : JsonParser.parseString(Files.readString(file, StandardCharsets.UTF_8)).getAsJsonArray()) {
-                    JsonObject stroke = e.getAsJsonObject();
-                    strokes.put(stroke.get("id").getAsString(), stroke);
-                }
+            if (!Files.isRegularFile(file)) return;
+            bytes = Files.readAllBytes(file);
+        } catch (IOException e) {
+            unread = true;
+            return;
+        }
+        try {
+            for (JsonElement e : JsonParser.parseString(new String(bytes, StandardCharsets.UTF_8)).getAsJsonArray()) {
+                JsonObject stroke = e.getAsJsonObject();
+                strokes.put(stroke.get("id").getAsString(), stroke);
             }
-        } catch (IOException | RuntimeException e) {
+        } catch (RuntimeException e) {
             try {
                 Files.move(file, file.resolveSibling(FILE + ".broken"), StandardCopyOption.REPLACE_EXISTING);
-            } catch (IOException ignored) {
-                // bleibt liegen
+            } catch (IOException stays) {
+                unread = true;
+                strokes.clear();
             }
         }
     }
@@ -60,6 +74,8 @@ public final class LocalStrokes {
 
     /** Legt einen Strich an oder ersetzt ihn, sofort auf die Platte. */
     public void put(String id, JsonObject object) throws IOException {
+        if (unread) load();
+        if (unread) throw new IOException(FILE + " cannot be read");
         JsonObject copy = object.deepCopy();
         copy.addProperty("id", id);
         copy.addProperty("typ", "drawing");

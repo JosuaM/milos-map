@@ -193,8 +193,10 @@ public final class PhotoFeature implements Feature {
     }
 
     private static int answer(int id, String what) {
+        // Zuerst der Bestand: nach einem Kartenwechsel verwirft er die alten Fragen, sonst ginge das Foto auf die falsche Karte.
+        if (store() == null) return 1;
         PhotoStore.Photo photo = asked.remove(id);
-        if (photo == null || store() == null || what.equals("no")) return 1;
+        if (photo == null || what.equals("no")) return 1;
         keep(photo);
         if (what.equals("share")) share(photo);
         else say(Component.translatable(T + "added"));
@@ -321,8 +323,8 @@ public final class PhotoFeature implements Feature {
         return marks;
     }
 
-    private static Mark at(MapView view, double x, double y) {
-        for (Mark m : marks(view)) {
+    private static Mark at(List<Mark> marks, MapView view, double x, double y) {
+        for (Mark m : marks) {
             if (Math.abs(view.screenX(m.x + 0.5) - x) <= 7 && Math.abs(view.screenZ(m.z + 0.5) - y) <= 7) return m;
         }
         return null;
@@ -330,8 +332,9 @@ public final class PhotoFeature implements Feature {
 
     @Override
     public void draw(GuiGraphicsExtractor g, MapView view, int mouseX, int mouseY) {
-        Mark hovered = at(view, mouseX, mouseY);
-        for (Mark m : marks(view)) {
+        List<Mark> marks = marks(view);
+        Mark hovered = at(marks, view, mouseX, mouseY);
+        for (Mark m : marks) {
             int x = (int) Math.round(view.screenX(m.x + 0.5)), y = (int) Math.round(view.screenZ(m.z + 0.5));
             if (x < -20 || y < -20 || x > view.width() + 20 || y > view.height() + 20) continue;
             boolean marked = hovered != null && m.picture.equals(hovered.picture);
@@ -353,7 +356,7 @@ public final class PhotoFeature implements Feature {
 
     @Override
     public boolean clicked(MapView view, double x, double y) {
-        Mark mark = at(view, x, y);
+        Mark mark = at(marks(view), view, x, y);
         if (mark == null) return false;
         GuiStyle.clickSound();
         look(view, List.of(mark.picture));
@@ -388,7 +391,7 @@ public final class PhotoFeature implements Feature {
             }
             return;
         }
-        Mark mark = at(view, at.screenX(), at.screenY());
+        Mark mark = at(marks(view), view, at.screenX(), at.screenY());
         if (mark == null) return;
         menu.kind(MapMenu.Kind.POINT);
         menu.add("photo_view", Component.translatable(T + "menu.view"), () -> look(view, List.of(mark.picture)));

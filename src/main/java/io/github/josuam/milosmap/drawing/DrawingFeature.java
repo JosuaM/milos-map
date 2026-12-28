@@ -103,6 +103,11 @@ public final class DrawingFeature implements Feature {
     private boolean drawing, erasing;
     /** Die Ebene, auf der der Strich begann. */
     private String drawnOn = "";
+    /**
+     * Für wen er begann: Dimension, Welt und Gruppe, {@code null} nur bei mir. Gilt bis zum Schluss: wird die Gruppe beim
+     * Ziehen ungültig, darf der Strich nicht bei allen landen (dort heißt „keine Gruppe“ nämlich „alle“).
+     */
+    private JsonObject drawnFor;
     /** Gesendet, aber noch nicht vom Server bestätigt: bleibt sichtbar. */
     private final List<Stroke> pending = new ArrayList<>();
     private final Set<String> deleting = new HashSet<>();
@@ -522,6 +527,8 @@ public final class DrawingFeature implements Feature {
         } else {
             drawing = true;
             drawnOn = view.layer();
+            String board = board();
+            drawnFor = board.equals(LOCAL) ? null : preview(Points.dimensionOf(drawnOn), board);
             live = null;
             pressedAt = System.currentTimeMillis();
             current.clear();
@@ -568,13 +575,11 @@ public final class DrawingFeature implements Feature {
     /** Schickt den Strich, der gerade gezogen wird, in Abständen an den Server. */
     private void grow() {
         long now = System.currentTimeMillis();
-        if (!drawing || now - pressedAt < LIVE_AFTER || board().equals(LOCAL)) return;
+        if (!drawing || drawnFor == null || now - pressedAt < LIVE_AFTER) return;
         List<int[]> points = drawn();
         if (points.size() < 2) return;
-        if (live == null) {
-            String dimension = Points.dimensionOf(drawnOn);
-            if (dimension != null) start(dimension, points);
-        } else if (!live.busy && !live.failed && live.id != null && now - live.at >= LIVE_MS) push(live, points, false);
+        if (live == null) start(points);
+        else if (!live.busy && !live.failed && live.id != null && now - live.at >= LIVE_MS) push(live, points, false);
     }
 
     /** Die Punkte des laufenden Strichs: beim Stift alle, sonst Anfang und Ende. */
@@ -584,7 +589,7 @@ public final class DrawingFeature implements Feature {
         return points.size() > LIVE_MOST ? points.subList(0, LIVE_MOST) : points;
     }
 
-    private void start(String dimension, List<int[]> points) {
+    private void start(List<int[]> points) {
         Live line = live = new Live();
         line.form = form();
         line.color = color;
@@ -594,7 +599,7 @@ public final class DrawingFeature implements Feature {
         line.last = points(first).toString();
         line.busy = true;
         line.at = System.currentTimeMillis();
-        JsonObject data = data(dimension, line.form, first);
+        JsonObject data = data(drawnFor, line.form, line.color, line.width, first);
         data.addProperty("zustand", "offen");
         JsonObject request = Requests.request("anlegen", "drawing");
         request.add("daten", data);
@@ -672,7 +677,8 @@ public final class DrawingFeature implements Feature {
         }
         if (line.id == null) {
             pending.remove(line.preview);
-            send(line.preview.object.get("dimension").getAsString(), line.form, line.points, line.kept);
+            // Farbe, Dicke und Gruppe wie beim Loslassen, auch wenn inzwischen anderes gewählt ist.
+            send(line.preview.object.deepCopy(), line.form, line.color, line.width, line.points, line.kept);
             return;
         }
         // Auch nach einem Fehler beim Wachsen den Rest noch einmal senden: sonst fehlte er, ohne dass es jemand sagt.
@@ -718,12 +724,12 @@ public final class DrawingFeature implements Feature {
         else dropOwn(kept);
         if (line == null) {
             // „Nur ich“: die eigene Ablage ist der Strich.
-            if (dimension != null && whole && !board().equals(LOCAL)) send(dimension, form, points, kept);
+            if (dimension != null && whole && drawnFor != null) send(drawnFor, form, color, width, points, kept);
             return;
         }
         line.finishing = true;
         line.points = whole ? List.copyOf(points) : List.of();
-        line.preview = new Stroke("", form, argb(line.color), WIDTHS[line.width], line.points, preview(dimension));
+        line.preview = new Stroke("", form, argb(line.color), WIDTHS[line.width], line.points, drawnFor);
         line.kept = whole ? kept : null;
         if (whole) {
             pending.add(line.preview);
@@ -739,13 +745,12 @@ public final class DrawingFeature implements Feature {
         if (kept != null) MilosMapClient.chat(MilosMapClient.prefixed(Component.translatable("milosmap_drawing.kept")));
     }
 
-    private static JsonObject preview(String dimension) {
+    private static JsonObject preview(String dimension, String board) {
         JsonObject preview = new JsonObject();
         preview.addProperty("dimension", dimension);
         Integer world = Members.world();
         if (world != null) preview.addProperty("welt", world);
-        String board = board();
-        if (!board.isEmpty() && !board.equals(LOCAL)) preview.addProperty("board", board);
+        if (!board.isEmpty()) preview.addProperty("board", board);
         return preview;
     }
 
@@ -784,8 +789,9 @@ public final class DrawingFeature implements Feature {
         return list;
     }
 
-    private JsonObject data(String dimension, String form, List<int[]> points) {
-        JsonObject data = preview(dimension);
+    /** {@code base}: Dimension, Welt und Gruppe ({@link #drawnFor}). */
+    private static JsonObject data(JsonObject base, String form, int color, int width, List<int[]> points) {
+        JsonObject data = base.deepCopy();
         data.addProperty("form", form);
         data.addProperty("farbe", COLORS[color].toLowerCase(Locale.ROOT));
         data.addProperty("breite", WIDTHS[width]);
@@ -793,12 +799,12 @@ public final class DrawingFeature implements Feature {
         return data;
     }
 
-    private void send(String dimension, String form, List<int[]> points, String kept) {
-        Stroke waiting = new Stroke("", form, argb(color), WIDTHS[width], points, preview(dimension));
+    private void send(JsonObject base, String form, int color, int width, List<int[]> points, String kept) {
+        Stroke waiting = new Stroke("", form, argb(color), WIDTHS[width], points, base);
         pending.add(waiting);
         if (kept != null) flying.add(kept);
         JsonObject request = Requests.request("anlegen", "drawing");
-        request.add("daten", data(dimension, form, points));
+        request.add("daten", data(base, form, color, width, points));
         Requests.send(request, answer -> {
             pending.remove(waiting);
             dropOwn(kept);

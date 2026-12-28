@@ -30,7 +30,8 @@ public final class WebGallery {
     record Album(String id, String date, String title, String text, List<URI> pictures, List<URI> previews) {}
 
     private static final Pattern LIST = Pattern.compile("ALBEN\\s*=\\s*\\[(.*?)\\]\\s*;", Pattern.DOTALL);
-    private static final Pattern ENTRY = Pattern.compile("\\[\\s*\"([a-z0-9._-]{1,60})\"\\s*,\\s*\"([^\"]{0,80})\"\\s*\\]");
+    /** Der Seitenname wird auch zum Ordnernamen: nie mit Punkt am Anfang ({@code ..} führte aus dem Zwischenspeicher). */
+    private static final Pattern ENTRY = Pattern.compile("\\[\\s*\"([a-z0-9_-][a-z0-9._-]{0,59})\"\\s*,\\s*\"([^\"]{0,80})\"\\s*\\]");
     private static final Pattern TITLE = Pattern.compile("<h1[^>]*>(.*?)</h1>", Pattern.DOTALL);
     private static final Pattern TEXT = Pattern.compile("class=\"top-text\".*?<p[^>]*>(.*?)</p>", Pattern.DOTALL);
     private static final Pattern IMAGES = Pattern.compile("<script[^>]*?data-bilder=\"([^\"]{1,200})\"[^>]*?data-anzahl=\"(\\d{1,4})\"");
@@ -138,6 +139,7 @@ public final class WebGallery {
     public static void selfTest() {
         List<String[]> list = entries("<script>const ALBEN = [[\"oneblock\", \"21. Februar – 1. März 2026\"], [\"skyblock\", \"2024\"]];\n</script>");
         require(list.size() == 2 && list.getFirst()[0].equals("oneblock"), "albums");
+        require(entries("const ALBEN = [[\"..\", \"x\"], [\".\", \"y\"]];").isEmpty(), "album names stay in their folder");
         Album album = album("oneblock", "2026", "<div class=\"top-text\">\n<h1>OneBlock &amp; Co</h1>\n<p>7 Tage.</p></div>"
                 + "<script src=\"../assets/galerie.js\" data-bilder=\"../oneblock - webp/onebloc\" data-anzahl=\"2\" defer></script>",
                 URI.create("https://example.org/seiten/oneblock.html"));

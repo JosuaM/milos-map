@@ -61,7 +61,8 @@ public final class SettingsPanel extends PanelTab {
         if (pendingFrom == null && pendingTo == null) return;
         if (ceiling()) {
             if (pendingTo != null) Settings.netherY = pendingTo;
-            if (pendingFrom != null) Settings.netherFrom = Math.min(pendingFrom, Settings.netherY - 1);
+            // Auch wenn nur „bis“ verschoben wurde: „von“ bleibt darunter.
+            Settings.netherFrom = Math.max(0, Math.min(pendingFrom != null ? pendingFrom : Settings.netherFrom, Settings.netherY - 1));
         } else {
             if (pendingTo != null) Settings.sliceTo = pendingTo;
             if (pendingFrom != null) Settings.sliceFrom = Math.min(pendingFrom, Settings.sliceTo - 1);

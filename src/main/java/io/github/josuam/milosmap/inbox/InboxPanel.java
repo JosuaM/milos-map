@@ -461,6 +461,7 @@ public final class InboxPanel extends PanelTab {
         Requests.send(request, done -> {
             sending = false;
             draft = "";
+            keep(); // auch wenn das Feld inzwischen zu ist: sonst stünde der gesendete Text beim nächsten Start wieder da
             status = Component.translatable(T + "was_sent").withStyle(ChatFormatting.GREEN);
             panel.rebuild();
         }, problem -> {

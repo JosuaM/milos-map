@@ -477,8 +477,14 @@ public class MilosMapClientTest implements FabricClientGameTest {
         return entry != null && field(entry, "texture") != null && !(Boolean) field(entry, "loading");
     }
 
+    /** Das Zuletzt-Hochgeladene in der Größe dieses Stücks: {@code GpuImage} hält je Bild keine Punkte mehr, nur diesen Übertragungspuffer. */
     private static byte[] piecePixels(int bx, int bz) {
-        return ((byte[]) field(field(entry("rx=" + bx + ", rz=" + bz + ", lod=1, px=2, raised=false]"), "texture"), "rgba")).clone();
+        Object texture = field(entry("rx=" + bx + ", rz=" + bz + ", lod=1, px=2, raised=false]"), "texture");
+        var transfer = (com.mojang.blaze3d.platform.NativeImage) ((java.util.Map<?, ?>) field(texture, "SHARED")).get(field(texture, "width"));
+        var from = transfer.getPixelBytes().duplicate().clear();
+        byte[] pixels = new byte[from.remaining()];
+        from.get(pixels);
+        return pixels;
     }
 
     /** Bei geschlossener Karte werden unterwegs die Kacheln ringsum bereitgehalten: sie dürfen sich nicht endlos stapeln. */

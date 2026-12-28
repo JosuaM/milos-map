@@ -282,9 +282,9 @@ public final class SharedMap {
         try {
             JsonObject root = JsonParser.parseString(about).getAsJsonObject();
             JsonObject o = root.getAsJsonObject("ansehen");
-            String basis = o.get("basis").getAsString(), blocks = o.get("bloecke").getAsString();
-            return safe(basis) && safe(blocks) && blocks.endsWith(".json")
-                    ? new String[] {basis.replaceAll("/+$", ""), blocks, prefixOf(root)} : null;
+            String basis = o.get("basis").getAsString(), blocks = o.get("bloecke").getAsString(), prefix = prefixOf(root);
+            return safe(basis) && safe(blocks) && blocks.endsWith(".json") && plainName(prefix)
+                    ? new String[] {basis.replaceAll("/+$", ""), blocks, prefix} : null;
         } catch (RuntimeException e) {
             return null;
         }
@@ -332,6 +332,19 @@ public final class SharedMap {
     private static String text(JsonObject object, String field) {
         JsonElement value = object.get(field);
         return value != null && value.isJsonPrimitive() ? value.getAsString() : "";
+    }
+
+    /** Ob ein Wort des Kartenservers in einem Dateinamen stehen darf, ohne aus dem Ordner herauszuführen. */
+    private static boolean plainName(String name) {
+        return MapStore.folderName(name).equals(name);
+    }
+
+    /** Ohne Spiel prüfbar (Teil von {@code ./gradlew selfTest}). */
+    public static void selfTest() {
+        if (!plainName("") || !plainName("wabcdef") || !plainName("event-2.0_x") || plainName("../x") || plainName("a\\b")
+                || Path.of("cache").resolve("atlas-" + MapStore.folderName("/../../x") + ".png").normalize().getNameCount() != 2) {
+            throw new IllegalStateException("Shared map: names of the map server");
+        }
     }
 
     private static boolean safe(String address) {
@@ -689,7 +702,8 @@ public final class SharedMap {
         }
 
         private BufferedImage image(String address, String name) throws IOException, InterruptedException {
-            Path file = cache.resolve(name);
+            // Die Fassung im Namen kommt von der Webseite: nie außerhalb des Zwischenspeichers schreiben oder löschen.
+            Path file = cache.resolve(MapStore.folderName(name));
             byte[] data = Files.isRegularFile(file) ? Files.readAllBytes(file) : get(address, 16 << 20);
             if (data == null) return null;
             BufferedImage image;

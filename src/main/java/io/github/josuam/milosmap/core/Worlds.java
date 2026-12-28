@@ -68,7 +68,22 @@ public final class Worlds {
 
     public void assign(String fingerprint, String map, boolean pinned) throws IOException {
         Note note = new Note(map, pinned);
-        if (note.equals(known.put(fingerprint, note))) return;
+        Note before = known.put(fingerprint, note);
+        if (note.equals(before)) return;
+        boolean written = false;
+        try {
+            write();
+            written = true;
+        } finally {
+            // Nicht gespeichert: Beim nächsten Mal noch einmal versuchen, statt es für erledigt zu halten.
+            if (!written) {
+                if (before == null) known.remove(fingerprint);
+                else known.put(fingerprint, before);
+            }
+        }
+    }
+
+    private void write() throws IOException {
         Files.createDirectories(file().getParent());
         List<String> lines = new ArrayList<>();
         known.forEach((print, n) -> lines.add(print + "\t" + n.map() + "\t" + (n.pinned() ? 1 : 0)));

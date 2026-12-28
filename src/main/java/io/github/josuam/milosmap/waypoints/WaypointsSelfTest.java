@@ -152,6 +152,22 @@ public final class WaypointsSelfTest {
         check(found.size() == 1 && found.get("dorf").toString().equals("https://example.org/s/icons/v.png"), "symbol list: " + found);
         check(Symbols.sourceOf("{\"ansehen\":{\"bloecke\":\"https://example.org/s/bloecke/bloecke.json\"}}").equals("https://example.org/s/icons/symbole.json")
                 && Symbols.sourceOf("{}").isEmpty(), "symbol source");
+        // Nur gerade nicht lesbar: nie darüber schreiben. (Windows kennt diese Sperre nicht, dort entfällt die Prüfung.)
+        int before = new OwnPoints(file).all().size();
+        if (file.toFile().setReadable(false) && !Files.isReadable(file)) {
+            OwnPoints locked = new OwnPoints(file);
+            boolean refused = false;
+            try {
+                locked.add("Zu früh", "Punkt", "overworld", 1, 1, 1);
+            } catch (java.io.IOException expected) {
+                refused = true;
+            }
+            check(refused && locked.all().isEmpty(), "an unreadable file is not overwritten");
+            file.toFile().setReadable(true);
+            locked.add("Danach", "Punkt", "overworld", 1, 1, 1);
+            check(new OwnPoints(file).all().size() == before + 1, "nothing is lost once it can be read");
+        }
+        file.toFile().setReadable(true);
         Files.delete(file);
         Files.delete(dir);
     }

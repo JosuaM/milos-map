@@ -290,6 +290,7 @@ final class MapTextures {
             resized = true;
             UPLOADS.clear();
             UPLOADS_WARM.clear();
+            NightVeil.clear();
             textureStore = null;
             textureCache = null;
             textureWarmStore = null;

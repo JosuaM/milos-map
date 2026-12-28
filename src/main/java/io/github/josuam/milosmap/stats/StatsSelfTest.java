@@ -34,6 +34,12 @@ public final class StatsSelfTest {
         half.add(now + Counts.BUCKET_MS, "gesetzt", "minecraft:wheat", 1);
         require(half.pending(now + Counts.BUCKET_MS).get(0).versions().keySet().equals(java.util.Set.of(1000L)), "only finished buckets");
 
+        // Lange ohne Server: die Datei behält alles, nicht nur ein Paket voll (200 Eimer).
+        Counts long0 = new Counts("lauf0004");
+        for (int i = 0; i < 300; i++) long0.add(now + i * Counts.BUCKET_MS, "gesetzt", "minecraft:wheat", 1);
+        require(long0.save(now + 300 * Counts.BUCKET_MS).getAsJsonArray("lauf0004").size() == 300, "nothing is lost in the file");
+        require(long0.pending().get(0).versions().size() == 200, "one upload stays small");
+
         // Wortgleich die Antwort von CastCrafter (25.12.2026), als eine Meldung und zeilenweise.
         String answer = String.join("\n", "» | Your playtime", "» |", "» | Total: 2393h 41m 39s", "» | Login streak: 14 days (best: 19 days)", "» |",
                 "» | — » | - survival: 2092h 10m 23s", "» | — » |     Survival Season 2026: 919h 23m 58s",

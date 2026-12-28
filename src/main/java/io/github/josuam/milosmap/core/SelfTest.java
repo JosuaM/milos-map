@@ -62,6 +62,7 @@ public final class SelfTest {
         io.github.josuam.milosmap.stats.StatsSelfTest.run();
         io.github.josuam.milosmap.EtappeSelfTest.run(folder.resolve("etappe-" + System.nanoTime()));
         io.github.josuam.milosmap.WebGallery.selfTest();
+        io.github.josuam.milosmap.SharedMap.selfTest();
         measures();
         savingDoesNotBlock(folder);
         storeKeepsTrack();
@@ -317,6 +318,23 @@ public final class SelfTest {
             throw new IllegalStateException("A half written line shifted the palette: " + Files.readAllLines(paletteFile));
         }
 
+        // Ein Name vom Kartenserver mit Zeilenumbruch oder halbem Ersatzzeichen verschiebt nichts und bleibt speicherbar.
+        int idE = reread.idFor("e", 0, 5, "e\nf\rg\th\uD800");
+        reread.rename(idD, "d\nd");
+        int idF = reread.idFor("f", 0, 6, "f");
+        Palette clean = new Palette(paletteFile);
+        if (clean.size() != reread.size() || !clean.get(idE).blockName().equals("e f g h ") || !clean.get(idD).blockName().equals("d d")
+                || !clean.get(idF).texture().equals("f")) {
+            throw new IllegalStateException("A name from the map server broke the palette: " + Files.readAllLines(paletteFile));
+        }
+
+        // Dasselbe für die Textur: Bei den Säulen steckt der Name vom Kartenserver darin. Die Nummer bleibt beim nächsten Fragen gleich.
+        int idG = clean.idFor("saeulen/g\ng", 0, 7, "");
+        Palette afterTexture = new Palette(paletteFile);
+        if (afterTexture.size() != clean.size() || afterTexture.idFor("saeulen/g\ng", 0, 7, "") != idG) {
+            throw new IllegalStateException("A texture name from the map server broke the palette: " + Files.readAllLines(paletteFile));
+        }
+
         // Several worlds behind one server address: which map is taken, and that the choice is remembered.
         Path servers = folder.resolve("servers-" + System.nanoTime());
         Files.createDirectories(servers.resolve("server_x"));
@@ -495,7 +513,6 @@ public final class SelfTest {
         System.out.println("  light  piece of 32 blocks at 8 px: " + best / 1000 + " µs");
     }
 
-    /** Seerosen und geflutete Pflanzen haben die Höhe der Wasseroberfläche; Felder werden nicht glattgezogen und lassen keine Streifen. */
     /** Ein Haus und ein Baum auf flachem Boden: alle Wände da, Oberseiten lückenlos, die Maus trifft das Dach. */
     private static void relief() {
         int n = 32, wide = n + 2 * Relief3d.MARGIN;
@@ -528,6 +545,7 @@ public final class SelfTest {
                 && Relief3d.below("minecraft:stone", 3).isEmpty() && Relief3d.trunk("minecraft:birch_leaves").equals("minecraft:birch_log"), "what walls are made of");
     }
 
+    /** Seerosen und geflutete Pflanzen haben die Höhe der Wasseroberfläche; Felder werden nicht glattgezogen und lassen keine Streifen. */
     private static void waterAndFields() throws Exception {
         MapStore store = new MapStore(Files.createTempDirectory("milosmap-water"), 8);
         short water = (short) store.palette.idFor("t/water", Palette.WATER, 0x3F76E4, "minecraft:water");
@@ -562,7 +580,6 @@ public final class SelfTest {
         require(Arrays.stream(grown.argb()).anyMatch(c -> (c >>> 24) < 255), "a crop stays see-through for the map");
     }
 
-    /** Abgelegte Kartenbilder gelten nur für genau den Stand der Dateien; zum Zeichnen gelesene Kacheln werden geteilt. */
     /** Weit draußen hat jeder Block dieselbe Farbe wie der Durchschnitt des nah gezeichneten: Wasser, Laub, Pflanzen und Glas. */
     private static void farColours() throws Exception {
         MapStore store = new MapStore(Files.createTempDirectory("milosmap-far"), 8);
@@ -600,6 +617,7 @@ public final class SelfTest {
         }
     }
 
+    /** Abgelegte Kartenbilder gelten nur für genau den Stand der Dateien; zum Zeichnen gelesene Kacheln werden geteilt. */
     private static void keptImagesAndShownTiles(Path folder) throws Exception {
         if (Files.isDirectory(folder.resolve("kept"))) { // Reste eines früheren Laufs
             try (var old = Files.walk(folder.resolve("kept"))) {

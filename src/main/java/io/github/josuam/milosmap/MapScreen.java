@@ -674,6 +674,7 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
         int shade = Math.round(dark * 255), tone = 0xFF000000 | shade * 0x010101;
         boolean lamps = shade > 0 && pixels >= 0.25 && Settings.lightingOn();
         if (lamps) {
+            NightVeil.newFrame();
             for (int rz = (int) Math.floor(topEdge / Region.SIZE); rz * (double) Region.SIZE <= bottomEdge; rz++) {
                 for (int rx = (int) Math.floor(left / Region.SIZE); rx * (double) Region.SIZE <= right; rx++) {
                     int x0 = rx * Region.SIZE - anchorX, z0 = rz * Region.SIZE - anchorZ;

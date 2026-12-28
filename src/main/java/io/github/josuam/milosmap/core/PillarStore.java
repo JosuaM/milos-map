@@ -75,11 +75,15 @@ public final class PillarStore {
         return key.startsWith("netz/") ? root.resolve("netz_" + MapStore.folderName(tag)).resolve(key.substring(5) + ".bin") : root.resolve(key + ".bin");
     }
 
-    /** Die Gegend, oder {@code null}, wenn es sie nicht gibt und {@code create} falsch ist. Nur unter der Sperre. */
+    /** Die Gegend; {@code null}, wenn es sie nicht gibt und {@code create} falsch ist oder die Datei gerade nicht lesbar ist. Nur unter der Sperre. */
     private Area area(String key, boolean create) {
         Area area = areas.get(key);
         if (area == null && !areas.containsKey(key)) {
-            area = read(file(key));
+            try {
+                area = read(file(key));
+            } catch (IOException e) {
+                return null; // gerade nicht lesbar: nichts merken und nie neu beginnen, sonst wäre das Gesehene überschrieben
+            }
             areas.put(key, area); // auch „gibt es nicht“ ist gemerkt
             if (areas.size() > MOST_AREAS) shrink();
         }
@@ -95,8 +99,9 @@ public final class PillarStore {
         }
     }
 
-    private static Area read(Path file) {
-        if (!Files.isRegularFile(file)) return null;
+    /** {@code null}: keine oder eine kaputte Datei (neu erfassen oder neu holen). Wirft, wenn sie sich nur gerade nicht lesen lässt. */
+    private static Area read(Path file) throws IOException {
+        if (!Files.exists(file)) return null;
         try (DataInputStream in = new DataInputStream(new java.io.BufferedInputStream(Files.newInputStream(file)))) {
             if (in.readInt() != MAGIC) return null;
             Area area = new Area();
@@ -108,8 +113,8 @@ public final class PillarStore {
                 area.unsent[kind & 1][at] = (kind & UNSENT) != 0;
             }
             return area;
-        } catch (IOException e) {
-            return null; // neu erfassen oder neu holen
+        } catch (java.io.EOFException | java.io.UTFDataFormatException damaged) {
+            return null;
         }
     }
 
@@ -165,6 +170,7 @@ public final class PillarStore {
         synchronized (this) {
             String key = key(true, dim, cx >> 3, cz >> 3);
             Area area = area(key, true);
+            if (area == null) return false;
             int kind = inside ? 1 : 0, at = place(cx, cz);
             changed = !Arrays.equals(area.packed[kind][at], packed);
             if (!changed) {

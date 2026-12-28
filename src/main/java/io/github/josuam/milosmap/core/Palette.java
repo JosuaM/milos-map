@@ -9,6 +9,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.regex.Pattern;
 
 /**
  * The palette of one world: which textures exist and how they are treated. Every map column only refers to this table with a
@@ -100,13 +101,23 @@ public final class Palette {
         }
     }
 
+    private static final Pattern BREAKS = Pattern.compile("[\\t\\r\\n\\p{Cs}]");
+
+    /**
+     * Blocknamen kommen auch vom Kartenserver, als Name und (bei den Säulen) als Teil der Textur. Ein Zeilenumbruch oder Tabulator
+     * verschöbe alle folgenden Nummern, ein halbes Ersatzzeichen ließe sich gar nicht speichern.
+     */
+    private static String clean(String text) { return BREAKS.matcher(text).replaceAll(" "); }
+
     private static String key(String texture, int flags) { return texture + "|" + flags; }
 
     /** Returns the id of the entry and creates it if needed. The id fits into 15 bits; 0 means the palette is full. */
     public synchronized int idFor(String texture, int flags, int average, String blockName) {
+        texture = clean(texture);
         Integer existing = ids.get(key(texture, flags));
         if (existing != null) { flush(); return existing; }
         if (entries.size() >= Short.MAX_VALUE) return 0;
+        blockName = clean(blockName);
         entries.add(new Entry(texture, flags, average, blockName));
         int id = entries.size() - 1;
         noteWater(id, entries.get(id));
@@ -117,7 +128,7 @@ public final class Palette {
         }
         try {
             Files.createDirectories(file.getParent());
-            String line = texture + "\t" + flags + "\t" + average + "\t" + blockName.replace('\t', ' ') + "\n";
+            String line = texture + "\t" + flags + "\t" + average + "\t" + blockName + "\n";
             Files.writeString(file, line, StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
         } catch (IOException e) {
             unsaved = true;
@@ -139,7 +150,7 @@ public final class Palette {
         StringBuilder lines = new StringBuilder();
         for (int i = 1; i < entries.size(); i++) {
             Entry e = entries.get(i);
-            if (e != null) lines.append(e.texture).append('\t').append(e.flags).append('\t').append(e.average).append('\t').append(e.blockName.replace('\t', ' '));
+            if (e != null) lines.append(e.texture).append('\t').append(e.flags).append('\t').append(e.average).append('\t').append(e.blockName);
             lines.append('\n');
         }
         Files.createDirectories(file.getParent());
@@ -171,6 +182,7 @@ public final class Palette {
     /** Der richtige Blockname für einen Eintrag, der ihn noch nicht hatte. Das Aussehen von oben bleibt, wie es ist. */
     public synchronized void rename(int id, String blockName) {
         Entry old = id <= 0 || id >= entries.size() ? null : get(id);
+        blockName = clean(blockName);
         if (old == null || old.blockName.equals(blockName)) return;
         entries.set(id, new Entry(old.texture, old.flags, old.average, blockName));
         noteWater(id, entries.get(id));

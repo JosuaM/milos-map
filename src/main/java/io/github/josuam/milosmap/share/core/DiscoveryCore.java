@@ -28,6 +28,12 @@ public final class DiscoveryCore {
         return text.matches("\\d{1,3}(?:\\.\\d{1,3}){3}") || text.matches("[0-9a-f:]{2,64}") && text.contains(":");
     }
 
+    /** This computer itself, the only place reached without TLS. Not {@code localhost.example.org}. */
+    public static boolean local(String authority) {
+        String host = bare(authority);
+        return host.equals("localhost") || host.equals("127.0.0.1");
+    }
+
     /** A domain also covers its subdomains; an IP only matches exactly. */
     public static boolean hostMatches(String host, String candidate) {
         host = bare(host);

@@ -71,7 +71,7 @@ final class PhotoUpload {
                         .header("Authorization", "Bearer " + token).header("Content-Type", "image/jpeg")
                         .POST(HttpRequest.BodyPublishers.ofByteArray(bytes)).build(), HttpResponse.BodyHandlers.ofString())
                 .whenComplete((response, error) -> mc.execute(() -> {
-                    client.close();
+                    client.shutdown(); // close() würde auf dem Spielthread warten
                     try {
                         if (response != null && response.statusCode() == 200) {
                             done.accept(JsonParser.parseString(response.body()).getAsJsonObject().getAsJsonObject("blob").get("id").getAsString());

@@ -197,7 +197,8 @@ public final class Sender implements AutoCloseable {
     /** Said as the last message before the connection is closed. */
     private volatile String farewell;
     private volatile int refused;
-    private int connections;
+    /** Counts over all senders: whoever remembers the number must see a new one also after sharing was stopped and started. */
+    private static final AtomicInteger connections = new AtomicInteger();
     private final LinkedBlockingQueue<String> toTell = new LinkedBlockingQueue<>();
     /** Where profiles of players are linked, as the map server said it ({@code {name, profil}}), or {@code null}. */
     private volatile JsonObject playerSource;
@@ -540,14 +541,14 @@ public final class Sender implements AutoCloseable {
             place.set(null);
             placeMs = PLACE_MS;
             JsonElement shows = welcome.get("orte");
-            if (shows != null && shows.isJsonPrimitive() && shows.getAsBoolean()) placing = ++connections;
+            if (shows != null && shows.isJsonPrimitive() && shows.getAsBoolean()) placing = connections.incrementAndGet();
             report(State.CONNECTED, who.name() + " on " + line.label() + ", " + known.size() + " known blocks");
             // Before anything is compared or sent: what may be looked at, and what may not, has to be known.
             toSay.clear();
             Welcome more = speaking >= 4 ? welcomed(welcome) : null;
             listener.welcome(more);
             if (more != null) {
-                extended = ++connections;
+                extended = connections.incrementAndGet();
                 if (shown != positions) toSay.add("{\"positionen\":" + positions + "}");
             }
             lookForRelease(text(welcome, "mod"));
@@ -555,11 +556,11 @@ public final class Sender implements AutoCloseable {
             JsonElement ages = welcome.get("abgleichAlter");
             aging = ages != null && ages.isJsonPrimitive() && ages.getAsBoolean();
             JsonElement keeps = welcome.get("biome");
-            if (keeps != null && keeps.isJsonPrimitive() && keeps.getAsBoolean()) biomes = ++connections;
+            if (keeps != null && keeps.isJsonPrimitive() && keeps.getAsBoolean()) biomes = connections.incrementAndGet();
             JsonElement real = welcome.get("saeulen");
-            if (real != null && real.isJsonPrimitive() && real.getAsBoolean()) pillars = ++connections;
+            if (real != null && real.isJsonPrimitive() && real.getAsBoolean()) pillars = connections.incrementAndGet();
             JsonElement compares = welcome.get("abgleich");
-            if (compares != null && compares.isJsonPrimitive() && compares.getAsBoolean()) syncing = ++connections;
+            if (compares != null && compares.isJsonPrimitive() && compares.getAsBoolean()) syncing = connections.incrementAndGet();
             JsonElement source = welcome.get("spielerquelle");
             playerSource = source != null && source.isJsonObject() ? source.getAsJsonObject() : null;
             JsonElement right = welcome.get("verwalten");
