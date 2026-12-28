@@ -223,6 +223,9 @@ public final class Vergleich implements ClientModInitializer {
     private static void picture(Minecraft mc, String name) {
         // Steht wirklich die Karte offen? Eine Begrüßung davor machte die Zahlen wertlos.
         System.out.println("[Vergleich] " + WITH + " | " + name + " zeigt " + (mc.gui.screen() == null ? "das Spiel" : mc.gui.screen().getClass().getSimpleName()));
+        if (WITH.equals("milo") && name.startsWith("karte") && (mc.gui.screen() == null || !mc.gui.screen().getClass().getSimpleName().equals("MapScreen"))) {
+            throw new IllegalStateException("Statt der Karte ist ein anderes Fenster offen, die Zahlen wären wertlos");
+        }
         Screenshot.grab(mc.gameDirectory, WITH + "-" + name + ".png", mc.gameRenderer.mainRenderTarget(), 1, text -> {});
     }
 }

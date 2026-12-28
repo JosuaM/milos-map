@@ -167,7 +167,7 @@ public final class ImageRenderer {
                                 Light light = lights.get();
                                 for (int bx = from; bx <= to; bx++) {
                                     Region region = terrain.full(bx, blockZ);
-                                    if (drawBlock(store.palette, textures, terrain, region, bx, blockZ, s, bandStart, py1, r.shadow(), r.shadowLength(), light, 0, 0, k) && bandStart == 0) known.increment();
+                                    if (drawBlock(store.palette, textures, terrain, region, bx, blockZ, s, bandStart, py1, r.shadow(), r.shadowLength(), light, 0, 0, 0, k) && bandStart == 0) known.increment();
                                     int ox = (bx - r.x1()) * s;
                                     for (int py = bandStart; py < py1; py++) {
                                         int[] row = rows[py - bandStart];
@@ -281,15 +281,13 @@ public final class ImageRenderer {
          * Ein Stück mit Netz ({@link Relief3d}). Das Bild ist {@code blocks * px} breit: oben die flache Karte, nach einer Reihe Abstand die
          * Kacheln für Wände, Böden und Stämme, {@code blocks} je Reihe.
          */
-        public record Raised(int[] argb, int width, int height, Relief3d.Mesh mesh) {}
+        public record Raised(int[] argb, int width, int height, Relief3d.Mesh mesh, boolean unsure) {}
 
         /** Wie {@link #draw}, dazu das Netz; {@code null}: abgebrochen. */
         public Raised raised(String layer, int x0, int z0, int blocks, int px, int shadow, int shadowLength, boolean lit, BooleanSupplier cancelled) {
             int pixels = blocks * px * blocks * px;
             if (kept.length == pixels) Arrays.fill(kept, 0);
             else kept = new int[pixels];
-            int[] flat = draw(kept, layer, x0, z0, blocks, px, shadow, shadowLength, lit, cancelled);
-            if (flat == null) return null;
             int margin = Relief3d.MARGIN, wide = blocks + 2 * margin;
             Ground ground = ground(layer, x0, z0, blocks, margin, margin);
             float[] heights = new float[wide * wide];
@@ -306,8 +304,31 @@ public final class ImageRenderer {
                 }
             }
             if (cancelled.getAsBoolean()) return null;
-            Sheet sheet = new Sheet(ground, x0, z0, px);
-            Relief3d.Mesh mesh = Relief3d.mesh(heights, kind, blocks, sheet);
+            // Aufgeschnitten: Der weiche Grund kommt von der Oberfläche der Karte, sonst spränge das Bild bei jeder Stufe des Reglers.
+            boolean cut = Names.isCut(layer);
+            int cutY = MapStore.cutY();
+            float[] terrain = heights;
+            if (cut) {
+                Ground whole = ground(MapStore.above(layer), x0, z0, blocks, margin, margin);
+                terrain = new float[wide * wide];
+                for (int i = 0; i < terrain.length; i++) {
+                    int h = whole.height(x0 - margin + i % wide, z0 - margin + i / wide);
+                    terrain[i] = h == Short.MIN_VALUE ? heights[i] : h;
+                }
+            }
+            PillarStore.View view = store.pillars.view(layer);
+            Pillars.Run[][] stand = new Pillars.Run[blocks * blocks][];
+            if (view != null) {
+                for (int i = 0; i < stand.length; i++) {
+                    float here = heights[(i / blocks + margin) * wide + i % blocks + margin];
+                    if (here == here) stand[i] = view.standing(x0 + i % blocks, z0 + i / blocks, (int) here, cut ? cutY : null);
+                }
+            }
+            if (cancelled.getAsBoolean()) return null;
+            int[] flat = draw(kept, layer, x0, z0, blocks, px, shadow, shadowLength, lit, stand, cancelled);
+            if (flat == null) return null;
+            Sheet sheet = new Sheet(ground, x0, z0, px, stand, blocks);
+            Relief3d.Mesh mesh = Relief3d.mesh(heights, kind, blocks, sheet, view == null ? null : sheet, terrain, cut ? cutY : Float.MAX_VALUE);
             int side = blocks * px, rows = (sheet.tiles.size() + blocks - 1) / blocks;
             int[] all = Arrays.copyOf(flat, side * (side + (rows + 1) * px));
             for (int row = 0; row < px; row++) System.arraycopy(all, (side - 1) * side, all, (side + row) * side, side); // Abstand wie der Rand
@@ -316,21 +337,42 @@ public final class ImageRenderer {
                 int at = (side + px + t / blocks * px) * side + t % blocks * px;
                 for (int row = 0; row < px; row++) System.arraycopy(tile, row * px, all, at + row * side, px);
             }
-            return new Raised(all, side, side + (rows + 1) * px, mesh);
+            return new Raised(all, side, side + (rows + 1) * px, mesh, sheet.unsure);
         }
 
         /** Sammelt die Kacheln eines Stücks, jede nur einmal. */
-        private final class Sheet implements Relief3d.Tiles {
+        private final class Sheet implements Relief3d.Tiles, Relief3d.Blocks {
             final List<int[]> tiles = new ArrayList<>();
             private final Map<Long, Integer> places = new HashMap<>();
             private final Ground ground;
-            private final int x0, z0, px;
+            private final int x0, z0, px, blocks;
+            private final Pillars.Run[][] stand;
+            private record Real(Pillars.Kind kind, int tint, int face) {}
+            private final Map<Real, Integer> real = new HashMap<>();
+            /** Das Aussehen eines Blocks war noch nicht bekannt: Das Stück wird neu gezeichnet, sobald es da ist. */
+            boolean unsure;
 
-            Sheet(Ground ground, int x0, int z0, int px) {
+            Sheet(Ground ground, int x0, int z0, int px, Pillars.Run[][] stand, int blocks) {
+                this.stand = stand;
+                this.blocks = blocks;
                 this.ground = ground;
                 this.x0 = x0;
                 this.z0 = z0;
                 this.px = px;
+            }
+
+            @Override
+            public Pillars.Run[] column(int x, int z) { return stand[z * blocks + x]; }
+
+            @Override
+            public int tile(Pillars.Kind kind, int tint, int face) {
+                boolean parts = kind.boxes().length > 0;
+                return real.computeIfAbsent(new Real(kind, tint, parts ? 1 : Math.min(face, 1)), key -> {
+                    Pillars.Skin skin = store.skins == null ? null : store.skins.of(kind);
+                    if (skin == null && store.skins != null) unsure = true;
+                    tiles.add(textures.block(kind, skin, px, tint == Pillars.UNTINTED ? 0xFFFFFF : tint, key.face() == 0));
+                    return tiles.size() - 1;
+                });
             }
 
             @Override
@@ -367,11 +409,23 @@ public final class ImageRenderer {
 
         /** Wie oben; {@code cancelled} wird zwischen den Blöcken gefragt und beendet das Stück dann ohne Bild ({@code null}). */
         public int[] draw(String layer, int x0, int z0, int blocks, int px, int shadow, int shadowLength, boolean lit, BooleanSupplier cancelled) {
-            return draw(new int[blocks * px * blocks * px], layer, x0, z0, blocks, px, shadow, shadowLength, lit, cancelled);
+            return draw(new int[blocks * px * blocks * px], layer, x0, z0, blocks, px, shadow, shadowLength, lit, null, cancelled);
         }
 
-        /** In ein leeres Bild. */
-        private int[] draw(int[] out, String layer, int x0, int z0, int blocks, int px, int shadow, int shadowLength, boolean lit, BooleanSupplier cancelled) {
+        /** Welche durchsichtigen Schichten über dem Boden als echte Blöcke dastehen (Glasdach, Zaun): Auf den Boden gemalt stünden sie zweimal da. */
+        private int standing(Region region, int i, Pillars.Run[] s, int here) {
+            int skip = 0;
+            for (int layer = 0; layer < Region.LAYERS - 1; layer++) {
+                if (region.paletteId[layer][i] == 0 || region.height[layer][i] <= here) continue;
+                int y = region.height[layer][i];
+                for (Pillars.Run r : s) if (r.top() >= y && r.bottom() <= y) { skip |= 1 << layer; break; }
+            }
+            return skip;
+        }
+
+        /** In ein leeres Bild. {@code stand}: die echten Blöcke je Stelle, oder {@code null}. */
+        private int[] draw(int[] out, String layer, int x0, int z0, int blocks, int px, int shadow, int shadowLength, boolean lit, Pillars.Run[][] stand,
+                           BooleanSupplier cancelled) {
             int past = lit ? Light.margin(shadowLength) : 0; // die Beleuchtung schaut auch nach Osten und Süden
             Ground ground = ground(layer, x0, z0, blocks, MAX_SHADOW_REACH, past);
             int side = blocks * px;
@@ -391,7 +445,9 @@ public final class ImageRenderer {
                 for (int bx = 0; bx < blocks; bx++) {
                     if ((bx & 3) == 0 && cancelled.getAsBoolean()) return null;
                     Region region = ground.full(x0 + bx, z0 + bz);
-                    if (!drawBlock(store.palette, textures, ground, region, x0 + bx, z0 + bz, px, 0, px, shadow, shadowLength, light, x0, z0, k)) continue;
+                    Pillars.Run[] s = stand == null ? null : stand[bz * blocks + bx];
+                    int skip = s == null || region == null ? 0 : standing(region, Region.index(x0 + bx, z0 + bz), s, ground.height(x0 + bx, z0 + bz));
+                    if (!drawBlock(store.palette, textures, ground, region, x0 + bx, z0 + bz, px, 0, px, shadow, shadowLength, light, x0, z0, skip, k)) continue;
                     // Weit herausgezoomt ergäbe das wiederholte Muster auf großen gleichen Flächen ein Raster: dort eine Farbe.
                     if (px <= FLAT_UP_TO && uniform(store.palette, ground, x0 + bx, z0 + bz)) {
                         flatten(k, px * px);
@@ -577,7 +633,7 @@ public final class ImageRenderer {
      * Computes the pixel rows {@code py0} to {@code py1 - 1} of one block (s pixels wide, premultiplied, into {@code k})
      * and returns whether anything was known there.
      */
-    private static boolean drawBlock(Palette palette, Textures textures, Ground terrain, Region region, int bx, int bz, int s, int py0, int py1, int shadow, int shadowLength, Light light, int fromX, int fromZ, Scratch k) {
+    private static boolean drawBlock(Palette palette, Textures textures, Ground terrain, Region region, int bx, int bz, int s, int py0, int py1, int shadow, int shadowLength, Light light, int fromX, int fromZ, int skip, Scratch k) {
         final float[] pr = k.pr, pg = k.pg, pb = k.pb, pa = k.pa;
         final int from = py0 * s, to = py1 * s;
         Arrays.fill(pr, from, to, 0f);
@@ -590,7 +646,7 @@ public final class ImageRenderer {
 
         for (int layer = Region.LAYERS - 1; layer >= 0; layer--) {
             int id = region.paletteId[layer][i];
-            if (id == 0) continue;
+            if (id == 0 || (skip >> layer & 1) != 0) continue;
             Palette.Entry entry = palette.get(id);
             if (entry == null) continue;
             int[] tex = textures.scaled(id, s);

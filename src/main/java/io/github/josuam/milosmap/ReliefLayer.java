@@ -30,7 +30,7 @@ final class ReliefLayer {
         Mesh mesh = tex.mesh();
         float n = mesh.blocks(), left = Float.MAX_VALUE, top = Float.MAX_VALUE, right = -Float.MAX_VALUE, bottom = -Float.MAX_VALUE;
         for (float over : new float[] {mesh.lowest(), mesh.highest()}) {
-            float k = over * view.tilt;
+            float k = Relief3d.lift(over, view.tilt);
             left = Math.min(left, x + (x - view.middleX) * k);
             top = Math.min(top, z + (z - view.middleZ) * k);
             right = Math.max(right, x + n + (x + n - view.middleX) * k);
@@ -83,7 +83,7 @@ final class ReliefLayer {
                     float away = (x0 - mx) * (z1 - z0) - (z0 - mz) * (x1 - x0);
                     if (away <= 0 || away * (q[i + 4] - q[i + 6]) * tilt * view.pixels < THINNEST) continue;
                 }
-                float ka = q[i + 4] * tilt, kd = q[i + 5] * tilt, kb = q[i + 6] * tilt, kc = q[i + 7] * tilt;
+                float ka = Relief3d.lift(q[i + 4], tilt), kd = Relief3d.lift(q[i + 5], tilt), kb = Relief3d.lift(q[i + 6], tilt), kc = Relief3d.lift(q[i + 7], tilt);
                 ax += (ax - mx) * ka;
                 az += (az - mz) * ka;
                 bx += (bx - mx) * kb;
@@ -102,19 +102,21 @@ final class ReliefLayer {
                     u1 = x1 * px;
                     v1 = z1 * px;
                 } else {
-                    u0 = tile % blocks * px;
-                    v0 = (blocks + 1 + tile / blocks) * px;
-                    u1 = u0 + px;
-                    v1 = v0 + px;
+                    int part = (int) q[i + 11];
+                    float s = px / 16f, u = tile % blocks * px, v = (blocks + 1 + tile / blocks) * px;
+                    u0 = u + (part & 31) * s;
+                    v0 = v + (part >> 5 & 31) * s;
+                    u1 = u + (part >> 10 & 31) * s;
+                    v1 = v + (part >> 15 & 31) * s;
                 }
                 u0 = (u0 + inset) / wide;
                 u1 = (u1 - inset) / wide;
                 v0 = (v0 + inset) / high;
                 v1 = (v1 - inset) / high;
-                int color = 0xFF000000 | Math.round(q[i + 9] * 255) * 0x010101;
+                int color = 0xFF000000 | Math.round(q[i + 9] * 255) * 0x010101, below = 0xFF000000 | Math.round(q[i + 12] * 255) * 0x010101;
                 out.addVertexWith2DPose(pose, ax + x, az + z).setUv(u0, v0).setColor(color);
-                out.addVertexWith2DPose(pose, bx + x, bz + z).setUv(u0, v1).setColor(color);
-                out.addVertexWith2DPose(pose, cx + x, cz + z).setUv(u1, v1).setColor(color);
+                out.addVertexWith2DPose(pose, bx + x, bz + z).setUv(u0, v1).setColor(below);
+                out.addVertexWith2DPose(pose, cx + x, cz + z).setUv(u1, v1).setColor(below);
                 out.addVertexWith2DPose(pose, dx + x, dz + z).setUv(u1, v0).setColor(color);
             }
         }

@@ -62,7 +62,10 @@ public final class ChangeWatcher {
      * @param world the world whose areas count
      */
     static void watch(Outbox target, Worlds.World world) {
-        if (target != null && outbox == null) looks = new BlockLooks(); // the resource pack may have changed
+        if (target != null && outbox == null) { // the resource pack may have changed
+            looks = new BlockLooks();
+            PillarWatcher.forgetLooks();
+        }
         outbox = target;
         where = world;
         paused = false;

@@ -169,6 +169,8 @@ public final class Sender implements AutoCloseable {
     private volatile boolean aging;
     /** Number of the current connection if its map server keeps biomes, otherwise 0. */
     private volatile int biomes;
+    /** Number of the current connection if its map server keeps block pillars, otherwise 0. */
+    private volatile int pillars;
     /** Number of the current connection if its map server shows positions, otherwise 0. */
     private volatile int placing;
     /** The newest message about where you are that still has to go out; only the newest one counts. */
@@ -261,6 +263,16 @@ public final class Sender implements AutoCloseable {
     /** 0 while the map server keeps no biomes, otherwise a number that is new for every connection. */
     public int biomes() {
         return biomes;
+    }
+
+    /** 0 while the map server keeps no block pillars, otherwise a number that is new for every connection. */
+    public int pillars() {
+        return pillars;
+    }
+
+    /** Sends a message with block pillars as it is. */
+    public void sayPillars(String message) {
+        if (pillars != 0) toSay.add(message);
     }
 
     /** Sends a message as it is. */
@@ -544,6 +556,8 @@ public final class Sender implements AutoCloseable {
             aging = ages != null && ages.isJsonPrimitive() && ages.getAsBoolean();
             JsonElement keeps = welcome.get("biome");
             if (keeps != null && keeps.isJsonPrimitive() && keeps.getAsBoolean()) biomes = ++connections;
+            JsonElement real = welcome.get("saeulen");
+            if (real != null && real.isJsonPrimitive() && real.getAsBoolean()) pillars = ++connections;
             JsonElement compares = welcome.get("abgleich");
             if (compares != null && compares.isJsonPrimitive() && compares.getAsBoolean()) syncing = ++connections;
             JsonElement source = welcome.get("spielerquelle");
@@ -555,6 +569,7 @@ public final class Sender implements AutoCloseable {
         } finally {
             syncing = 0;
             biomes = 0;
+            pillars = 0;
             placing = 0;
             extended = 0;
             token = null;

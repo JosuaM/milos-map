@@ -5,6 +5,7 @@ import io.github.josuam.milosmap.core.ImageRenderer;
 import io.github.josuam.milosmap.core.Light;
 import io.github.josuam.milosmap.core.Textures;
 import io.github.josuam.milosmap.core.MapStore;
+import io.github.josuam.milosmap.core.Names;
 import io.github.josuam.milosmap.core.Overview;
 import io.github.josuam.milosmap.core.Region;
 import io.github.josuam.milosmap.core.Relief3d;
@@ -110,6 +111,8 @@ final class MapTextures {
         int size, height;
         /** Nur bei räumlichen Stücken. */
         Relief3d.Mesh mesh;
+        /** Einem Block fehlte noch das Bild: der Stand von {@link PillarLooks#revision}, sonst -1. */
+        int unsure = -1;
         /** The shadow settings a detailed piece was drawn with. */
         int shadows;
         /** Reads that failed although the file is there (a file in the moment of being replaced); after a few the tile counts as empty. */
@@ -231,8 +234,13 @@ final class MapTextures {
             before = lit ? Light.margin(Settings.shadowLength) : ImageRenderer.MAX_SHADOW_REACH;
             after = lit ? Light.margin(Settings.shadowLength) : 0; // die Morgensonne wirft von Osten
         }
-        return store.changes(key.dimension(), x - before, z - before, x + side - 1 + after, z + side - 1 + after);
+        long sum = store.changes(key.dimension(), x - before, z - before, x + side - 1 + after, z + side - 1 + after);
+        if (key.raised()) sum += store.pillarChanges(key.dimension(), x, z, x + side - 1, z + side - 1);
+        return sum;
     }
+
+    /** Womit ein Bild gezeichnet ist: Licht, Schatten und bei einem aufgeschnittenen die Höhe. Ändert es sich, wird sofort neu gezeichnet. */
+    private static int look(Key key) { return Names.isCut(key.dimension()) ? Settings.look() * 31 + MapStore.cutY() + 1000 : Settings.look(); }
 
     /** Ob sich seit dem Zeichnen etwas geändert hat, das im Bild zu sehen ist. Steht alles still, kostet die Frage nichts. */
     private static boolean outOfDate(MapStore store, Key key, Entry e) {
@@ -542,7 +550,7 @@ final class MapTextures {
     private static boolean prepare(MapStore store, Key key, Entry e) {
         long now = System.nanoTime();
         wake(store, key, e, now);
-        int look = Settings.look();
+        int look = look(key);
         boolean outdated = !e.loading && !e.empty && now - e.computedAt > REDRAW_PAUSE && outOfDate(store, key, e)
                 || e.id != null && e.shadows != look;
         if (e.loading || !(e.stale || !e.empty && (e.id == null || outdated))) return false;
@@ -807,12 +815,12 @@ final class MapTextures {
         String dimension = key.dimension();
         int bx = key.rx(), bz = key.rz(), px = key.px(), side = pieceBlocks(px);
         int rx = Math.floorDiv(bx, Region.SIZE / side), rz = Math.floorDiv(bz, Region.SIZE / side);
-        int shadow = Settings.shadowStrength, shadowLength = Settings.shadowLength, shadows = Settings.look();
+        int shadow = Settings.shadowStrength, shadowLength = Settings.shadowLength, shadows = look(key), skins = PillarLooks.revision();
         boolean lit = Settings.lightingOn();
         long now = System.nanoTime();
         wake(store, key, e, now);
         boolean outdated = !e.loading && !e.empty && now - e.computedAt > REDRAW_PAUSE && outOfDate(store, key, e)
-                || e.id != null && e.shadows != shadows;
+                || e.id != null && (e.shadows != shadows || e.unsure >= 0 && e.unsure != skins);
         if (e.loading || !(e.stale || !e.empty && (e.id == null || outdated))) return;
         e.loading = true;
         e.stale = false;
@@ -851,7 +859,7 @@ final class MapTextures {
                     image = holder.piece.raised(dimension, bx * side, bz * side, side, px, shadow, shadowLength, lit, gone);
                 } else {
                     int[] flat = holder.piece.draw(dimension, bx * side, bz * side, side, px, shadow, shadowLength, lit, gone);
-                    image = flat == null ? null : new ImageRenderer.Piece.Raised(flat, side * px, side * px, null);
+                    image = flat == null ? null : new ImageRenderer.Piece.Raised(flat, side * px, side * px, null, false);
                 }
                 if (image == null) {
                     cancelCompute(mc, e);
@@ -860,6 +868,7 @@ final class MapTextures {
                 (warm ? UPLOADS_WARM : UPLOADS).add(() -> {
                     try {
                         upload(mc, key, e, image, state, gen, warm);
+                        e.unsure = image.unsure() ? skins : -1;
                     } finally {
                         e.loading = false;
                     }
@@ -882,7 +891,7 @@ final class MapTextures {
     }
 
     private static void upload(Minecraft mc, Key key, Entry e, int[] argb, int size, long state, int gen, boolean warm) {
-        upload(mc, key, e, new ImageRenderer.Piece.Raised(argb, size, size, null), state, gen, warm);
+        upload(mc, key, e, new ImageRenderer.Piece.Raised(argb, size, size, null, false), state, gen, warm);
     }
 
     private static void upload(Minecraft mc, Key key, Entry e, ImageRenderer.Piece.Raised image, long state, int gen, boolean warm) {

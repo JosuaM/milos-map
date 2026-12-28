@@ -10,6 +10,7 @@ import io.github.josuam.milosmap.core.Names;
 import io.github.josuam.milosmap.core.Region;
 import io.github.josuam.milosmap.core.Worlds;
 import io.github.josuam.milosmap.biome.Biomes;
+import io.github.josuam.milosmap.share.PillarWatcher;
 import io.github.josuam.milosmap.core.XaeroImport;
 import io.github.josuam.milosmap.share.XaeroUpload;
 import io.github.josuam.milosmap.commands.Commands;
@@ -116,6 +117,7 @@ public final class MilosMapClient implements ClientModInitializer {
             if (scanner != null && level == Minecraft.getInstance().level) scanner.chunkUnloaded(chunk.getPos());
         });
         Biomes.init();
+        PillarWatcher.init();
         ClientLifecycleEvents.CLIENT_STARTED.register(mc -> {
             KeyMemory.restore(mc, openKey);
             KeyMemory.unbindOldDefaults(mc);
@@ -266,6 +268,7 @@ public final class MilosMapClient implements ClientModInitializer {
     }
 
     private static String lastDimension = "";
+    private static PillarLooks pillarLooks;
 
     /** The layer you picked in the map screen; {@code null} follows you. */
     static volatile String pickedLayer;
@@ -290,6 +293,9 @@ public final class MilosMapClient implements ClientModInitializer {
         return currentLayer();
     }
 
+    /** In Häuser und unter die Erde sehen: auf der gemeinsamen Karte nur Mitglieder, sonst jeder in dem, was er selbst gesehen hat. */
+    static boolean cutAllowed() { return !ServerRules.caveBlocked(false) && (CaveWatcher.available() || !SharedMap.active()); }
+
     /** Jede zeigbare Ebene dieser Welt; {@code recorded}: die mit Kacheln ({@link MapStore#layers}, liest die Platte). */
     static List<String> layers(List<String> recorded) {
         TreeSet<String> all = new TreeSet<>(recorded);
@@ -298,6 +304,7 @@ public final class MilosMapClient implements ClientModInitializer {
         if (CaveWatcher.available() && Names.dimensionOf(currentLayer()).equals("minecraft_overworld")) {
             all.add(Names.CAVE);
         }
+        if (cutAllowed() && Names.dimensionOf(currentLayer()).equals("minecraft_overworld")) all.add(Names.CUT);
         ClientLevel level = Minecraft.getInstance().level;
         if (scanner != null && level != null && level.dimensionType().hasCeiling()) {
             String dim = level.dimension().identifier().toString();
@@ -345,6 +352,7 @@ public final class MilosMapClient implements ClientModInitializer {
             if (saving()) return false;
             try {
                 store = new MapStore(dataRoot().resolve(key), MAX_TILES_IN_MEMORY);
+                store.skins = pillarLooks = new PillarLooks(store);
             } catch (IOException e) {
                 LOG.error("Map folder is not usable", e);
                 Diagnostics.note("MAP_STORAGE");
@@ -395,7 +403,10 @@ public final class MilosMapClient implements ClientModInitializer {
         ChunkScanner s = scanner;
         if (s == null || !recording) return;
         Minecraft mc = Minecraft.getInstance();
-        if (chunk.getLevel() == mc.level && mc.isSameThread()) s.changed(pos.getX(), pos.getZ());
+        if (chunk.getLevel() == mc.level && mc.isSameThread()) {
+            s.changed(pos.getX(), pos.getZ());
+            PillarWatcher.changed(pos.getX(), pos.getZ());
+        }
     }
 
     private static void tick(Minecraft mc) {
@@ -443,11 +454,13 @@ public final class MilosMapClient implements ClientModInitializer {
         WorldGuard.tick(mc, level);
         if (!prepare(mc, level)) return;
         XaeroTables.tick(mc, level, store);
+        if (pillarLooks != null) pillarLooks.tick(mc);
         // Mini: die Karte bleibt offen zum Ansehen, aufgezeichnet und vorbereitet wird nichts.
         if (Settings.mini) return;
         if (!recorded) scanner.missedSome();
         recording = true;
         scanner.tick(mc, level);
+        PillarWatcher.tick(mc, level, store);
         if (++ticks % SAVE_INTERVAL_TICKS == 0) {
             MapStore s = store;
             ChunkTimes t = times;

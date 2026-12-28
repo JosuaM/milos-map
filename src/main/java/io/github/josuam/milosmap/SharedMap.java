@@ -132,7 +132,7 @@ public final class SharedMap {
 
     /** The server dimension that belongs on top of a layer, or {@code null} (a height under the nether ceiling has none). */
     private static String dimensionFor(String layer) {
-        if (layer.equals("minecraft_overworld")) return "overworld";
+        if (layer.equals("minecraft_overworld") || layer.equals(Names.CUT)) return "overworld";
         if (io.github.josuam.milosmap.core.Names.isCave(layer)) return CAVES;
         if (layer.equals("minecraft_the_nether_roof")) return "nether";
         if (layer.equals("minecraft_the_end")) return "end";
@@ -176,7 +176,8 @@ public final class SharedMap {
         if (s == null) return overviewForTest;
         String own = layer.endsWith(MapStore.SHARED) ? layer.substring(0, layer.length() - MapStore.SHARED.length()) : layer;
         String dimension = s.serverDim(own);
-        return dimension == null ? null : s.overviews.get(dimension + "/" + rx + "_" + rz);
+        // Die Übersichtsbilder zeigen die ganze Oberfläche, nicht den Schnitt.
+        return dimension == null || Names.isCut(own) ? null : s.overviews.get(dimension + "/" + rx + "_" + rz);
     }
 
     /** Nur für den Spieltest: ein Übersichtsbild ohne Verbindung zum Kartenserver. */
@@ -539,7 +540,10 @@ public final class SharedMap {
             boolean built = false;
             long begin = System.nanoTime();
             for (int[] r : wanted.subList(0, Math.min(wanted.size(), MOST_TILES_IN_VIEW))) {
-                if (!build(v.layer, dimension, r[0], r[1])) continue;
+                if (Names.isCut(v.layer)) {
+                    // Zusammengesetzt aus beiden: die Oberfläche und, wo niemand die Blöcke kennt, die Höhlenkarte.
+                    if (!(build("minecraft_overworld", dimension, r[0], r[1]) | build(Names.CAVE, serverDim(Names.CAVE), r[0], r[1]))) continue;
+                } else if (!build(v.layer, dimension, r[0], r[1])) continue;
                 built = true;
                 if (session != this || System.nanoTime() - begin > STEP_NANOS) return;
             }
@@ -617,18 +621,19 @@ public final class SharedMap {
                 JsonArray names = list.getAsJsonArray("bloecke");
                 for (int i = 0; i < names.size(); i++) blockPlaces.put(names.get(i).getAsJsonArray().get(0).getAsString(), i);
                 blocks = list;
-                extras(folder);
+                extras(folder, list.get("v").getAsString());
             }
             return baseAtlas != null || later(now);
         }
 
-        private void extras(String folder) throws InterruptedException {
+        /** Die Seitenbilder haben keine eigene Nummer: Sie entstehen zusammen mit der Blockliste. */
+        private void extras(String folder, String version) throws InterruptedException {
             String before = problem;
             try {
                 byte[] text = get(folder + "seiten.json", 4 << 20);
                 if (text != null) {
                     JsonObject list = JsonParser.parseString(new String(text, StandardCharsets.UTF_8)).getAsJsonObject();
-                    sideAtlas = image(folder + "seiten.png?v=" + list.get("v").getAsString(), "sides-" + list.get("v").getAsString() + ".png");
+                    sideAtlas = image(folder + "seiten.png?v=" + version, "sides-" + version + ".png");
                     if (sideAtlas != null) sides = list;
                 }
                 text = get(folder + "grund.json", 4 << 20);
@@ -1222,6 +1227,10 @@ public final class SharedMap {
                 }
                 TRACKS.keep(names);
                 players = List.copyOf(list);
+            }
+            if (m.has("saeulen")) {
+                io.github.josuam.milosmap.share.PillarNet.note(store, m.getAsJsonObject("saeulen"), false);
+                return;
             }
             if (m.has("kartenbestand")) {
                 JsonObject layers = m.getAsJsonObject("kartenbestand").getAsJsonObject("schichten");

@@ -39,6 +39,7 @@ public final class SelfTest {
 
     public static void main(String[] args) throws Exception {
         // Sharing first: it ends the program by itself if something fails.
+        PillarsSelfTest.run(Files.createTempDirectory("milosmap-saeulen"));
         io.github.josuam.milosmap.share.core.SelfTest.main(args);
         Path folder = Path.of(args.length > 0 ? args[0] : "selftest");
         Files.createDirectories(folder);
@@ -505,7 +506,7 @@ public final class SelfTest {
         Relief3d.Mesh house = Relief3d.mesh(heights, kind, n, (x, z, part, depth) -> 5);
         int blocks = 0, walls = 0;
         for (int i = 0; i < house.quads().length; i += Relief3d.Mesh.NUMBERS) {
-            if (house.quads()[i + 8] < 0) blocks += (int) house.quads()[i + 10];
+            if (house.quads()[i + 8] < 0) blocks += Math.round((house.quads()[i + 2] - house.quads()[i]) * (house.quads()[i + 3] - house.quads()[i + 1]));
             else walls++;
         }
         require(blocks == n * n && walls == 2 * (10 + 12) * 6, "house walls down to the ground");
@@ -519,9 +520,9 @@ public final class SelfTest {
         require(seen[Relief3d.Part.FLOOR.ordinal()] == 25 && seen[Relief3d.Part.TRUNK.ordinal()] == 4 * 5, "floor and one trunk under a tree");
         require(Relief3d.tilt(8, 1920, 1080) == 0 && Relief3d.tilt(12, 1920, 1080) > 0 && Relief3d.tilt(32, 3840, 2160) == Relief3d.tilt(16, 1920, 1080), "tilt by zoom");
         // Von einer Mitte weit im Osten aus kippt das Dach nach Westen über den Boden daneben.
-        double[] at = Relief3d.pointed(7.5, 15, 60, 15, 0.01f, 6, (x, z) -> x < 0 || z < 0 || x >= n || z >= n ? 0 : house.over()[z * n + x]);
+        double[] at = Relief3d.pointed(7.5, 15, 60, 15, 0.01f, 0, 6, (x, z) -> x < 0 || z < 0 || x >= n || z >= n ? 0 : house.over()[z * n + x]);
         require(at[0] >= 8 && at[0] < 20, "the pointer hits the leaning roof");
-        at = Relief3d.pointed(2, 15, 60, 15, 0.01f, 6, (x, z) -> x < 0 || z < 0 || x >= n || z >= n ? 0 : house.over()[z * n + x]);
+        at = Relief3d.pointed(2, 15, 60, 15, 0.01f, 0, 6, (x, z) -> x < 0 || z < 0 || x >= n || z >= n ? 0 : house.over()[z * n + x]);
         require(at[0] == 2, "the pointer hits the ground");
         require(Relief3d.below("minecraft:oak_stairs", 1).contains("minecraft:oak_planks") && Relief3d.below("minecraft:grass_block", 2).contains("minecraft:dirt")
                 && Relief3d.below("minecraft:stone", 3).isEmpty() && Relief3d.trunk("minecraft:birch_leaves").equals("minecraft:birch_log"), "what walls are made of");

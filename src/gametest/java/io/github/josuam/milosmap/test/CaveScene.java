@@ -116,7 +116,7 @@ final class CaveScene {
         return "fill " + (X + x1) + " " + (Y + y1) + " " + (Z + z1) + " " + (X + x2) + " " + (Y + y2) + " " + (Z + z2) + " minecraft:" + block;
     }
 
-    private static void manage(URI map, String owner, String command) {
+    static void manage(URI map, String owner, String command) {
         try (HttpClient http = HttpClient.newHttpClient()) {
             HttpResponse<String> answer = http.send(HttpRequest.newBuilder(URI.create(map + "/verwalten")).header("Authorization", "Bearer " + owner)
                     .POST(HttpRequest.BodyPublishers.ofString(command)).build(), HttpResponse.BodyHandlers.ofString());

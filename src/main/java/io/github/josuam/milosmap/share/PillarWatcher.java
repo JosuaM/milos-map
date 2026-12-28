@@ -1,0 +1,525 @@
+package io.github.josuam.milosmap.share;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import io.github.josuam.milosmap.MilosMapClient;
+import io.github.josuam.milosmap.ServerRules;
+import io.github.josuam.milosmap.biome.Biomes;
+import io.github.josuam.milosmap.core.MapStore;
+import io.github.josuam.milosmap.core.PillarStore;
+import io.github.josuam.milosmap.core.Pillars;
+import io.github.josuam.milosmap.core.Pillars.Cell;
+import io.github.josuam.milosmap.core.Pillars.Chunk;
+import io.github.josuam.milosmap.core.Pillars.Eye;
+import io.github.josuam.milosmap.core.Pillars.Kind;
+import io.github.josuam.milosmap.core.Pillars.Volume;
+import io.github.josuam.milosmap.share.core.Sender;
+import io.github.josuam.milosmap.share.core.Worlds;
+import java.io.IOException;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Base64;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Iterator;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientChunkEvents;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.world.level.EmptyBlockGetter;
+import net.minecraft.world.level.LightLayer;
+import net.minecraft.world.level.block.BasePressurePlateBlock;
+import net.minecraft.world.level.block.BaseRailBlock;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.LiquidBlock;
+import net.minecraft.world.level.block.SnowLayerBlock;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.LevelChunk;
+import net.minecraft.world.level.chunk.LevelChunkSection;
+import net.minecraft.world.level.chunk.PalettedContainer;
+import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.level.material.Fluids;
+import net.minecraft.world.phys.AABB;
+
+/**
+ * Erfasst die echten Blöcke ({@link Pillars}) der geladenen Chunks um dich und schickt sie dem Kartenserver. Der Spielthread nimmt nur
+ * Abzüge der Chunks, wenige je Tick; gerechnet wird auf einem eigenen Faden mit niedrigem Vorrang, ein Auftrag nach dem anderen.
+ */
+public final class PillarWatcher {
+    /** Seite eines Auftrags in Chunks und so weit um dich herum. */
+    private static final int FIELD = 4, NEAR = 8;
+    /** Räume und Höhlen um dich: so viele Chunks in jede Richtung, so weit gesehen, so viele Blöcke unter dir. */
+    private static final int AROUND = 1, SIGHT = 32, BELOW = 40;
+    /** Tiefer als so viele Blöcke unter dem niedrigsten Boden sieht von oben niemand. */
+    private static final int DEEP = 24;
+    private static final long SETTLE_MS = 1500, CHANGED_MS = 6000, AGAIN_MS = 25_000, INSIDE_MS = 5000, SNAP_NANOS = 400_000, LOOK_NANOS = 700_000;
+
+    private static final Map<Long, Long> due = new HashMap<>(), done = new HashMap<>();
+    private static ClientLevel level;
+    private static MapStore store;
+    private static ExecutorService worker;
+    private static Job job;
+    private static long insideAt;
+    private static int insideX, insideY, insideZ;
+
+    private static BlockLooks looks = new BlockLooks();
+    private static final Map<BlockState, Cell> cells = new ConcurrentHashMap<>();
+    private static final ConcurrentLinkedQueue<BlockState> unknown = new ConcurrentLinkedQueue<>();
+    private record Tinter(BlockState state, net.minecraft.client.color.block.BlockTintSource source) {}
+    private static final Map<Kind, Tinter> tinters = new ConcurrentHashMap<>();
+    /** Ein Blockzustand, der so heißt: Damit findet die Karte seine Bilder ({@link io.github.josuam.milosmap.PillarLooks}). */
+    private static final Map<String, BlockState> examples = new ConcurrentHashMap<>();
+
+    private PillarWatcher() {}
+
+    public static BlockState example(String name) { return examples.get(name); }
+
+    /** Wie die Karte diesen Zustand nennt. Spielthread. */
+    public static String name(Minecraft mc, BlockState state) {
+        BlockLooks.Look look = looks.of(mc, state);
+        return look == null ? "" : look.texture().name();
+    }
+
+    private static long key(int cx, int cz) { return (long) cx << 32 | cz & 0xFFFFFFFFL; }
+
+    public static void init() {
+        ClientChunkEvents.CHUNK_LOAD.register((world, chunk) -> {
+            if (world != level) begin(world);
+            int cx = chunk.getPos().getMinBlockX() >> 4, cz = chunk.getPos().getMinBlockZ() >> 4;
+            long at = System.currentTimeMillis() + SETTLE_MS;
+            // Am Rand des Geladenen fehlte bisher ein Nachbar: Jetzt kann auch der Chunk daneben drankommen.
+            for (int dx = -1; dx <= 1; dx++) {
+                for (int dz = -1; dz <= 1; dz++) {
+                    long k = key(cx + dx, cz + dz);
+                    if (dx == 0 && dz == 0 || !done.containsKey(k)) due.put(k, at);
+                }
+            }
+        });
+        ClientChunkEvents.CHUNK_UNLOAD.register((world, chunk) -> {
+            long k = key(chunk.getPos().getMinBlockX() >> 4, chunk.getPos().getMinBlockZ() >> 4);
+            due.remove(k);
+            done.remove(k);
+        });
+    }
+
+    private static void begin(ClientLevel next) {
+        level = next;
+        due.clear();
+        done.clear();
+        job = null;
+        insideAt = 0;
+    }
+
+    /** Gleich ändert sich ein Block (Spielthread). */
+    public static void changed(int x, int z) {
+        long k = key(x >> 4, z >> 4), now = System.currentTimeMillis();
+        Long last = done.get(k);
+        if (last != null) due.putIfAbsent(k, Math.max(now + CHANGED_MS, last + AGAIN_MS));
+    }
+
+    /** Ein anderes Ressourcenpaket: Farben und Bilder neu ansehen. */
+    static void forgetLooks() {
+        looks = new BlockLooks();
+        cells.clear();
+        tinters.clear();
+        examples.clear();
+    }
+
+    /** Einmal je Spieltick, solange aufgezeichnet wird. */
+    public static void tick(Minecraft mc, ClientLevel now, MapStore map) {
+        if (now != level) begin(now);
+        if (map != store) {
+            store = map;
+            job = null;
+            done.keySet().forEach(k -> due.putIfAbsent(k, 0L));
+            done.clear();
+            synchronized (waiting) { waiting.clear(); }
+        }
+        if (mc.player == null) return;
+        lookUp(mc);
+        String dim = dimension(level);
+        if (dim == null) return;
+        if (job == null) job = next(mc, dim);
+        if (job != null && job.snapping()) job.snap();
+    }
+
+    /** Im Nether sieht man von oben nur die Decke: dort gibt es keine Säulen. */
+    private static String dimension(ClientLevel level) {
+        String id = level.dimension().identifier().toString();
+        return id.equals("minecraft:overworld") || id.equals("minecraft:the_end") ? Biomes.dimension(id) : null;
+    }
+
+    /** Ob Räume und Höhlen festgehalten werden dürfen. */
+    private static boolean insideAllowed() { return !ServerRules.caveBlocked(false); }
+
+    private static Job next(Minecraft mc, String dim) {
+        long now = System.currentTimeMillis();
+        int px = mc.player.getBlockX(), py = mc.player.getBlockY() + 1, pz = mc.player.getBlockZ(), cx = px >> 4, cz = pz >> 4;
+        if (now >= insideAt && insideAllowed() && level.getBrightness(LightLayer.SKY, new BlockPos(px, py, pz)) < 15
+                && Math.abs(px - insideX) + Math.abs(py - insideY) + Math.abs(pz - insideZ) >= 5) {
+            Set<Long> targets = new HashSet<>();
+            for (int x = cx - AROUND; x <= cx + AROUND; x++) for (int z = cz - AROUND; z <= cz + AROUND; z++) if (surrounded(x, z)) targets.add(key(x, z));
+            if (!targets.isEmpty()) {
+                insideAt = now + INSIDE_MS;
+                insideX = px;
+                insideY = py;
+                insideZ = pz;
+                return new Job(dim, cx - AROUND - 1, cz - AROUND - 1, 2 * AROUND + 3, targets, new Eye(px, py, pz, SIGHT));
+            }
+        }
+        long best = Long.MAX_VALUE, first = 0;
+        for (var it = due.entrySet().iterator(); it.hasNext();) {
+            var e = it.next();
+            if (e.getValue() > now) continue;
+            int x = (int) (e.getKey() >> 32), z = (int) (long) e.getKey(), far = Math.max(Math.abs(x - cx), Math.abs(z - cz));
+            if (far > NEAR) continue;
+            if (!surrounded(x, z)) { it.remove(); continue; } // kommt mit dem fehlenden Nachbarn wieder
+            if (far < best) { best = far; first = e.getKey(); }
+        }
+        if (best == Long.MAX_VALUE) return null;
+        int fx = Math.floorDiv((int) (first >> 32), FIELD) * FIELD, fz = Math.floorDiv((int) first, FIELD) * FIELD;
+        Set<Long> targets = new HashSet<>();
+        for (int x = fx; x < fx + FIELD; x++) {
+            for (int z = fz; z < fz + FIELD; z++) {
+                Long at = due.get(key(x, z));
+                if (at != null && at <= now && surrounded(x, z)) {
+                    targets.add(key(x, z));
+                    due.remove(key(x, z));
+                    done.put(key(x, z), now);
+                }
+            }
+        }
+        return new Job(dim, fx - 1, fz - 1, FIELD + 2, targets, null);
+    }
+
+    private static LevelChunk loaded(int cx, int cz) { return level.getChunkSource().getChunkNow(cx, cz); }
+
+    private static boolean surrounded(int cx, int cz) {
+        for (int x = cx - 1; x <= cx + 1; x++) for (int z = cz - 1; z <= cz + 1; z++) if (loaded(x, z) == null) return false;
+        return true;
+    }
+
+    // ----- Blöcke kennenlernen --------------------------------------------------------------------------------------------------
+
+    private static void lookUp(Minecraft mc) {
+        long start = System.nanoTime();
+        for (BlockState state; System.nanoTime() - start < LOOK_NANOS && (state = unknown.poll()) != null;) {
+            if (cells.containsKey(state)) continue;
+            Cell cell;
+            try {
+                cell = cell(mc, state);
+            } catch (RuntimeException e) {
+                cell = Cell.AIR; // ein unbekannter Block darf nichts aufhalten
+            }
+            cells.put(state, cell);
+        }
+    }
+
+    private static Cell cell(Minecraft mc, BlockState state) {
+        boolean liquid = state.getBlock() instanceof LiquidBlock, leaves = state.is(net.minecraft.tags.BlockTags.LEAVES);
+        if (!liquid && !leaves && state.getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO).isEmpty()
+                && !(state.getBlock() instanceof BaseRailBlock || state.getBlock() instanceof BasePressurePlateBlock || state.getBlock() instanceof SnowLayerBlock)) {
+            // Gras, Blumen, Fackeln: Sie stehen im flachen Bild. Seegras und Tang sind Wasser.
+            if (!state.getFluidState().is(Fluids.WATER)) return Cell.AIR;
+            state = Blocks.WATER.defaultBlockState();
+            liquid = true;
+        }
+        BlockLooks.Look look = looks.of(mc, state);
+        if (look == null) return Cell.AIR;
+        byte[] boxes = liquid || leaves ? new byte[0] : boxes(state);
+        Kind kind = new Kind(look.texture().name(), look.texture().flags(), look.texture().color(), boxes);
+        int closed = 0;
+        // Durch Laub sieht man: So gehören Stamm und Boden unter der Krone dazu.
+        if (liquid && !state.getFluidState().is(Fluids.WATER)) closed = Cell.ALL;
+        else if (!liquid && !leaves && state.canOcclude()) {
+            Direction[] order = {Direction.UP, Direction.DOWN, Direction.NORTH, Direction.EAST, Direction.SOUTH, Direction.WEST};
+            for (int f = 0; f < 6; f++) if (Block.isShapeFullBlock(state.getFaceOcclusionShape(order[f]))) closed |= 1 << f;
+        }
+        examples.putIfAbsent(kind.name(), state);
+        if (look.tint() != null) tinters.putIfAbsent(kind, new Tinter(state, look.tint()));
+        return new Cell(kind, closed, look.tint() != null);
+    }
+
+    /** Die Form in Sechzehnteln, höchstens acht Quader; leer: ein ganzer Block. */
+    private static byte[] boxes(BlockState state) {
+        var shape = state.getShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO);
+        if (shape.isEmpty() || Block.isShapeFullBlock(shape)) return new byte[0];
+        List<AABB> parts = shape.toAabbs();
+        if (parts.size() > 8) parts = List.of(shape.bounds());
+        byte[] out = new byte[parts.size() * 6];
+        for (int i = 0; i < parts.size(); i++) {
+            AABB b = parts.get(i);
+            double[] from = {b.minX, b.minY, b.minZ}, to = {b.maxX, b.maxY, b.maxZ};
+            for (int a = 0; a < 3; a++) {
+                int low = Math.max(0, Math.min(15, (int) Math.round(from[a] * 16)));
+                out[i * 6 + a] = (byte) low;
+                out[i * 6 + 3 + a] = (byte) Math.max(low + 1, Math.min(16, (int) Math.round(to[a] * 16)));
+            }
+        }
+        return out;
+    }
+
+    // ----- Ein Auftrag ------------------------------------------------------------------------------------------------------------
+
+    private static final class Job {
+        final String dim;
+        final int cx, cz, wide;
+        final Set<Long> targets;
+        final Eye eye;
+        final boolean inside = insideAllowed();
+        final ClientLevel world = level;
+        final MapStore map = store;
+        final int bottom = level.getMinY();
+        final List<PalettedContainer<BlockState>[]> chunks = new ArrayList<>();
+        int highest = Integer.MIN_VALUE, lowest = Integer.MAX_VALUE;
+
+        Job(String dim, int cx, int cz, int wide, Set<Long> targets, Eye eye) {
+            this.dim = dim;
+            this.cx = cx;
+            this.cz = cz;
+            this.wide = wide;
+            this.targets = targets;
+            this.eye = eye;
+        }
+
+        boolean snapping() { return chunks.size() < wide * wide; }
+
+        /** Spielthread: Abzüge der nächsten Chunks. */
+        @SuppressWarnings("unchecked")
+        void snap() {
+            long start = System.nanoTime();
+            do {
+                int n = chunks.size();
+                LevelChunk chunk = loaded(cx + n % wide, cz + n / wide);
+                if (chunk == null) {
+                    chunks.add(null);
+                    continue;
+                }
+                for (int i = 0; i < 256; i++) {
+                    int h = chunk.getHeight(Heightmap.Types.WORLD_SURFACE, i & 15, i >> 4);
+                    if (h <= bottom) continue;
+                    highest = Math.max(highest, h);
+                    lowest = Math.min(lowest, h);
+                }
+                LevelChunkSection[] sections = chunk.getSections();
+                PalettedContainer<BlockState>[] copy = new PalettedContainer[sections.length];
+                for (int s = 0; s < sections.length; s++) if (!sections[s].hasOnlyAir()) copy[s] = sections[s].getStates().copy();
+                chunks.add(copy);
+            } while (snapping() && System.nanoTime() - start < SNAP_NANOS);
+            if (!snapping()) work();
+        }
+
+        private void work() {
+            if (highest == Integer.MIN_VALUE) { finish(); return; }
+            if (worker == null) worker = Executors.newSingleThreadExecutor(r -> {
+                Thread t = new Thread(r, "milosmap-saeulen");
+                t.setDaemon(true);
+                t.setPriority(Thread.MIN_PRIORITY);
+                return t;
+            });
+            worker.execute(() -> {
+                try {
+                    if (level != world) { finish(); return; }
+                    // Neue Blockarten lernt der Spielthread in kleinen Portionen kennen; so lange wartet der Auftrag.
+                    Set<BlockState> missing = new HashSet<>();
+                    for (var chunk : chunks) if (chunk != null) for (var section : chunk) if (section != null) section.getAll(s -> { if (!cells.containsKey(s)) missing.add(s); });
+                    if (!missing.isEmpty()) {
+                        unknown.addAll(missing);
+                        Thread.sleep(150);
+                        work();
+                        return;
+                    }
+                    compute();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                } catch (RuntimeException e) {
+                    MilosMapClient.LOG.warn("Could not record the blocks of an area", e);
+                }
+                finish();
+            });
+        }
+
+        private void finish() {
+            Minecraft.getInstance().execute(() -> { if (job == this) job = null; });
+        }
+
+        private void compute() {
+            int y0 = Math.max(bottom, eye == null ? lowest - DEEP : Math.min(eye.y(), lowest) - (eye.y() < lowest ? BELOW : DEEP));
+            int high = highest + 2 - y0, side = wide * 16;
+            char[] all = new char[side * side * high];
+            boolean[] missing = new boolean[side * side];
+            List<Cell> palette = new ArrayList<>(List.of(Cell.AIR));
+            Map<BlockState, Character> numbers = new HashMap<>();
+            Map<Cell, Character> same = new HashMap<>(Map.of(Cell.AIR, (char) 0));
+            for (int n = 0; n < chunks.size(); n++) {
+                int ox = n % wide * 16, oz = n / wide * 16;
+                PalettedContainer<BlockState>[] chunk = chunks.get(n);
+                if (chunk == null) {
+                    for (int z = 0; z < 16; z++) Arrays.fill(missing, (oz + z) * side + ox, (oz + z) * side + ox + 16, true);
+                    continue;
+                }
+                for (int s = 0; s < chunk.length; s++) {
+                    if (chunk[s] == null) continue;
+                    BlockState last = null;
+                    char number = 0;
+                    for (int dy = 0; dy < 16; dy++) {
+                        int y = bottom + s * 16 + dy - y0;
+                        if (y < 0 || y >= high) continue;
+                        for (int z = 0; z < 16; z++) {
+                            int at = (y * side + oz + z) * side + ox;
+                            for (int x = 0; x < 16; x++) {
+                                BlockState state = chunk[s].get(x, dy, z);
+                                if (state != last) {
+                                    last = state;
+                                    number = numbers.computeIfAbsent(state, k -> {
+                                        Cell cell = cells.getOrDefault(k, Cell.AIR);
+                                        return same.computeIfAbsent(cell, c -> { palette.add(c); return (char) (palette.size() - 1); });
+                                    });
+                                }
+                                all[at + x] = number;
+                            }
+                        }
+                    }
+                }
+            }
+            Volume v = new Volume(cx * 16, y0, cz * 16, side, high, all, palette, missing);
+            byte[] seen = Pillars.seen(v, inside, inside ? eye : null);
+            BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
+            Pillars.Tints tints = (x, y, z, kind) -> {
+                Tinter t = tinters.get(kind);
+                // Etwas gröber: So bleiben gleiche Blöcke übereinander ein Stück.
+                return t == null ? Pillars.UNTINTED : t.source.colorInWorld(t.state, world, pos.set(x, y, z)) & 0xFCFCFC;
+            };
+            PillarStore pillars = map.pillars;
+            for (long k : targets) {
+                int x = (int) (k >> 32), z = (int) k;
+                if (eye == null) put(pillars, x, z, false, Pillars.chunk(v, seen, x, z, false, null, tints));
+                if (!inside) continue;
+                Chunk before = Pillars.merge(decode(pillars.packed(true, dim, x, z, true)), decode(pillars.packed(false, dim, x, z, true)));
+                Chunk now = Pillars.chunk(v, seen, x, z, true, before, tints);
+                // Tiefer als dieser Ausschnitt weiß er nichts: Was dort bekannt ist, bleibt.
+                now = Pillars.keepBelow(now, before, y0);
+                if (before != null || !now.empty()) put(pillars, x, z, true, now);
+            }
+        }
+
+        private void put(PillarStore pillars, int x, int z, boolean kind, Chunk chunk) {
+            byte[] packed = Pillars.encode(chunk);
+            if (packed == null || !pillars.put(dim, x, z, kind, packed)) return;
+            synchronized (waiting) {
+                if (waiting.size() < 20_000) waiting.add(new Place(dim, x, z));
+            }
+        }
+
+        private static Chunk decode(byte[] packed) {
+            try {
+                return packed == null ? null : Pillars.decode(packed);
+            } catch (IOException e) {
+                return null;
+            }
+        }
+    }
+
+    // ----- Zum Kartenserver -------------------------------------------------------------------------------------------------------
+
+    private record Place(String dim, int cx, int cz) {}
+    private record Said(Place place, boolean inside) {}
+
+    private static final LinkedHashSet<Place> waiting = new LinkedHashSet<>();
+    /** Die letzten Nachrichten: Reißt die Leitung ab, weiß niemand, ob sie noch ankamen. */
+    private static final ArrayDeque<List<Said>> lastSaid = new ArrayDeque<>();
+    private static final int MOST_CHUNKS = 48, MOST_TEXT = 56_000, MOST_PACKED = 24 * 1024;
+    private static final long SEND_MS = 6000;
+    private static int connection;
+    private static long shareAt;
+
+    /** Ab und zu eine Nachricht mit neuen Chunks. {@code scope}: was der Kartenserver nimmt, ohne die Sperrzonen. Spielthread. */
+    static void share(Sender sender, Worlds.World scope) {
+        long now = System.currentTimeMillis();
+        int open = sender.pillars();
+        if (open == 0 || now < shareAt || store == null) return;
+        shareAt = now + SEND_MS;
+        if (open != connection) {
+            connection = open;
+            for (List<Said> said : lastSaid) {
+                for (Said s : said) {
+                    store.pillars.sent(s.place.dim, s.place.cx, s.place.cz, s.inside, false);
+                    synchronized (waiting) { waiting.add(s.place); }
+                }
+            }
+            lastSaid.clear();
+        }
+        boolean caves = ShareConfig.caves && CaveWatcher.available();
+        List<Place> places = new ArrayList<>();
+        synchronized (waiting) {
+            String dim = null;
+            for (Iterator<Place> it = waiting.iterator(); it.hasNext() && places.size() < MOST_CHUNKS;) {
+                Place p = it.next();
+                if (dim != null && !p.dim.equals(dim)) continue;
+                it.remove();
+                if (!scope.touchesChunk(p.dim, p.cx, p.cz)) continue;
+                dim = p.dim;
+                places.add(p);
+            }
+        }
+        if (places.isEmpty()) return;
+        PillarStore pillars = store.pillars;
+        String dim = places.get(0).dim;
+        Runnable pack = () -> {
+            JsonArray chunks = new JsonArray();
+            List<Said> said = new ArrayList<>();
+            int size = 0;
+            for (Place p : places) {
+                String outside = text(pillars, p, false), inside = caves ? text(pillars, p, true) : "";
+                if (outside.isEmpty() && inside.isEmpty()) continue;
+                if (size > 0 && size + outside.length() + inside.length() > MOST_TEXT) {
+                    synchronized (waiting) { waiting.add(p); } // mit der nächsten Nachricht
+                    continue;
+                }
+                size += outside.length() + inside.length() + 24;
+                JsonArray entry = new JsonArray();
+                entry.add(p.cx);
+                entry.add(p.cz);
+                entry.add(outside);
+                entry.add(inside);
+                chunks.add(entry);
+                if (!outside.isEmpty()) said.add(new Said(p, false));
+                if (!inside.isEmpty()) said.add(new Said(p, true));
+            }
+            if (chunks.isEmpty()) return;
+            JsonObject body = new JsonObject(), message = new JsonObject();
+            body.addProperty("d", dim);
+            body.add("c", chunks);
+            message.add("saeulen", body);
+            String text = message.toString();
+            Minecraft.getInstance().execute(() -> {
+                if (sender.pillars() != open) {
+                    synchronized (waiting) { waiting.addAll(places); }
+                    return;
+                }
+                sender.sayPillars(text);
+                for (Said s : said) pillars.sent(s.place.dim, s.place.cx, s.place.cz, s.inside, true);
+                lastSaid.add(said);
+                if (lastSaid.size() > 4) lastSaid.removeFirst();
+            });
+        };
+        if (worker != null) worker.execute(pack);
+        else synchronized (waiting) { waiting.addAll(places); }
+    }
+
+    private static String text(PillarStore pillars, Place p, boolean inside) {
+        byte[] packed = pillars.unsent(p.dim, p.cx, p.cz, inside);
+        return packed == null || packed.length > MOST_PACKED ? "" : Base64.getEncoder().encodeToString(packed);
+    }
+}

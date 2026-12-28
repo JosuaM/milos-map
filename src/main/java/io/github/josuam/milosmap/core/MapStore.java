@@ -45,9 +45,171 @@ public final class MapStore {
         this.maxTiles = Math.max(4, maxTiles);
         Files.createDirectories(root);
         this.palette = new Palette(root.resolve("palette.txt"));
+        this.pillars = new PillarStore(this);
     }
 
     public Path root() { return root; }
+
+    /** Die echten Blöcke unter der Oberfläche. */
+    public final PillarStore pillars;
+    /** Womit sie gezeichnet werden; {@code null} ohne Spiel (Tests, Import). */
+    public volatile Pillars.Skins skins;
+
+    private volatile int skinRevision;
+
+    /** Neue Bilder sind da: Aufgeschnittenes wird damit neu zusammengesetzt. */
+    public void skinsChanged(int revision) {
+        skinRevision = revision;
+        Region.changedSomewhere();
+    }
+
+    /** Auf dieser Höhe ist {@link Names#CUT} aufgeschnitten. */
+    private static volatile int cutY = 64;
+
+    public static int cutY() { return cutY; }
+
+    public static void cutY(int y) {
+        if (y == cutY) return;
+        cutY = y;
+        Region.changedSomewhere();
+    }
+
+    /** Die ganze Ebene zu einer aufgeschnittenen. */
+    static String above(String cut) { return underCut(cut)[0]; }
+
+    /** Unter diesem Namen zählen die Änderungen der Säulen. */
+    private static String pillarKey(String dim) { return "saeulen " + dim; }
+
+    void pillarsChanged(String dim, int cx, int cz) {
+        track(key(pillarKey(dim), cx >> 5, cz >> 5)).touched(cx << 4, cz << 4);
+    }
+
+    /** Zählerstand der Säulen unter einer Fläche dieser Ebene, wie {@link #changes}. */
+    public long pillarChanges(String layer, int x0, int z0, int x1, int z1) {
+        String dim = PillarStore.dimensionOf(layer);
+        return dim == null ? 0 : changes(pillarKey(dim), x0, z0, x1, z1);
+    }
+
+    /** Die Oberfläche unter dem Schnitt und die gemeinsame Höhlenkarte dazu. */
+    private static String[] underCut(String dim) {
+        String end = dim.endsWith(SHARED) ? SHARED : "";
+        return new String[] {"minecraft_overworld" + end, Names.CAVE + end};
+    }
+
+    /** Womit Fels gezeigt wird, in den niemand gesehen hat. */
+    private static final Pillars.Kind ROCK = new Pillars.Kind("minecraft:deepslate", 1, 0x3A3D45, new byte[0]);
+    private static final int ROCK_TINT = 0x5C6270;
+
+    private int idOf(Pillars.Kind kind, Map<String, Integer> known) {
+        Integer id = known.get(kind.name());
+        if (id == null) {
+            Pillars.Skin skin = skins == null ? null : skins.of(kind);
+            id = skin != null && skin.id() != 0 ? skin.id() : palette.idFor("saeulen/" + kind.name().replace(':', '/'), kind.flags(), kind.color(), "");
+            known.put(kind.name(), id);
+        }
+        return id;
+    }
+
+    /**
+     * Eine Kachel der aufgeschnittenen Oberwelt. Je Säule das Oberste auf oder unter der Höhe: die Oberfläche, wo sie tiefer liegt, sonst was
+     * die Blocksäulen dort kennen (Wand, Zimmerboden, Höhle), sonst der Boden der Höhlenkarte, sonst Fels. Dasselbe rechnet die Webseite
+     * ({@code hoehlendatei} in {@code s26map/blockkacheln.js}).
+     */
+    private Region cut(String layer, int rx, int rz) {
+        String[] under = underCut(layer);
+        Region top = viewRegion(under[0], rx, rz), caves = layer.endsWith(SHARED) ? viewRegion(under[1], rx, rz) : null;
+        if (top == null && caves == null) return null;
+        int y = cutY;
+        PillarStore.View view = pillars.view(layer);
+        Map<String, Integer> known = new java.util.HashMap<>();
+        short rock = (short) idOf(ROCK, known);
+        Region out = new Region(rx, rz);
+        short[] id = new short[Region.LAYERS], height = new short[Region.LAYERS];
+        int[] tint = new int[Region.LAYERS];
+        java.util.BitSet unseen = new java.util.BitSet(Region.CELLS);
+        for (int i = 0; i < Region.CELLS; i++) {
+            int ground = Region.LAYERS - 1;
+            if (top != null) while (ground >= 0 && top.paletteId[ground][i] == 0) ground--;
+            boolean open = top != null && ground >= 0;
+            if (!open && (caves == null || !caves.isKnown(i))) continue;
+            java.util.Arrays.fill(id, (short) 0);
+            if (open && top.height[ground][i] <= y) {
+                for (int l = 0; l < Region.LAYERS; l++) {
+                    if (top.paletteId[l][i] == 0 || top.height[l][i] > y) continue;
+                    id[l] = top.paletteId[l][i];
+                    height[l] = top.height[l][i];
+                    tint[l] = top.tint[l][i];
+                }
+                out.set(i, id, height, tint);
+                continue;
+            }
+            int x = rx * Region.SIZE + (i & Region.SIZE - 1), z = rz * Region.SIZE + i / Region.SIZE;
+            Pillars.Run[] s = view.all(x, z);
+            boolean done = false;
+            if (s != null) {
+                if (Pillars.cut(s, y) != Pillars.Cut.ROCK) {
+                    int through = 0;
+                    for (Pillars.Run r : Pillars.below(s, y)) {
+                        if ((r.faces() & Pillars.UP) == 0) continue;
+                        boolean covers = (r.kind().flags() & 1) != 0;
+                        if (!covers && through == Region.LAYERS - 1) continue;
+                        int l = covers ? Region.LAYERS - 1 : through++;
+                        id[l] = (short) idOf(r.kind(), known);
+                        height[l] = (short) r.top();
+                        tint[l] = r.tint() == Pillars.UNTINTED ? 0xFFFFFF : r.tint();
+                        if (covers) { done = true; break; }
+                    }
+                } else if (view.inside(x, z)) {
+                    done = rock(id, height, tint, rock, y);
+                    unseen.set(i);
+                }
+            }
+            if (!done && caves != null) {
+                for (int l = 0; l < Region.LAYERS; l++) {
+                    boolean there = caves.paletteId[l][i] != 0 && caves.height[l][i] <= y;
+                    id[l] = there ? caves.paletteId[l][i] : 0;
+                    height[l] = caves.height[l][i];
+                    tint[l] = caves.tint[l][i];
+                }
+                done = id[Region.LAYERS - 1] != 0;
+            }
+            if (!done) {
+                if (!open) continue;
+                rock(id, height, tint, rock, y);
+                unseen.set(i);
+            }
+            out.set(i, id, height, tint);
+        }
+        corners(out, unseen, y);
+        return out;
+    }
+
+    /** Den Eckstein eines Zimmers sieht von innen niemand: Er ist, was die Wände daneben sind. */
+    private static void corners(Region out, java.util.BitSet unseen, int y) {
+        int l = Region.LAYERS - 1, n = Region.SIZE;
+        for (int i = unseen.nextSetBit(0); i >= 0; i = unseen.nextSetBit(i + 1)) {
+            int x = i % n, z = i / n;
+            if (x == 0 || z == 0 || x == n - 1 || z == n - 1) continue;
+            for (int k = 0; k < 4; k++) {
+                int dx = (k & 1) * 2 - 1, dz = (k >> 1) * n * 2 - n, a = i + dx, b = i + dz, room = i + dx + dz;
+                if (unseen.get(a) || unseen.get(b) || unseen.get(room) || !wall(out, a, y) || !wall(out, b, y) || out.paletteId[l][room] == 0 || out.height[l][room] >= y) continue;
+                out.paletteId[l][i] = out.paletteId[l][a];
+                out.tint[l][i] = out.tint[l][a];
+                break;
+            }
+        }
+    }
+
+    private static boolean wall(Region out, int i, int y) { return out.paletteId[Region.LAYERS - 1][i] != 0 && out.height[Region.LAYERS - 1][i] == y; }
+
+    private static boolean rock(short[] id, short[] height, int[] tint, short rock, int y) {
+        java.util.Arrays.fill(id, (short) 0);
+        int l = Region.LAYERS - 1;
+        id[l] = rock;
+        height[l] = (short) y;
+        tint[l] = ROCK_TINT;
+        return true;
+    }
 
     /** A layer with this ending is drawn from the own map with the shared map of the server laid on top. Never written. */
     public static final String SHARED = "+shared";
@@ -220,6 +382,7 @@ public final class MapStore {
      * tick. {@code null} if the tile does not exist.
      */
     public Region readRegion(String dim, int rx, int rz) {
+        if (Names.isCut(dim)) return cut(dim, rx, rz);
         if (dim.endsWith(SHARED)) return combined(own(dim), rx, rz);
         Region r;
         synchronized (this) { r = cache.get(key(dim, rx, rz)); }
@@ -240,7 +403,7 @@ public final class MapStore {
      */
     public Region viewRegion(String dim, int rx, int rz) {
         boolean both = dim.endsWith(SHARED);
-        if (!both) {
+        if (!both && !Names.isCut(dim)) {
             Region held = cachedRegion(dim, rx, rz);
             if (held != null) return held;
         }
@@ -307,6 +470,13 @@ public final class MapStore {
 
     /** {@code memory}: auch Kacheln im Speicher zählen mit (ihr Änderungszähler), sonst nur unveränderte Dateien. */
     private long stamp(String dim, int rx, int rz, boolean memory) {
+        if (Names.isCut(dim)) {
+            if (!memory) return 0; // hängt an der gewählten Höhe: nichts davon wird abgelegt
+            int x = rx * Region.SIZE, z = rz * Region.SIZE;
+            long stamp = cutY + 1000 + skinRevision * 10_000L;
+            for (String under : underCut(dim)) stamp = stamp * 1_000_003 + stamp(under, rx, rz, true);
+            return stamp * 1_000_003 + pillarChanges(dim, x, z, x + Region.SIZE - 1, z + Region.SIZE - 1);
+        }
         if (dim.endsWith(SHARED)) {
             long a = stamp(own(dim), rx, rz, memory), b = stamp(sharedLayer(own(dim)), rx, rz, memory);
             if (!memory) {
@@ -341,12 +511,14 @@ public final class MapStore {
 
     /** Whether there is a file for the tile (it may still be unreadable). Tells a missing tile from a read that failed. */
     public boolean tileFileExists(String dim, int rx, int rz) {
+        if (Names.isCut(dim)) return tileFileExists(underCut(dim)[0], rx, rz) || tileFileExists(underCut(dim)[1], rx, rz);
         if (dim.endsWith(SHARED)) return tileFileExists(own(dim), rx, rz) || tileFileExists(sharedLayer(own(dim)), rx, rz);
         return Files.isRegularFile(tileFile(dim, rx, rz));
     }
 
     /** The change counter of a tile that is already in memory (without loading it); otherwise -1. */
     public synchronized int cachedVersion(String dim, int rx, int rz) {
+        if (Names.isCut(dim)) return cachedVersion(underCut(dim)[0], rx, rz);
         if (dim.endsWith(SHARED)) {
             int a = cachedVersion(own(dim), rx, rz), b = cachedVersion(sharedLayer(own(dim)), rx, rz);
             return a < 0 && b < 0 ? -1 : Math.max(a, 0) + Math.max(b, 0);
@@ -360,6 +532,9 @@ public final class MapStore {
      * dort und bleibt gleich, wenn Kacheln nur verdrängt und wieder gelesen werden. Nur Speicher, keine Datei.
      */
     public long changes(String dim, int x0, int z0, int x1, int z1) {
+        if (Names.isCut(dim)) {
+            return changes(underCut(dim)[0], x0, z0, x1, z1) + changes(underCut(dim)[1], x0, z0, x1, z1) + pillarChanges(dim, x0, z0, x1, z1);
+        }
         if (dim.endsWith(SHARED)) return changes(own(dim), x0, z0, x1, z1) + changes(sharedLayer(own(dim)), x0, z0, x1, z1);
         long sum = 0;
         int last = Region.SIZE - 1;
@@ -409,6 +584,7 @@ public final class MapStore {
     /** Writes all modified tiles. Returns how many were written. */
     public int saveAll() {
         palette.flush();
+        pillars.save();
         List<Map.Entry<String, Region>> snapshot;
         synchronized (this) {
             snapshot = new ArrayList<>(cache.entrySet());
@@ -429,6 +605,7 @@ public final class MapStore {
 
     /** All tiles of a dimension that are on disk or in memory: {rx, rz}. */
     public List<int[]> regions(String dim) {
+        if (Names.isCut(dim)) return regions(underCut(dim)[0]);
         if (dim.endsWith(SHARED)) {
             List<int[]> both = regions(own(dim));
             Set<String> have = new HashSet<>();

@@ -201,6 +201,14 @@ final class PaletteBuilder {
         }
     }
 
+    /** Die Textur, aus der ein Block besteht (seine Krümel beim Abbauen), abgelegt im Kartenordner. */
+    String particle(Minecraft mc, BlockState state) {
+        TextureAtlasSprite sprite = mc.getModelManager().getBlockStateModelSet().get(state).particleMaterial().sprite();
+        pixels(mc, sprite);
+        Identifier name = sprite.contents().name();
+        return name.getNamespace() + "/" + name.getPath();
+    }
+
     private Model model(Minecraft mc, BlockState state) {
         BlockStateModel model = mc.getModelManager().getBlockStateModelSet().get(state);
         List<BlockStateModelPart> parts = new ArrayList<>();

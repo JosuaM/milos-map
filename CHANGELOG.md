@@ -1,5 +1,15 @@
 # Änderungen
 
+## 0.53.0
+**Großes Update**
+
+- Nah herangezoomt zeigt die Karte jetzt die echten Blöcke: glatte Wände, Fenster, Dachüberstände, Zäune und Glashäuser wie im Spiel.
+- Der Höhenregler schneidet die Karte auf: Dach ab, und du schaust von oben in die Zimmer, noch tiefer in Keller und Höhlen, alles räumlich.
+- Mausrad über dem Höhenregler: Block für Block höher oder tiefer.
+- Auf der gemeinsamen Karte sehen nur Mitglieder in Häuser und Höhlen. Zu sehen ist nur, wo schon jemand war.
+- Auf der gemeinsamen Karte haben Erdhänge wieder Erde an der Seite statt überall Gras.
+- Orte, die noch niemand mit dieser Version besucht hat, sehen vorerst aus wie bisher.
+
 ## 0.52.0
 **Großes Update**
 

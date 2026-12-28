@@ -17,6 +17,7 @@ import io.github.josuam.milosmap.core.ChunkTimes;
 import io.github.josuam.milosmap.core.EdgeMarks;
 import io.github.josuam.milosmap.core.ImageRenderer;
 import io.github.josuam.milosmap.core.MapStore;
+import io.github.josuam.milosmap.core.PillarStore;
 import io.github.josuam.milosmap.core.Names;
 import io.github.josuam.milosmap.core.Region;
 import io.github.josuam.milosmap.core.Relief3d;
@@ -30,6 +31,7 @@ import io.github.josuam.milosmap.inbox.InboxPanel;
 import io.github.josuam.milosmap.panel.Tabs;
 import io.github.josuam.milosmap.share.CaveWatcher;
 import io.github.josuam.milosmap.share.ShareClient;
+import io.github.josuam.milosmap.share.PillarNet;
 import io.github.josuam.milosmap.share.core.Caves;
 import io.github.josuam.milosmap.share.core.Worlds;
 import java.util.ArrayList;
@@ -682,6 +684,7 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
         g.pose().popMatrix();
         if (shade > 0 && !lamps) Compat.darken(g, NightVeil.plain(), 0, 0, width, height, 1, 1, tone);
         BiomeLayer.fetch(dimension, left, right, topEdge, bottomEdge);
+        fetchPillars(store, dimension, left, right, topEdge, bottomEdge, pixels);
         // Beide rechnen ab dem linken Rand; im verschobenen Kartenbild liegt der um den Rest weiter rechts.
         double fromX = left + shiftX() / zoom, fromZ = topEdge + shiftZ() / zoom;
         BiomeLayer.drawFineBorders(g, dimension, fromX, right, fromZ, bottomEdge, zoom);
@@ -994,6 +997,8 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
         int px = MapBridge.detailPx(pixels), side = MapTextures.pieceBlocks(px);
         int x1 = Math.floorDiv((int) Math.floor(left), side), x2 = Math.floorDiv((int) Math.floor(right), side);
         int z1 = Math.floorDiv((int) Math.floor(topEdge), side), z2 = Math.floorDiv((int) Math.floor(bottomEdge), side);
+        // Aufgeschnitten rückt Tiefes zur Mitte: Am Rand sieht man in die Stücke daneben.
+        if (raised && Names.isCut(layer)) { x1--; x2++; z1--; z2++; }
         // Far out the one-pixel tiles are the right picture already; thousands of small textures would only cost the game.
         if ((long) (x2 - x1 + 1) * (z2 - z1 + 1) > 1024) return 0;
         List<int[]> pieces = new ArrayList<>();
@@ -1034,6 +1039,13 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
         return missing;
     }
 
+    /** Holt nebenbei die echten Blöcke, die andere gesehen haben: wo die Karte räumlich ist, und unter einem Schnitt. */
+    private static void fetchPillars(MapStore store, String layer, double left, double right, double top, double bottom, double pixels) {
+        if (!layer.endsWith(MapStore.SHARED) || !Names.isCut(layer) && !Relief3d.shown(pixels, Minecraft.getInstance().getWindow().getHeight())) return;
+        String dim = PillarStore.dimensionOf(layer), web[] = SharedMap.webSources();
+        if (dim != null) PillarNet.look(store, dim, web == null ? "" : web[2], left, right, top, bottom);
+    }
+
     /** Die Stücke, die gerade räumlich zu sehen sind, und wie stark sie kippen (0: flach). */
     private static final Map<Long, Relief3d.Mesh> MESHES = new HashMap<>();
     private static float tilt;
@@ -1043,9 +1055,12 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
 
     /** Auf welchen Block diese Stelle des Schirms zeigt; nah herangezoomt neigt sich, was hoch ist, über seine Nachbarn. */
     private double[] pointed(double mouseX, double mouseY) {
-        float highest = 0;
-        for (Relief3d.Mesh mesh : MESHES.values()) highest = Math.max(highest, mesh.highest());
-        return Relief3d.pointed(screenToBlockX(mouseX), screenToBlockZ(mouseY), centerX, centerZ, tilt, highest, (x, z) -> {
+        float highest = 0, lowest = 0;
+        for (Relief3d.Mesh mesh : MESHES.values()) {
+            highest = Math.max(highest, mesh.highest());
+            if (Names.isCut(MilosMapClient.viewedLayer())) lowest = Math.min(lowest, mesh.lowest());
+        }
+        return Relief3d.pointed(screenToBlockX(mouseX), screenToBlockZ(mouseY), centerX, centerZ, tilt, lowest, highest, (x, z) -> {
             Relief3d.Mesh mesh = MESHES.get(meshKey(Math.floorDiv(x, meshSide), Math.floorDiv(z, meshSide)));
             return mesh == null ? 0 : mesh.over()[Math.floorMod(z, meshSide) * meshSide + Math.floorMod(x, meshSide)];
         });
@@ -1639,7 +1654,7 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
     private String surfaceOf(String dimension) {
         boolean nether = dimension.equals("minecraft_the_nether");
         for (String layer : dropdownLayers()) {
-            if (!Names.dimensionOf(layer).equals(dimension) || Names.isCave(layer)) continue;
+            if (!Names.dimensionOf(layer).equals(dimension) || Names.isCave(layer) || Names.isCut(layer)) continue;
             if (nether ? Names.isRoof(layer) : Names.belowY(layer) == null) return layer;
         }
         return nether ? dimension + "_roof" : dimension;
@@ -1690,8 +1705,8 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
     private int[] heightRange() {
         String dimension = viewedDimension();
         if (MilosMapClient.store() == null || ServerRules.caveBlocked(dimension.equals("minecraft_the_nether"))) return null;
-        // Die gemeinsame Höhlenkarte: jede Höhe, ohne dass du dort sein musst.
-        if (dimension.equals("minecraft_overworld") && dropdownLayers().contains(Names.CAVE)) return new int[] {Caves.LOWEST, Caves.HIGHEST};
+        // Die Karte aufschneiden: jede Höhe, ohne dass du dort sein musst.
+        if (dimension.equals("minecraft_overworld") && MilosMapClient.cutAllowed()) return new int[] {Caves.LOWEST, topInView()};
         // Sonst wird die Schicht aus dem gelesen, was gerade um dich geladen ist.
         var level = Minecraft.getInstance().level;
         if (level == null || !dimension.equals(Names.dimensionOf(MilosMapClient.currentLayer()))) return null;
@@ -1699,9 +1714,56 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
         return new int[] {level.getMinY() + 5, level.getMinY() + level.getHeight() - 1};
     }
 
+    private static volatile int topSeen = 128;
+    private static volatile boolean topBusy;
+    private long topAt;
+
+    /** Die höchste Stelle im Blick: Darüber gibt es nichts abzuschneiden. Gemessen nebenbei, solange der Regler offen ist und niemand zieht. */
+    private int topInView() {
+        long now = System.currentTimeMillis();
+        MapStore store = MilosMapClient.store();
+        if (!heightOpen || draggingHeight || topBusy || now - topAt < 1000 || store == null) return Math.max(topSeen, MapStore.cutY());
+        topAt = now;
+        topBusy = true;
+        String layer = SharedMap.shown("minecraft_overworld");
+        int x0 = (int) Math.floor(screenToBlockX(0)), x1 = (int) Math.floor(screenToBlockX(width));
+        int z0 = (int) Math.floor(screenToBlockZ(0)), z1 = (int) Math.floor(screenToBlockZ(height));
+        java.util.concurrent.CompletableFuture.runAsync(() -> {
+            try {
+                int high = Integer.MIN_VALUE, step = Math.max(1, Math.max(x1 - x0, z1 - z0) / 200);
+                for (int rz = Math.floorDiv(z0, Region.SIZE); rz <= Math.floorDiv(z1, Region.SIZE); rz++) {
+                    for (int rx = Math.floorDiv(x0, Region.SIZE); rx <= Math.floorDiv(x1, Region.SIZE); rx++) {
+                        if (Math.abs(rx * Region.SIZE + 256 - (x0 + x1) / 2) > 1024 || Math.abs(rz * Region.SIZE + 256 - (z0 + z1) / 2) > 1024) continue;
+                        Region region = store.viewRegion(layer, rx, rz);
+                        if (region == null) continue;
+                        for (int z = Math.max(z0, rz * Region.SIZE); z <= Math.min(z1, rz * Region.SIZE + Region.SIZE - 1); z += step) {
+                            for (int x = Math.max(x0, rx * Region.SIZE); x <= Math.min(x1, rx * Region.SIZE + Region.SIZE - 1); x += step) {
+                                high = Math.max(high, region.surfaceHeight(Region.index(x, z), store.palette));
+                            }
+                        }
+                    }
+                }
+                if (high > Caves.LOWEST) topSeen = high;
+            } finally {
+                topBusy = false;
+            }
+        });
+        return Math.max(topSeen, MapStore.cutY());
+    }
+
+    /** Schneidet die Karte auf dieser Höhe auf; {@code null}: die ganze Oberfläche. */
+    private void cutAt(Integer y) {
+        if (y == null) return;
+        boolean fresh = !Names.isCut(MilosMapClient.viewedLayer());
+        MapStore.cutY(y);
+        SharedMap.caveY(y);
+        if (fresh) showLayer(Names.CUT);
+    }
+
     /** Die gewählte Höhe; {@code null}: die Oberfläche (im Nether die Decke). */
     private Integer shownY() {
         String viewed = MilosMapClient.viewedLayer();
+        if (Names.isCut(viewed)) return MapStore.cutY();
         if (Names.isCave(viewed)) return SharedMap.caveY();
         return Names.belowY(viewed);
     }
@@ -1750,11 +1812,21 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
             double part = Math.max(0, Math.min(1, (mouseY - TRACK_TOP - 20) / (TRACK - 26)));
             dragY = (int) Math.round(range[1] - part * (range[1] - range[0]));
         }
-        // Die gemeinsame Höhlenkarte folgt schon beim Ziehen; die eigene Schicht erst beim Loslassen (sonst je Stufe eine Ebene).
-        if (dragY != null && range[0] == Caves.LOWEST && range[1] == Caves.HIGHEST) {
-            if (!Names.isCave(MilosMapClient.viewedLayer())) showLayer(Names.CAVE);
-            SharedMap.caveY(dragY);
-        }
+        // Der Schnitt folgt schon beim Ziehen; die eigene Schicht erst beim Loslassen (sonst je Stufe eine Ebene).
+        if (cutting()) cutAt(dragY);
+    }
+
+    private boolean cutting() { return viewedDimension().equals("minecraft_overworld") && MilosMapClient.cutAllowed(); }
+
+    /** Mausrad über dem Höhenfeld oder dem Regler: ein Block je Stufe. {@code false}: Die Maus ist woanders. */
+    private boolean scrollHeight(double x, double y, double by) {
+        int[] range = heightRange();
+        if (range == null || !cutting() || !(inside(x, y, DROP_X, HEIGHT_TOP, heightWidth(shownY()), ICON) || heightOpen && inside(x, y, DROP_X, TRACK_TOP, ICON, TRACK))) return false;
+        Integer now = shownY();
+        int next = (now == null ? range[1] + 1 : now) + (by > 0 ? 1 : -1);
+        if (next > range[1]) { if (now != null) applyHeight(null); }
+        else cutAt(Math.max(range[0], next));
+        return true;
     }
 
     private void applyHeight(Integer y) {
@@ -1773,7 +1845,7 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
             return;
         }
         int[] range = heightRange();
-        if (range != null && range[0] == Caves.LOWEST && range[1] == Caves.HIGHEST) return; // schon gezeigt
+        if (range != null && cutting()) { cutAt(y); return; }
         if (level == null) return;
         String id = level.dimension().identifier().toString();
         if (ceiling) {
@@ -1812,6 +1884,7 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
 
     private static String layerName(String layer) {
         if (Names.isCave(layer)) return text("milos_map.screen.cave");
+        if (Names.isCut(layer)) return "Y " + MapStore.cutY();
         return dimensionName(Names.dimensionOf(layer));
     }
 
@@ -2143,7 +2216,7 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
         if (scrollY == 0) return super.mouseScrolled(x, y, scrollX, scrollY);
         closeMenu();
         if (panel.contains(x, y)) { panel.scroll(scrollY); return true; }
-        if (search.contains(x, y)) return true;
+        if (search.contains(x, y) || scrollHeight(x, y, scrollY)) return true;
         zoomAt(x, y, Math.pow(1.32, scrollY));
         return true;
     }

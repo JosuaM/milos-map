@@ -57,6 +57,12 @@ public final class Region {
             total++;
         }
 
+        /** Etwas an dieser Stelle (Blöcke) ist anders. */
+        synchronized void touched(int x, int z) {
+            hit(index(x, z));
+            CHANGES.incrementAndGet();
+        }
+
         /** Der ganze Inhalt kann ein anderer sein. */
         void replaced() {
             for (int i = 0; i < fields.length; i++) fields[i]++;
@@ -75,6 +81,9 @@ public final class Region {
     }
 
     volatile Track track;
+
+    /** Etwas, das nicht in den Kacheln steht, lässt die Karte neu nachsehen. */
+    static void changedSomewhere() { CHANGES.incrementAndGet(); }
 
     /** Zählt jede Änderung an irgendeiner Kachel. */
     public static long changes() { return CHANGES.get(); }

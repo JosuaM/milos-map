@@ -509,6 +509,7 @@ public final class ShareClient {
             // Also while the map server cannot be reached: what is seen now is sent later.
             if (comparing && !Settings.mini) MapSync.tick(mc, sender, outbox, scope, syncing);
             if (!Settings.mini) CaveWatcher.tick(mc, outbox, scope);
+            if (!Settings.mini) PillarWatcher.share(sender, scope);
             if (!Settings.mini && mc.level != null) Biomes.share(sender, sharingMap, scope, ChangeWatcher.dimension(mc.level));
             if (System.currentTimeMillis() >= keepAt) {
                 keepAt = System.currentTimeMillis() + KEEP_EVERY_MS;

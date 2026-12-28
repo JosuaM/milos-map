@@ -44,6 +44,10 @@ public class MilosMapClientTest implements FabricClientGameTest {
             WeltScene.run(ctx);
             return;
         }
+        if (System.getProperty("milosmap.saeulen") != null) {
+            SaeulenScene.run(ctx);
+            return;
+        }
         if (System.getProperty("milosmap.optik") != null) {
             OptikScene.run(ctx);
             return;

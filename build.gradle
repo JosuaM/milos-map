@@ -129,6 +129,10 @@ if (findProperty('szene')) {
 if (hasProperty('voll')) {
     tasks.matching { it.name == 'runClientGameTest' }.configureEach { systemProperty 'milosmap.voll', 'true' }
 }
+// -Psaeulen: Dorf, Keller und Höhle als echte Blöcke, ganz und aufgeschnitten (test/SaeulenScene).
+if (hasProperty('saeulen')) {
+    tasks.matching { it.name == 'runClientGameTest' }.configureEach { systemProperty 'milosmap.saeulen', 'true' }
+}
 // -Poptik: statt des normalen Tests die Vorher-/Nachher-Bilder der Beleuchtung (test/OptikScene).
 if (hasProperty('optik')) {
     tasks.matching { it.name == 'runClientGameTest' }.configureEach { systemProperty 'milosmap.optik', 'true' }
@@ -277,6 +281,17 @@ sourceSets {
 def mit = (findProperty('mit') ?: 'nichts').toString()
 if (mit == 'milo') sourceSets.vergleich.runtimeClasspath += sourceSets.main.output
 if (mit == 'xaero') sourceSets.vergleich.runtimeClasspath += fileTree(dir: findProperty('xaeroMods') ?: 'fehlt', include: '*.jar')
+// Die Karte muss eingeschaltet sein, sonst misst der Lauf nur die Frage „Karte einschalten?“.
+tasks.matching { it.name == 'runVergleich' }.configureEach {
+    doFirst {
+        def datei = file("build/run/vergleich-${mit}/config/milos-map.properties")
+        def werte = new Properties()
+        if (datei.exists()) datei.withInputStream { werte.load(it) }
+        werte.putAll([enabled: 'true', view: 'true', 'opt.welcome': 'done'])
+        datei.parentFile.mkdirs()
+        datei.withOutputStream { werte.store(it, null) }
+    }
+}
 loom {
     mods {
         kartenvergleich { sourceSet sourceSets.vergleich }

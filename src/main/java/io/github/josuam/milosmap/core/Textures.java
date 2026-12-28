@@ -200,6 +200,50 @@ public final class Textures {
         return out;
     }
 
+    /**
+     * Eine Kachel für einen echten Block ({@link Pillars}) in seiner Biomfarbe. Glas und Wasser bleiben durchsichtig. Ohne {@code skin} die
+     * mittlere Farbe.
+     */
+    int[] block(Pillars.Kind kind, Pillars.Skin skin, int s, int tint, boolean top) {
+        int[] argb = null;
+        float[] tinted = null;
+        boolean parts = kind.boxes().length > 0, covers = (kind.flags() & 5) != 0;
+        if (skin != null && parts && skin.face() != null) {
+            try {
+                Image image = raw(skin.face());
+                if (image != null) {
+                    argb = new int[s * s];
+                    if (image.size > s) shrink(image, s, argb);
+                    else for (int i = 0; i < argb.length; i++) argb[i] = image.argb[i / s * image.size / s * image.size + i % s * image.size / s];
+                }
+            } catch (IOException e) {
+                // Gerade nicht lesbar: dieses Mal die mittlere Farbe.
+            }
+        } else if (skin != null && skin.id() != 0) {
+            Side side = top ? top(skin.id(), s, null) : side(skin.id(), s);
+            argb = side.argb;
+            tinted = side.tinted;
+        }
+        int[] out = new int[s * s];
+        int r = 255 - ((tint >> 16) & 255), g = 255 - ((tint >> 8) & 255), b = 255 - (tint & 255);
+        for (int i = 0; i < out.length; i++) {
+            int c = argb == null ? 0xFF000000 | kind.color() : argb[i], alpha = c >>> 24;
+            float share = (tinted == null ? 1 : tinted[i]) / 255f;
+            if ((kind.flags() & 2) != 0) alpha = WATER;
+            else if (argb == null) alpha = covers || parts ? 255 : GLASS;
+            else if (covers) {
+                if (tinted == null && alpha < 40) c = kind.color();
+                alpha = 255;
+            }
+            out[i] = alpha << 24 | (int) (((c >> 16) & 255) * (1 - share * r) + 0.5f) << 16 | (int) (((c >> 8) & 255) * (1 - share * g) + 0.5f) << 8
+                    | (int) ((c & 255) * (1 - share * b) + 0.5f);
+        }
+        return out;
+    }
+
+    /** Deckkraft einer Wasserwand und eines unbekannten durchsichtigen Blocks. */
+    private static final int WATER = 0xC8, GLASS = 0x60;
+
     /** Welcher Palettenblock unter diesem liegt ({@link Relief3d#below}), je Block und Tiefe gemerkt, solange die Palette nicht wächst. */
     private record Under(int paletteSize, Map<String, Integer> names, Map<Integer, Integer> known) {}
 

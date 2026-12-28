@@ -19,7 +19,14 @@ public final class Relief3d {
     private static final int FLOOR = 6, CROWN = 2;
     /** Mehr Blöcke tief wird eine Wand nicht einzeln belegt. */
     private static final int DEEPEST = 40;
-    private static final float LIGHT_SOUTH = 0.80f, LIGHT_EAST = 0.62f, DEEPER = 0.03f, UNDER = 0.55f;
+    private static final float LIGHT_SOUTH = 0.80f, LIGHT_EAST = 0.62f, UNDER = 0.55f;
+    /** Unter einem Dach: je Block weiter hinein dunkler, höchstens so viele. Und so viel weniger Licht, wo eine Wand aufsteht. */
+    private static final int ROOF = 4;
+    private static final float PER_ROOF = 0.09f, FOOT = 0.24f;
+    /** Boden unter einem Dach liegt im Schatten: so hell am Rand und je Block weiter hinein so viel weniger. */
+    private static final float SHADE = 0.74f, PER_SHADE = 0.05f;
+    /** Kein Fuß in der Nähe. */
+    private static final float FREE = 9;
     public static final byte SOLID = 0, LEAVES = 1, WATER = 2;
 
     /** Wie hoch die Kamera scheinbar steht: mindestens und je halber Bilddiagonale, in Blöcken. */
@@ -35,14 +42,23 @@ public final class Relief3d {
         int tile(int x, int z, Part part, float depth);
     }
 
+    /** Die echten Blöcke ({@link Pillars}), wo jemand sie gesehen hat. */
+    public interface Blocks {
+        /** Die Säule an dieser Stelle des Stücks, oder {@code null}: Dort steht der oberste Block bis zum Boden. */
+        Pillars.Run[] column(int x, int z);
+
+        /** Die Kachel eines Blocks; {@code face}: 0 oben, 1 Nord und Süd, 2 Ost und West. */
+        int tile(Pillars.Kind kind, int tint, int face);
+    }
+
     /**
      * Ein fertiges Stück. {@code quads}: je {@link #NUMBERS} Zahlen: Kante bzw. Ecken x0, z0, x1, z1, Höhe über dem Grund an den vier
-     * Ecken (oben links, oben rechts, unten links, unten rechts), Kachel (-1: das Bild des Stücks), Helligkeit, bei Oberseiten die
-     * Zahl der Blöcke nach Osten (sonst 0). {@code units}: zusammengehörige Vierecke, je vier Zahlen: erstes Viereck, x von, x bis, z;
+     * Ecken (oben links, oben rechts, unten links, unten rechts), Kachel (-1: das Bild des Stücks), Helligkeit oben, bei Oberseiten
+     * 1 (sonst 0), Ausschnitt der Kachel in Sechzehnteln (u0, v0, u1, v1, je fünf Bit), Helligkeit unten. {@code units}: zusammengehörige Vierecke, je vier Zahlen: erstes Viereck, x von, x bis, z;
      * dahinter noch einmal das Ende. {@code over}: Höhe jedes Blocks über dem Grund.
      */
     public record Mesh(int blocks, float[] quads, int[] units, float[] over, float lowest, float highest) {
-        public static final int NUMBERS = 11;
+        public static final int NUMBERS = 13;
         public int unitCount() { return units.length / 4 - 1; }
     }
 
@@ -63,16 +79,22 @@ public final class Relief3d {
      * Auf welchen Block die Stelle {@code x, z} zeigt: Zur Mitte hin kann ein hoher stehen, der sich darüber neigt. Der innerste gewinnt.
      * {@code over}: Höhe eines Blocks über dem Grund.
      */
-    public static double[] pointed(double x, double z, double middleX, double middleZ, float tilt, double highest, Over over) {
+    public static double[] pointed(double x, double z, double middleX, double middleZ, float tilt, double lowest, double highest, Over over) {
         double dx = x - middleX, dz = z - middleZ, far = Math.hypot(dx, dz);
-        if (tilt <= 0 || far < 1e-6 || highest <= 0) return new double[] {x, z};
-        double inner = far / (1 + highest * tilt);
-        for (double at = inner; at < far; at += 0.1) {
+        if (tilt <= 0 || far < 1e-6 || highest <= 0 && lowest >= 0) return new double[] {x, z};
+        double inner = far / (1 + lift((float) Math.max(0, highest), tilt)), outer = far / (1 + lift((float) Math.min(0, lowest), tilt));
+        for (double at = inner; at < outer; at += 0.1) {
             double bx = middleX + dx * at / far, bz = middleZ + dz * at / far;
-            if (over.at((int) Math.floor(bx), (int) Math.floor(bz)) >= (far / at - 1) / tilt) return new double[] {bx, bz};
+            if (at * (1 + lift(over.at((int) Math.floor(bx), (int) Math.floor(bz)), tilt)) >= far) return new double[] {bx, bz};
         }
-        return new double[] {x, z};
+        return lowest < 0 ? new double[] {middleX + dx * outer / far, middleZ + dz * outer / far} : new double[] {x, z};
     }
+
+    /**
+     * Um welchen Anteil ihres Abstands zur Mitte eine Stelle nach außen rückt, die {@code over} Blöcke über dem Grund liegt. Was darunter liegt,
+     * rückt zur Mitte, aber nie über sie hinaus.
+     */
+    public static float lift(float over, float tilt) { return over < 0 ? 1 / (1 - over * tilt) - 1 : over * tilt; }
 
     public interface Over {
         float at(int blockX, int blockZ);
@@ -157,7 +179,15 @@ public final class Relief3d {
     }
 
     /** {@code h}: Höhe der Oberfläche (NaN: unbekannt), {@code kind}: {@link #SOLID}, {@link #LEAVES} oder {@link #WATER}, je Feld der Breite {@code n + 2·MARGIN}. */
-    public static Mesh mesh(float[] h, byte[] kind, int n, Tiles tiles) { return new Builder(h, kind, n, tiles).build(); }
+    public static Mesh mesh(float[] h, byte[] kind, int n, Tiles tiles) { return mesh(h, kind, n, tiles, null, h, Float.MAX_VALUE); }
+
+    /**
+     * Dasselbe mit den echten Blöcken ({@code blocks}, darf {@code null} sein). Aufgeschnitten ist {@code terrain} die Oberfläche der Karte, aus
+     * der der Grund entsteht, und {@code cut} die Höhe des Schnitts: Der Grund liegt nie darüber.
+     */
+    public static Mesh mesh(float[] h, byte[] kind, int n, Tiles tiles, Blocks blocks, float[] terrain, float cut) {
+        return new Builder(h, kind, n, tiles, blocks, terrain, cut).build();
+    }
 
     private static final int[][] SIDES = {{0, 1}, {1, 0}, {0, -1}, {-1, 0}};
 
@@ -167,25 +197,80 @@ public final class Relief3d {
         private final int[] source;
         private final int n, w, b;
         private final Tiles tiles;
+        private final Blocks blocks;
+        /** Die Säulen des Stücks, {@code null}: keine oder nur der oberste Block. */
+        private final Pillars.Run[][] stand;
+        /** Ob dort eine Säule gilt, und die niedrigste Höhe ringsum je Feld: Tiefer sieht hier niemand. */
+        private final boolean[] real;
+        private final float[] line;
         private float[] quads;
         private int used;
         private int[] units;
         private int unitsUsed;
         private float lowest, highest;
 
-        Builder(float[] h, byte[] kind, int n, Tiles tiles) {
+        Builder(float[] h, byte[] kind, int n, Tiles tiles, Blocks blocks, float[] terrain, float cut) {
             this.h = h;
             this.kind = kind;
             this.n = n;
             this.tiles = tiles;
+            this.blocks = blocks;
             w = n + 2 * MARGIN;
             b = n + 2;
-            corners = ground(h, n);
+            corners = ground(terrain, n);
+            if (cut < Float.MAX_VALUE) for (int i = 0; i < corners.length; i++) corners[i] = Math.min(corners[i], cut);
+            stand = new Pillars.Run[n * n][];
+            real = new boolean[n * n];
+            line = blocks == null ? null : lines();
+            if (blocks != null) {
+                for (int z = 0; z < n; z++) {
+                    for (int x = 0; x < n; x++) {
+                        float here = h[at(x, z)];
+                        Pillars.Run[] s = here == here ? blocks.column(x, z) : null;
+                        if (s == null) continue;
+                        real[z * n + x] = true;
+                        if (!bare(s, here, line(x, z))) stand[z * n + x] = s;
+                    }
+                }
+            }
             under = new float[b * b];
             solid = new float[b * b];
             source = new int[b * b];
             quads = new float[n * n * Mesh.NUMBERS * 2];
             units = new int[n * n * 4 + 4];
+        }
+
+        private static final int LINE = 8;
+
+        /** Das Niedrigste je {@link #LINE} Blöcken und rings um dieses Feld. */
+        private float[] lines() {
+            int f = (n + LINE - 1) / LINE;
+            float[] low = new float[f * f];
+            for (int z = 0; z < f; z++) {
+                for (int x = 0; x < f; x++) {
+                    float best = Float.MAX_VALUE;
+                    for (int dz = -LINE; dz < 2 * LINE; dz++) {
+                        for (int dx = -LINE; dx < 2 * LINE; dx++) {
+                            float v = h[at(x * LINE + dx, z * LINE + dz)];
+                            if (v < best) best = v;
+                        }
+                    }
+                    low[z * f + x] = best;
+                }
+            }
+            return low;
+        }
+
+        private float line(int x, int z) { return line[z / LINE * ((n + LINE - 1) / LINE) + x / LINE]; }
+
+        /** Ob von der Säule nur die Oberseite zu sehen ist, die schon im Bild steht. */
+        private static boolean bare(Pillars.Run[] s, float here, float low) {
+            for (Pillars.Run r : s) {
+                if (r.top() < low) break;
+                if (r.top() > here || (r.faces() & Pillars.SIDES) != 0 || r.kind().boxes().length > 0) return false;
+                if (r.top() < here && (r.faces() & Pillars.UP) != 0) return false;
+            }
+            return true;
         }
 
         private int at(int x, int z) { return (z + MARGIN) * w + x + MARGIN; }
@@ -229,7 +314,16 @@ public final class Relief3d {
             }
         }
 
-        private void quad(int x0, int z0, int x1, int z1, float topLeft, float topRight, float bottomLeft, float bottomRight, int tile, float light, int wide) {
+        private static final int WHOLE = part(0, 0, 16, 16);
+
+        private static int part(int u0, int v0, int u1, int v1) { return u0 | v0 << 5 | u1 << 10 | v1 << 15; }
+
+        private void quad(float x0, float z0, float x1, float z1, float topLeft, float topRight, float bottomLeft, float bottomRight, int tile, float light, int flat) {
+            quad(x0, z0, x1, z1, topLeft, topRight, bottomLeft, bottomRight, tile, light, flat, WHOLE, light);
+        }
+
+        private void quad(float x0, float z0, float x1, float z1, float topLeft, float topRight, float bottomLeft, float bottomRight, int tile, float light, int flat,
+                          int part, float lightBelow) {
             if (used + Mesh.NUMBERS > quads.length) quads = Arrays.copyOf(quads, quads.length * 2);
             float[] q = quads;
             q[used++] = x0;
@@ -242,7 +336,9 @@ public final class Relief3d {
             q[used++] = bottomRight;
             q[used++] = tile;
             q[used++] = light;
-            q[used++] = wide;
+            q[used++] = flat;
+            q[used++] = part;
+            q[used++] = lightBelow;
             lowest = Math.min(lowest, Math.min(bottomLeft, bottomRight));
             highest = Math.max(highest, Math.max(topLeft, topRight));
         }
@@ -258,7 +354,7 @@ public final class Relief3d {
             for (float o = top; o > bottom; ) {
                 float depth = peak - o, u = depth >= DEEPEST ? bottom : Math.max(bottom, o - 1);
                 int tile = tile(cell, part, depth);
-                if (tile >= 0) quad(ax, az, bx, bz, o - g0, o - g1, u - g0, u - g1, tile, light * (1 - DEEPER * Math.min(10, depth)), 0);
+                if (tile >= 0) quad(ax, az, bx, bz, o - g0, o - g1, u - g0, u - g1, tile, light, 0);
                 o = u;
             }
         }
@@ -299,6 +395,129 @@ public final class Relief3d {
             return Math.abs(corner(a, z) - corner(x, z)) < 0.02f && Math.abs(corner(a, z + 1) - corner(x, z + 1)) < 0.02f;
         }
 
+        // ----- Echte Blöcke --------------------------------------------------------------------------------------------------------
+
+        private static final int[] FACES = {Pillars.SOUTH, Pillars.EAST, Pillars.NORTH, Pillars.WEST};   // wie SIDES
+
+        private float seen(int x, int z) { return h[at(x, z)]; }
+
+        /** Der Grund an einer Stelle auch mitten im Block. */
+        private float under(float x, float z) {
+            int x0 = Math.min(n - 1, (int) x), z0 = Math.min(n - 1, (int) z);
+            float u = x - x0, v = z - z0;
+            return (corner(x0, z0) * (1 - u) + corner(x0 + 1, z0) * u) * (1 - v) + (corner(x0, z0 + 1) * (1 - u) + corner(x0 + 1, z0 + 1) * u) * v;
+        }
+
+        /** Wie hell es an einer Wand ist, vor der {@code d} Blöcke weit ein Dach steht. */
+        private float beforeRoof(int x, int z, int dx, int dz, float y) {
+            int d = 0;
+            while (d < ROOF && seen(x + dx * (d + 1), z + dz * (d + 1)) > y) d++;
+            return 1 - PER_ROOF * d;
+        }
+
+        private float underRoof(int x, int z, float y) {
+            if (!(seen(x, z) > y)) return 1;
+            int far = ROOF;
+            for (int[] s : SIDES) {
+                for (int d = 1; d < far; d++) if (!(seen(x + s[0] * d, z + s[1] * d) > y)) { far = d; break; }
+            }
+            return SHADE - PER_SHADE * far;
+        }
+
+        /** Eine Seite eines Quaders, Block für Block; {@code foot}: wo die Wand aufsteht. */
+        private void side(int s, float x0, float z0, float x1, float z1, float top, float bottom, int tile, float light, float foot, int u0, int u1) {
+            float ax = s == 0 || s == 3 ? x0 : x1, az = s == 0 || s == 1 ? z1 : z0, bx = s == 0 || s == 1 ? x1 : x0, bz = s == 0 || s == 3 ? z1 : z0;
+            float g0 = under(ax, az), g1 = under(bx, bz);
+            for (float o = top; o > bottom + 1e-4f; ) {
+                // Hoch oben und tief unten geht es in größeren Schritten: Dort ist ein Block kaum noch zu sehen.
+                float u = Math.max(bottom, (float) Math.ceil(o) - (top - o >= DEEPEST ? 4 : 1));
+                int v0 = Math.round((float) (Math.ceil(o) - o) * 16), v1 = Math.min(16, Math.round((float) (Math.ceil(o) - u) * 16));
+                quad(ax, az, bx, bz, o - g0, o - g1, u - g0, u - g1, tile, light * foot(o - foot), 0, part(u0, v0, u1, v1), light * foot(u - foot));
+                o = u;
+            }
+        }
+
+        private static float foot(float over) {
+            float t = Math.max(0, Math.min(1, over));
+            return 1 - FOOT * (1 - t * t * (3 - 2 * t));
+        }
+
+        private void top(float x0, float z0, float x1, float z1, float height, int tile, float light) {
+            int part = tile < 0 ? WHOLE : part(sixteenth(x0 - (float) Math.floor(x0)), sixteenth(z0 - (float) Math.floor(z0)), sixteenth(x1 - (float) Math.ceil(x1) + 1), sixteenth(z1 - (float) Math.ceil(z1) + 1));
+            quad(x0, z0, x1, z1, height - under(x0, z0), height - under(x1, z0), height - under(x0, z1), height - under(x1, z1), tile, light, 1, part, light);
+        }
+
+        private static int sixteenth(float share) { return Math.round(share * 16); }
+
+        /** Eine Säule von unten nach oben: So deckt das Höhere das Tiefere zu. */
+        private void column(int x, int z, Pillars.Run[] s, float here) {
+            float low = line(x, z);
+            float[] foot = {FREE, FREE, FREE, FREE};
+            boolean flat = false;
+            for (int i = s.length - 1; i >= 0; i--) {
+                Pillars.Run r = s[i];
+                int top = r.top(), bottom = top - r.size();
+                if (top < low) continue;
+                if (!flat && top > here) {
+                    top(x, z, x + 1, z + 1, here, -1, 1);
+                    flat = true;
+                }
+                boolean joined = i + 1 < s.length && s[i + 1].top() == bottom;
+                byte[] boxes = r.kind().boxes();
+                for (int d = 0; d < 4; d++) {
+                    if ((r.faces() & FACES[d]) == 0) { foot[d] = Float.NaN; continue; }
+                    if (!joined || foot[d] != foot[d]) foot[d] = bottom;
+                    if (boxes.length > 0) continue;
+                    int tile = blocks.tile(r.kind(), r.tint(), 1 + (d & 1));
+                    if (tile >= 0) side(d, x, z, x + 1, z + 1, top, Math.max(bottom, low - 1), tile,
+                            ((d & 1) == 1 ? LIGHT_EAST : LIGHT_SOUTH) * beforeRoof(x, z, SIDES[d][0], SIDES[d][1], top), foot[d], 0, 16);
+                }
+                if (boxes.length > 0) flat |= boxes(x, z, r, here);
+                else if ((r.faces() & Pillars.UP) != 0 && top != here) {
+                    int tile = blocks.tile(r.kind(), r.tint(), 0);
+                    if (tile >= 0) top(x, z, x + 1, z + 1, top, tile, underRoof(x, z, top));
+                } else if (top == here && !flat) {
+                    top(x, z, x + 1, z + 1, here, -1, 1);
+                    flat = true;
+                }
+            }
+            if (!flat) top(x, z, x + 1, z + 1, here, -1, 1);
+        }
+
+        /** Zäune, Stufen, Treppen, Türen; {@code true}: Ihre Oberseite ist die Oberfläche der Karte. */
+        private boolean boxes(int x, int z, Pillars.Run r, float here) {
+            byte[] q = r.kind().boxes();
+            float roof = underRoof(x, z, r.top());
+            boolean flat = false;
+            for (int y = r.top() - r.size() + 1; y <= r.top(); y++) {
+                for (int b = 0; b < q.length; b += 6) {
+                    float x0 = x + q[b] / 16f, z0 = z + q[b + 2] / 16f, x1 = x + q[b + 3] / 16f, z1 = z + q[b + 5] / 16f;
+                    float from = y - 1 + q[b + 4] / 16f, to = y - 1 + q[b + 1] / 16f;
+                    for (int d = 0; d < 4; d++) {
+                        boolean edge = d == 0 ? q[b + 5] == 16 : d == 1 ? q[b + 3] == 16 : d == 2 ? q[b + 2] == 0 : q[b] == 0;
+                        if (edge && (r.faces() & FACES[d]) == 0) continue;
+                        int tile = blocks.tile(r.kind(), r.tint(), 1 + (d & 1));
+                        if (tile < 0) continue;
+                        int u0 = d == 0 ? q[b] : d == 1 ? 16 - q[b + 5] : d == 2 ? 16 - q[b + 3] : q[b + 2];
+                        int u1 = d == 0 ? q[b + 3] : d == 1 ? 16 - q[b + 2] : d == 2 ? 16 - q[b] : q[b + 5];
+                        side(d, x0, z0, x1, z1, from, to, tile, ((d & 1) == 1 ? LIGHT_EAST : LIGHT_SOUTH) * (edge ? beforeRoof(x, z, SIDES[d][0], SIDES[d][1], r.top()) : roof),
+                                q[b + 1] == 0 && y == r.top() - r.size() + 1 ? to : to - FREE, u0, u1);
+                    }
+                    if (q[b + 4] == 16 && !(y == r.top() && (r.faces() & Pillars.UP) != 0)) continue;
+                    if (y == here) {
+                        flat = true;
+                        top(x0, z0, x1, z1, from, -1, 1);
+                    } else {
+                        int tile = blocks.tile(r.kind(), r.tint(), 0);
+                        if (tile >= 0) top(x0, z0, x1, z1, from, tile, roof);
+                    }
+                }
+            }
+            return flat;
+        }
+
+        private Pillars.Run[] stands(int x, int z) { return stand[z * n + x]; }
+
         Mesh build() {
             crowns();
             float[] over = new float[n * n];
@@ -306,12 +525,21 @@ public final class Relief3d {
                 for (int x = 0; x < n; ) {
                     float here = h[at(x, z)];
                     if (here != here) { over[z * n + x] = 0; x++; continue; }
-                    boolean crown = under[near(x, z)] == under[near(x, z)];
+                    if (stands(x, z) != null) {
+                        unit(x, x + 1, z);
+                        column(x, z, stands(x, z), here);
+                        over[z * n + x] = here - corner(x, z);
+                        x++;
+                        continue;
+                    }
+                    boolean crown = under[near(x, z)] == under[near(x, z)] && !real[z * n + x];
                     // Gleich hohe Nachbarn nach Osten teilen sich eine Oberseite, wenn der Grund darunter eben ist.
                     int to = x + 1;
-                    if (!crown && even(x, to, z)) while (to < n && h[at(to, z)] == here && under[near(to, z)] != under[near(to, z)] && even(x, to + 1, z)) to++;
+                    if (!crown && even(x, to, z)) while (to < n && h[at(to, z)] == here && stands(to, z) == null && (real[z * n + to] || under[near(to, z)] != under[near(to, z)]) && even(x, to + 1, z)) to++;
                     unit(x, to, z);
                     for (int a = x; a < to; a++) {
+                        over[z * n + a] = here - corner(a, z);
+                        if (real[z * n + a]) continue;
                         int i = at(a, z), q = near(a, z);
                         float base = solid[q];
                         for (int[] s : SIDES) {
@@ -319,9 +547,8 @@ public final class Relief3d {
                             if (other < base) wall(a, z, s[0], s[1], base, other, base, source[q], crown ? Part.FLOOR : Part.SIDE, crown ? UNDER : 1);
                         }
                         if (crown) tree(a, z, i, q, here, base);
-                        over[z * n + a] = here - corner(a, z);
                     }
-                    quad(x, z, to, z + 1, here - corner(x, z), here - corner(to, z), here - corner(x, z + 1), here - corner(to, z + 1), -1, 1, to - x);
+                    quad(x, z, to, z + 1, here - corner(x, z), here - corner(to, z), here - corner(x, z + 1), here - corner(to, z + 1), -1, 1, 1);
                     x = to;
                 }
             }

@@ -35,6 +35,11 @@ public final class Names {
     /** The shared cave map at the height picked on the map screen, and at your own height (minimap). */
     public static final String CAVE = "minecraft_overworld_hoehle0", CAVE_NEAR = "minecraft_overworld_hoehle1";
 
+    /** Die Oberwelt, aufgeschnitten auf einer Höhe ({@link MapStore#cutY}): nichts Aufgezeichnetes, erst beim Zeichnen zusammengesetzt. */
+    public static final String CUT = "minecraft_overworld_schnitt";
+
+    public static boolean isCut(String layer) { return plain(layer).equals(CUT); }
+
     public static boolean isCave(String layer) {
         String id = plain(layer);
         return id.endsWith(CAVE.substring("minecraft_overworld".length())) || id.endsWith(CAVE_NEAR.substring("minecraft_overworld".length()));
@@ -64,6 +69,7 @@ public final class Names {
         String id = MapStore.folderName(plain(layer));
         if (isRoof(id)) return id.substring(0, id.length() - ROOF.length());
         if (isCave(id)) return id.substring(0, id.lastIndexOf("_hoehle"));
+        if (isCut(id)) return id.substring(0, id.lastIndexOf("_schnitt"));
         return belowY(id) == null ? id : id.substring(0, id.lastIndexOf("_y"));
     }
 
@@ -83,6 +89,7 @@ public final class Names {
         String id = MapStore.folderName(plain(layer));
         if (isRoof(id)) return dimensionLabel(id) + "-roof";
         if (isCave(layer)) return dimensionLabel(id) + "-cave";
+        if (isCut(layer)) return dimensionLabel(id) + "-y" + MapStore.cutY();
         Integer y = belowY(id);
         if (y == null) return dimensionLabel(id);
         Integer from = fromY(id);
