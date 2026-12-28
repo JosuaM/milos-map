@@ -23,7 +23,7 @@ final class WeltScene {
     private WeltScene() {}
 
     static void run(ClientGameTestContext ctx) {
-        ctx.getInput().resizeWindow(1920, 1080);
+        Fenster.size(ctx, 1920, 1080);
         try (TestSingleplayerContext world = ctx.worldBuilder().setUseConsistentSettings(false).adjustSettings(s -> s.setSeed("8091867987493326313")).create()) {
             var server = world.getServer();
             server.runCommand("gamemode spectator @a");

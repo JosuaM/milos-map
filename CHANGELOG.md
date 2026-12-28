@@ -1,5 +1,13 @@
 # Änderungen
 
+## 0.56.0
+**Großes Update**
+
+- „Beim Start verbinden“ geht jetzt auch mit deinen eigenen Welten.
+- Die Galerie zeigt Kartenbilder und deine Screenshots auf der Karte zusammen, mit Kennzeichen.
+- Der Xaero-Import übernimmt auch die Biome. Wer schon importiert hat, bekommt sie von selbst nachgereicht.
+- In Räumen springt die Minimap nicht mehr zwischen innen und außen.
+
 ## 0.55.0
 **Großes Update**
 

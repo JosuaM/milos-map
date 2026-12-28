@@ -28,7 +28,7 @@ final class TempoScene {
     private static final String OWN = "minecraft_overworld";
 
     static void run(ClientGameTestContext ctx) {
-        ctx.getInput().resizeWindow(1920, 1080);
+        Fenster.size(ctx, 1920, 1080);
         try (TestSingleplayerContext world = ctx.worldBuilder().create()) {
             ctx.setScreen(() -> null);
             ctx.waitTicks(40);

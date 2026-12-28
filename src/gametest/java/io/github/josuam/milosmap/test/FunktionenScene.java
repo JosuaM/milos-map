@@ -37,7 +37,7 @@ final class FunktionenScene {
     private static int made;
 
     static void run(ClientGameTestContext ctx) {
-        ctx.getInput().resizeWindow(1280, 720);
+        Fenster.size(ctx, 1280, 720);
         HttpServer server = pictures();
         try (TestSingleplayerContext world = ctx.worldBuilder().create()) {
             ctx.setScreen(() -> null);

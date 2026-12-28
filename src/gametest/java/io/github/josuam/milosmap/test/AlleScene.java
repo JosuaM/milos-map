@@ -36,7 +36,7 @@ final class AlleScene {
     private static final int SPALTEN = 48, ABSTAND = 2, FELD_X = 12, FELD_Z = 7;
 
     static void run(ClientGameTestContext ctx) {
-        ctx.getInput().resizeWindow(1920, 1080);
+        Fenster.size(ctx, 1920, 1080);
         try (TestSingleplayerContext world = ctx.worldBuilder().create()) {
             ctx.setScreen(() -> null);
             ctx.waitTicks(40);

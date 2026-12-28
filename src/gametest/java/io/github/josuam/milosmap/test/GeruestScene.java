@@ -29,6 +29,7 @@ final class GeruestScene {
 
     static void run(ClientGameTestContext ctx) {
         words(ctx, 1);
+        String[] own = {""};
         try (TestSingleplayerContext world = ctx.worldBuilder().create()) {
             var server = world.getServer();
             server.runCommand("gamemode creative @a");
@@ -38,6 +39,10 @@ final class GeruestScene {
             menu(ctx);
             mini(ctx, world);
             autoJoinSettings(ctx);
+            // In der eigenen Welt nimmt /map autojoin diese Welt.
+            command(ctx, "map autojoin");
+            if (!AutoJoin.isWorld(Settings.autojoin)) throw new AssertionError("/map autojoin in a world: " + Settings.autojoin);
+            own[0] = Settings.autojoin;
             // Eine Welt gesehen: danach wird beim Hauptmenü nie mehr verbunden.
             AutoJoin.restartForTest();
             ctx.waitTicks(5);
@@ -49,6 +54,7 @@ final class GeruestScene {
         if (ctx.computeOnClient(mc -> mc.gui.screen() instanceof AutoJoinScreen)) throw new AssertionError("Joined after leaving a world: " + after);
         withoutWorld(ctx);
         autoJoinAtStart(ctx);
+        autoJoinWorld(ctx, own[0]);
         language(ctx, "de_de");
         words(ctx, 2);
         ctx.setScreen(() -> MilosMapClient.homeScreen(null));
@@ -195,6 +201,21 @@ final class GeruestScene {
         ctx.waitTicks(5);
         ctx.takeScreenshot("geruest-ohne-welt-teilen");
         ctx.setScreen(() -> null);
+    }
+
+    /** Mit einer Welt als Ziel zählt derselbe Bildschirm herunter und nennt ihren Namen; hier wird abgebrochen. */
+    private static void autoJoinWorld(ClientGameTestContext ctx, String world) {
+        ctx.setScreen(() -> new TitleScreen());
+        ctx.runOnClient(mc -> {
+            AutoJoin.set(world);
+            AutoJoin.restartForTest();
+            if (AutoJoin.label(world).startsWith("welt/")) throw new AssertionError("The world has no name: " + world);
+        });
+        ctx.waitFor(mc -> mc.gui.screen() instanceof AutoJoinScreen, 200);
+        ctx.takeScreenshot("geruest-autojoin-welt");
+        ctx.getInput().pressKey(InputConstants.KEY_ESCAPE);
+        ctx.waitTicks(10);
+        ctx.runOnClient(mc -> AutoJoin.set(""));
     }
 
     /** Nach dem Start einmal, abbrechbar; läuft der Zähler ab, wird verbunden (hier auf einen Port ohne Server). */

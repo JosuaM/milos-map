@@ -43,6 +43,11 @@ public final class SelfTest {
                 && (y == 69 || y < 69 && (x == -1 || x == 7 || z == -1 || z == 7) && !(x == 3 && z == 7 && y < 66));
         if (!Integer.valueOf(68).equals(Room.cut(house, 2, 64, 2))) throw new IllegalStateException("The room is cut below its ceiling");
         if (Room.cut(house, 20, 64, 20) != null) throw new IllegalStateException("No room under the open sky");
+        // Am Fenster und unter einem Loch in der Decke bleibt die Karte drinnen, erst draußen nach einer Weile nicht mehr.
+        RoomHold hold = new RoomHold();
+        if (!Integer.valueOf(68).equals(hold.look(68, false, 64, 3, 1000)) || !Integer.valueOf(68).equals(hold.look(null, false, 64, 3, 1500))
+                || !Integer.valueOf(68).equals(hold.look(null, true, 64, 3, 9000)) || hold.look(null, false, 64, 3, 9100) == null
+                || hold.look(null, false, 64, 3, 10700) != null) throw new IllegalStateException("The minimap flickers in rooms");
     }
 
     public static void main(String[] args) throws Exception {
@@ -285,6 +290,14 @@ public final class SelfTest {
         if (columns.size() != 256 || corner[0] != 64 || corner[1] != 128 || !under.block().equals("minecraft:sand") || under.height() != 60 || under.top() != 62
                 || !under.overlays().equals(java.util.List.of("minecraft:water[level=0]")) || !under.biome().equals("minecraft:ocean")
                 || !meadow.block().startsWith("minecraft:grass_block") || meadow.height() != 70) throw new IllegalStateException("Xaero file read wrong: " + under + " " + meadow);
+
+        // Die Biome: je 4 x 4 Blöcke die Mitte; was nicht gespeichert ist, zählt nicht als Ebene.
+        XaeroImport.Column[] saved = new XaeroImport.Column[256];
+        saved[2 << 4 | 2] = under;
+        String[] biomes = XaeroImport.biomesOf(saved);
+        if (biomes == null || !"minecraft:ocean".equals(biomes[0]) || biomes[1] != null || XaeroImport.biomesOf(new XaeroImport.Column[256]) != null) {
+            throw new IllegalStateException("Xaero biomes wrong: " + java.util.Arrays.toString(biomes));
+        }
 
         // Choosing one of several Xaero maps by the name Xaero shows.
         Path world = folder.resolve("profiles/one/xaero/world-map/Multiplayer_Example.org");

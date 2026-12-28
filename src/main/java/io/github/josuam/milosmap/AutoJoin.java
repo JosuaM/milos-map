@@ -12,6 +12,7 @@ import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.client.multiplayer.ServerList;
 import net.minecraft.client.multiplayer.resolver.ServerAddress;
 import net.minecraft.network.chat.Component;
+import net.minecraft.world.level.storage.LevelResource;
 
 /**
  * „Beim Start verbinden“, wie der Schnellstart eines Launchers: nur wenn du es selbst eingestellt hast (Standard aus), einmal
@@ -20,7 +21,9 @@ import net.minecraft.network.chat.Component;
 public final class AutoJoin {
     public record Server(String name, String address) {}
 
-    private static final int MOST = 8;
+    /** Vor dem Ordnernamen einer Welt: Ein „/“ kommt in keiner Serveradresse vor. */
+    private static final String WORLD = "welt/";
+    private static final int MOST = 8, MOST_WORLDS = 5;
     private static AutoJoinRule rule = new AutoJoinRule();
 
     private AutoJoin() {}
@@ -30,7 +33,8 @@ public final class AutoJoin {
         AutoJoinRule.Seen seen = mc.level != null || screen instanceof ConnectScreen || screen instanceof DisconnectedScreen ? AutoJoinRule.Seen.GAME
                 : screen instanceof TitleScreen && mc.gui.overlay() == null ? AutoJoinRule.Seen.TITLE : AutoJoinRule.Seen.OTHER;
         if (!rule.due(seen) || !Settings.enabled || Settings.autojoin.isEmpty()) return;
-        if (!ServerAddress.isValidAddress(Settings.autojoin)) return;
+        if (!isWorld(Settings.autojoin) && !ServerAddress.isValidAddress(Settings.autojoin)) return;
+        if (isWorld(Settings.autojoin) && !mc.getLevelSource().levelExists(Settings.autojoin.substring(WORLD.length()))) return;
         mc.setScreenAndShow(new AutoJoinScreen(screen, Settings.autojoin));
     }
 
@@ -42,6 +46,11 @@ public final class AutoJoin {
     /** Connects now, the same way the list of servers does. */
     static void join(net.minecraft.client.gui.screens.Screen parent, String address) {
         Minecraft mc = Minecraft.getInstance();
+        if (isWorld(address)) {
+            // Wie ein Klick in der Weltenliste: Fragt das Spiel nach (Sicherung, Umwandlung), bleibt das beim Spieler.
+            mc.createWorldOpenFlows().openWorld(address.substring(WORLD.length()), () -> mc.setScreenAndShow(parent));
+            return;
+        }
         ServerList list = new ServerList(mc);
         list.load();
         ServerData data = null;
@@ -62,7 +71,45 @@ public final class AutoJoin {
             ServerData data = list.get(i);
             if (servers.stream().noneMatch(s -> s.address().equalsIgnoreCase(data.ip))) servers.add(new Server(data.name, data.ip));
         }
+        addWorlds(servers);
         return servers;
+    }
+
+    public static boolean isWorld(String target) {
+        return target.startsWith(WORLD);
+    }
+
+    /** Was in Meldungen steht: die Adresse, bei einer Welt ihr Name. */
+    public static String label(String target) {
+        if (!isWorld(target)) return target;
+        String id = target.substring(WORLD.length());
+        return worlds().stream().filter(w -> w.address().equals(target)).map(Server::name).findFirst().orElse(id);
+    }
+
+    /** Die eigenen Welten, die zuletzt gespielte zuerst. */
+    private static List<Server> worlds() {
+        try {
+            var source = Minecraft.getInstance().getLevelSource();
+            return source.loadLevelSummaries(source.findLevelCandidates()).join().stream()
+                    .filter(world -> !world.isDisabled()).sorted((a, b) -> Long.compare(b.getLastPlayed(), a.getLastPlayed()))
+                    .map(world -> new Server(world.getLevelName(), WORLD + world.getLevelId())).toList();
+        } catch (RuntimeException e) {
+            MilosMapClient.LOG.warn("Cannot list the worlds: {}", e.toString());
+            return List.of();
+        }
+    }
+
+    private static void addWorlds(List<Server> targets) {
+        List<Server> worlds = worlds();
+        String here = currentWorld();
+        worlds.stream().filter(w -> w.address().equals(here)).forEach(w -> targets.add(0, w));
+        worlds.stream().filter(w -> !w.address().equals(here)).limit(MOST_WORLDS).forEach(targets::add);
+    }
+
+    /** Die eigene Welt, in der man gerade ist, oder {@code null}. */
+    private static String currentWorld() {
+        var server = Minecraft.getInstance().getSingleplayerServer();
+        return server == null ? null : WORLD + server.getWorldPath(LevelResource.ROOT).toAbsolutePath().normalize().getFileName();
     }
 
     /** {@code ""}: off. */
@@ -73,10 +120,12 @@ public final class AutoJoin {
 
     /** {@code /map autojoin}: the server you are on; without one, what is set. */
     public static int commandHere() {
+        String world = currentWorld();
+        if (world != null) return command(world);
         String here = Minecraft.getInstance().level == null ? null : ShareClient.currentServer();
         if (here != null && !"test".equals(here)) return command(here);
         return tell(Settings.autojoin.isEmpty() ? Component.translatable("milos_map.msg.autojoin_off")
-                : Component.translatable("milos_map.msg.autojoin_on", Settings.autojoin));
+                : Component.translatable("milos_map.msg.autojoin_on", label(Settings.autojoin)));
     }
 
     /** {@code /map autojoin <server>|off}. */
@@ -86,9 +135,10 @@ public final class AutoJoin {
             set("");
             return tell(Component.translatable("milos_map.msg.autojoin_off"));
         }
-        if (!ServerAddress.isValidAddress(address)) return tell(Component.translatable("milos_map.msg.autojoin_bad", address));
+        if (isWorld(address) ? !Minecraft.getInstance().getLevelSource().levelExists(address.substring(WORLD.length()))
+                : !ServerAddress.isValidAddress(address)) return tell(Component.translatable("milos_map.msg.autojoin_bad", address));
         set(address);
-        return tell(Component.translatable("milos_map.msg.autojoin_on", address));
+        return tell(Component.translatable("milos_map.msg.autojoin_on", label(address)));
     }
 
     private static int tell(Component text) {

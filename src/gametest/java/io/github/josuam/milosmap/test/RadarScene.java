@@ -19,7 +19,7 @@ final class RadarScene {
             "creeper", "spider", "enderman", "slime", "iron_golem", "bee", "squid", "piglin"};
 
     static void run(ClientGameTestContext ctx) {
-        ctx.getInput().resizeWindow(1600, 900);
+        Fenster.size(ctx, 1600, 900);
         try (TestSingleplayerContext world = ctx.worldBuilder().create()) {
             var server = world.getServer();
             server.runCommand("gamemode creative @a");

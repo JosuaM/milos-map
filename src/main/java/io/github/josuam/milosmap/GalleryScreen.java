@@ -5,6 +5,8 @@ import com.google.gson.JsonParser;
 import com.mojang.blaze3d.platform.InputConstants;
 import io.github.josuam.milosmap.core.ImageRenderer;
 import io.github.josuam.milosmap.core.MapStore;
+import io.github.josuam.milosmap.photos.PhotoFeature;
+import io.github.josuam.milosmap.photos.PhotoStore;
 import io.github.josuam.milosmap.share.ShareClient;
 import java.io.IOException;
 import java.net.URI;
@@ -57,6 +59,8 @@ public final class GalleryScreen extends CompatScreen {
     private final boolean single;
     private final String heading;
     private List<Path> images = new ArrayList<>();
+    /** Welche Einträge eigene Screenshots sind (Fotos auf der Karte); alle anderen sind gerenderte Kartenbilder. */
+    private final Map<Path, PhotoStore.Photo> shots = new HashMap<>();
     private final Map<Path, GuiImage> thumbs = new HashMap<>();
     private final Set<Path> thumbsAsked = new HashSet<>();
     private int selected, scroll;
@@ -126,7 +130,7 @@ public final class GalleryScreen extends CompatScreen {
         source = single ? null : sourceForTest != null ? sourceForTest : WebGallery.sourceOf(ShareClient.mapAbout());
         if (source == null) web = false;
         if (!single && !web && images.isEmpty()) {
-            images = list(MilosMapClient.exportFolder());
+            images = mine();
             if (!images.isEmpty()) open(0);
         }
         if (full) return;
@@ -162,6 +166,7 @@ public final class GalleryScreen extends CompatScreen {
         generation++;
         dropPicture();
         images = new ArrayList<>();
+        shots.clear();
         selected = scroll = 0;
         loading = false;
         problem = "";
@@ -213,6 +218,20 @@ public final class GalleryScreen extends CompatScreen {
         full = on;
         fitted = false;
         rebuildWidgets();
+    }
+
+    /** Die eigenen Bilder: Kartenbilder aus dem Exportordner und die Screenshots, die als Foto auf der Karte sind; Neues zuerst. */
+    private List<Path> mine() {
+        shots.clear();
+        for (PhotoStore.Photo photo : PhotoFeature.photos()) {
+            Path file = Path.of(photo.file());
+            // An mehreren Stellen (Marke und eigenes Foto) steht es trotzdem nur einmal; „geteilt“ gewinnt.
+            if (Files.isRegularFile(file)) shots.merge(file, photo, (a, b) -> a.local() ? b : a);
+        }
+        List<Path> result = list(MilosMapClient.exportFolder());
+        result.addAll(shots.keySet());
+        result.sort(Comparator.comparingLong((Path p) -> p.toFile().lastModified()).reversed());
+        return result;
     }
 
     /** The images in the folder, newest first. */
@@ -441,10 +460,14 @@ public final class GalleryScreen extends CompatScreen {
                 g.text(font, Component.translatable("milos_map.gallery.picture", index + 1), 36, y + 12, 0xFFFFFFFF);
                 continue;
             }
+            PhotoStore.Photo shot = shots.get(image);
             String file = image.getFileName().toString();
-            String name = file.contains("__") ? file.substring(0, file.indexOf("__")) : file;
-            g.text(font, font.plainSubstrByWidth(name, LIST_WIDTH - 40), 36, y + 6, 0xFFFFFFFF);
-            g.text(font, MilosMapClient.clock(image.toFile().lastModified() / 1000), 36, y + 18, 0xFF9FB0C0);
+            String name = shot != null ? shot.x() + " " + shot.y() + " " + shot.z()
+                    : file.contains("__") ? file.substring(0, file.indexOf("__")) : file;
+            g.text(font, Component.translatable(shot != null ? "milos_map.gallery.screenshot" : "milos_map.gallery.rendered"), 36, y + 3,
+                    shot != null ? GuiStyle.ACCENT : 0xFF7FD0FF);
+            g.text(font, font.plainSubstrByWidth(name, LIST_WIDTH - 40), 36, y + 13, 0xFFFFFFFF);
+            g.text(font, MilosMapClient.clock(image.toFile().lastModified() / 1000), 36, y + 23, 0xFF9FB0C0);
         }
         g.disableScissor();
     }
@@ -470,7 +493,15 @@ public final class GalleryScreen extends CompatScreen {
         if (web && album != null) {
             for (String words : new String[] {album.title(), album.date(), album.text()}) if (!words.isEmpty()) lines.add(Component.literal(words));
         }
-        if (!single && !web) lines.add(Component.literal(image.getFileName().toString()));
+        PhotoStore.Photo shot = shots.get(image);
+        if (!single && !web) {
+            lines.add(Component.translatable(shot != null ? "milos_map.gallery.screenshot" : "milos_map.gallery.rendered"));
+            lines.add(Component.literal(image.getFileName().toString()));
+        }
+        if (shot != null) {
+            lines.add(Component.translatable("milos_map.gallery.spot", shot.x(), shot.y(), shot.z()));
+            lines.add(Component.translatable(shot.local() ? "milos_map.gallery.private" : "milos_map.gallery.shared"));
+        }
         if (picture != null) lines.add(Component.translatable("milos_map.gallery.pixels", sourceWidth, sourceHeight));
         if (info.has("x1")) {
             lines.add(Component.translatable("milos_map.gallery.area", value("x1"), value("x2"), value("z1"), value("z2")));

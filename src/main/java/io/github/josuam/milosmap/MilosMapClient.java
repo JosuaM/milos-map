@@ -1,6 +1,7 @@
 package io.github.josuam.milosmap;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import io.github.josuam.milosmap.core.RoomHold;
 import io.github.josuam.milosmap.core.Migration;
 import io.github.josuam.milosmap.minimap.MinimapSettings;
 import io.github.josuam.milosmap.share.CaveWatcher;
@@ -287,20 +288,18 @@ public final class MilosMapClient implements ClientModInitializer {
      * du stehst.
      */
     static String nearLayer() {
-        if (MinimapSettings.on() && MinimapSettings.caves() && cutAllowed()) {
-            Minecraft mc = Minecraft.getInstance();
-            if (CaveWatcher.underground(mc)) {
-                Integer room = HeightFollow.height(mc);
-                int y = room != null ? room : mc.player.getBlockY() + SharedMap.ABOVE_FEET;
-                // Nicht bei jeder Stufe neu: Jede Höhe hat eigene Kacheln.
-                if (Math.abs(y - nearCutY) >= 3) nearCutY = y;
-                return Names.CUT + nearCutY;
-            }
+        Minecraft mc = Minecraft.getInstance();
+        if (MinimapSettings.on() && MinimapSettings.caves() && cutAllowed() && HeightFollow.inOverworld(mc)) {
+            Integer y = nearRoom.look(HeightFollow.room(mc), CaveWatcher.underground(mc), mc.player.getBlockY(), SharedMap.ABOVE_FEET,
+                    System.currentTimeMillis());
+            if (y != null) return Names.CUT + y;
+        } else {
+            nearRoom.reset();
         }
         return currentLayer();
     }
 
-    private static int nearCutY = 40;
+    private static final RoomHold nearRoom = new RoomHold();
 
     /** In Häuser und unter die Erde sehen: jeder in dem, was er selbst gesehen hat; was der Kartenserver zeigt, prüft er selbst. */
     static boolean cutAllowed() { return !ServerRules.caveBlocked(false); }
@@ -671,6 +670,29 @@ public final class MilosMapClient implements ClientModInitializer {
         return store == null ? List.of() : XaeroImport.maps(xaeroProfiles(), store.root().getFileName().toString());
     }
 
+    /** Die Biome aus Xaero in die Karte und von dort zum Kartenserver. Nicht auf dem Spielthread. */
+    private static void takeXaeroBiomes(MapStore s, Path profiles, java.util.function.BooleanSupplier stop) throws IOException {
+        XaeroImport.biomes(s, profiles, Settings.xaeroMap, (cx, cz, names) -> Biomes.recordMissing("overworld", cx, cz, names),
+                new XaeroImport.Listener() {
+                    @Override public void report(int done, int total, String text) {}
+                    @Override public boolean cancelled() { return stop.getAsBoolean(); }
+                });
+        Biomes.save();
+    }
+
+    /** Wer vor dieser Fassung importiert hat, bekommt die Biome still nachgereicht. */
+    public static void catchUpXaeroBiomes(MapStore s) {
+        if (s != store || !XaeroImport.biomesMissing(s)) return;
+        Path profiles = xaeroProfiles();
+        Thread.ofPlatform().daemon().priority(Thread.MIN_PRIORITY).name("milosmap-xaero-biomes").start(() -> {
+            try {
+                takeXaeroBiomes(s, profiles, () -> store != s);
+            } catch (IOException | RuntimeException e) {
+                LOG.warn("Could not take the biomes from Xaero", e);
+            }
+        });
+    }
+
     /** The button: fills what the map has never seen from the files of Xaero's World Map. */
     public static void startXaeroImport() {
         MapStore s = store;
@@ -723,6 +745,7 @@ public final class MilosMapClient implements ClientModInitializer {
                     });
                     Minecraft.getInstance().execute(PillarWatcher::imported);
                 }
+                if (!renderCancelled && store == s) takeXaeroBiomes(s, profiles, () -> renderCancelled || store != s);
                 renderStatus = caves == 0 ? Component.translatable("milos_map.xaero.done", result.chunks())
                         : Component.translatable("milos_map.xaero.done_caves", result.chunks(), caves);
                 MapTextures.discardAll();

@@ -12,12 +12,14 @@ public final class AutoJoinScreen extends CompatScreen {
 
     private final Screen parent;
     private final String address;
+    private final String label;
     private int left = TICKS;
 
     AutoJoinScreen(Screen parent, String address) {
         super(Component.translatable("milos_map.autojoin.title"));
         this.parent = parent;
         this.address = address;
+        label = AutoJoin.label(address);
     }
 
     @Override
@@ -36,7 +38,7 @@ public final class AutoJoinScreen extends CompatScreen {
     protected void drawScreen(GuiGraphicsExtractor g, int mouseX, int mouseY) {
         g.fill(0, 0, width, height, 0xF00E1216);
         g.centeredText(font, title.getString(), width / 2, height / 2 - 28, 0xFFFFFFFF);
-        g.centeredText(font, Component.translatable("milos_map.autojoin.in", address, (left + 19) / 20).getString(), width / 2, height / 2 - 10, 0xFF9FB0C0);
+        g.centeredText(font, Component.translatable("milos_map.autojoin.in", label, (left + 19) / 20).getString(), width / 2, height / 2 - 10, 0xFF9FB0C0);
         drawWidgets(g);
     }
 

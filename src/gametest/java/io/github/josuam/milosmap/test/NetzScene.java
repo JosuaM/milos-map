@@ -35,7 +35,7 @@ final class NetzScene {
             throw new AssertionError("Cannot read the line file");
         }
         URI map = URI.create(line.substring(0, line.indexOf('#')).replaceAll("/$", ""));
-        ctx.getInput().resizeWindow(1920, 1080);
+        Fenster.size(ctx, 1920, 1080);
         ShareClient.keeping(false);
         try (TestSingleplayerContext world = ctx.worldBuilder().setUseConsistentSettings(false).adjustSettings(s -> s.setSeed("20261227")).create()) {
             var server = world.getServer();

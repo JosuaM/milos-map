@@ -207,9 +207,9 @@ public final class SettingsPanel extends PanelTab {
         }
     }
 
-    /** „Beim Start verbinden“: einmal nach dem Start auf diesen Server; von Haus aus aus. */
+    /** „Beim Start verbinden“: einmal nach dem Start auf diesen Server oder in diese Welt; von Haus aus aus. */
     private void autoJoin(SidePanel panel) {
-        String chosen = Settings.autojoin.isEmpty() ? SidePanel.text("milos_map.settings.off") : Settings.autojoin;
+        String chosen = Settings.autojoin.isEmpty() ? SidePanel.text("milos_map.settings.off") : AutoJoin.label(Settings.autojoin);
         int mark = panel.mark();
         panel.button("autojoin", null, SidePanel.text("milos_map.panel.autojoin", chosen), () -> {
             serverPickOpen = !serverPickOpen;
@@ -218,7 +218,8 @@ public final class SettingsPanel extends PanelTab {
         if (!serverPickOpen || panel.mark() == mark) return;
         serverRow(panel, "", SidePanel.text("milos_map.settings.off"));
         for (AutoJoin.Server server : AutoJoin.servers()) {
-            serverRow(panel, server.address(), server.name().isEmpty() ? server.address() : server.name() + " · " + server.address());
+            serverRow(panel, server.address(), AutoJoin.isWorld(server.address()) ? server.name()
+                    : server.name().isEmpty() ? server.address() : server.name() + " · " + server.address());
         }
     }
 

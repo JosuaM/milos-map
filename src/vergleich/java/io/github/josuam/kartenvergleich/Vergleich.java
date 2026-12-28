@@ -87,7 +87,19 @@ public final class Vergleich implements ClientModInitializer {
         long now = System.nanoTime();
         if (measuring && frames < FRAMES.length) FRAMES[frames++] = now - lastFrame;
         lastFrame = now;
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.isGameLoadFinished() && ++resizes % 200 == 0 && resizes < 8000) {
+            int i = resizes / 200 % 3;
+            org.lwjgl.sdl.SDLVideo.SDL_SetWindowSize(mc.getWindow().handle(), i == 0 ? 854 : i == 1 ? 1600 : 1280, i == 0 ? 480 : i == 1 ? 900 : 720);
+            System.out.println("RESIZE " + resizes);
+            if (mc.level != null && mc.player != null && mc.gui.screen() == null) {
+                if (System.getProperty("vergleich.mit").equals("milo")) mc.player.connection.sendCommand("map");
+                else mc.gui.setScreen(new net.minecraft.client.gui.screens.PauseScreen(true));
+                System.out.println("SCREEN " + resizes);
+            }
+        }
     }
+    private static int resizes;
 
     private static void tick(Minecraft mc) {
         if (!planned) {

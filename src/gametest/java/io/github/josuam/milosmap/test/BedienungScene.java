@@ -42,7 +42,7 @@ final class BedienungScene {
     private BedienungScene() {}
 
     static void run(ClientGameTestContext ctx) {
-        ctx.getInput().resizeWindow(1280, 720);
+        Fenster.size(ctx, 1280, 720);
         try (TestSingleplayerContext world = ctx.worldBuilder().create()) {
             var server = world.getServer();
             server.runCommand("execute as @p at @s run fill ~-30 ~-1 ~-30 ~30 ~-1 ~30 minecraft:grass_block");
@@ -409,7 +409,7 @@ final class BedienungScene {
     /** Jedes Fenster bei der kleinsten und der größten Oberfläche; nichts Anklickbares ragt aus dem Bild. */
     private static void sizes(ClientGameTestContext ctx, int[] pos) {
         for (int[] size : new int[][] {{1280, 960, 4}, {1280, 720, 1}}) {
-            ctx.getInput().resizeWindow(size[0], size[1]);
+            Fenster.size(ctx, size[0], size[1]);
             ctx.runOnClient(mc -> {
                 mc.options.guiScale().set(size[2]);
                 mc.resizeGui();
@@ -439,7 +439,7 @@ final class BedienungScene {
             ctx.runOnClient(mc -> ((MapScreen) mc.gui.screen()).search().clear());
             ctx.setScreen(() -> null);
         }
-        ctx.getInput().resizeWindow(1280, 720);
+        Fenster.size(ctx, 1280, 720);
     }
 
     /**

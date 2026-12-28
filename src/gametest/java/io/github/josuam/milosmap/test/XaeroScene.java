@@ -31,7 +31,7 @@ final class XaeroScene {
         ClientTickEvents.END_CLIENT_TICK.register(mc -> {
             if (measuring) TICKS.add(System.nanoTime() - started);
         });
-        ctx.getInput().resizeWindow(1600, 900);
+        Fenster.size(ctx, 1600, 900);
         try (TestSingleplayerContext world = ctx.worldBuilder().setUseConsistentSettings(false).create()) {
             var server = world.getServer();
             server.runCommand("gamemode spectator @a");

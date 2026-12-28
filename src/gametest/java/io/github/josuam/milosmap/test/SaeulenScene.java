@@ -34,7 +34,7 @@ import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContex
  */
 final class SaeulenScene {
     static void run(ClientGameTestContext ctx) {
-        ctx.getInput().resizeWindow(1920, 1080);
+        Fenster.size(ctx, 1920, 1080);
         try (TestSingleplayerContext world = ctx.worldBuilder().create()) {
             ctx.setScreen(() -> null);
             ctx.waitTicks(40);
@@ -199,7 +199,7 @@ final class SaeulenScene {
             throw new AssertionError("Cannot read the line file");
         }
         URI map = URI.create(line.substring(0, line.indexOf('#')).replaceAll("/$", ""));
-        ctx.getInput().resizeWindow(1920, 1080);
+        Fenster.size(ctx, 1920, 1080);
         ShareClient.keeping(false);
         try (TestSingleplayerContext world = ctx.worldBuilder().create()) {
             Consumer<String> run = command -> world.getServer().runCommand("execute as @p at @s run " + command);

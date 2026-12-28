@@ -163,6 +163,58 @@ public final class XaeroImport {
         return result;
     }
 
+    /** Je Chunk 16 Biome ({@code cx, cz} und Zeile für Zeile z, darin x), wie die Karte sie führt. */
+    public interface BiomeSink {
+        void chunk(int cx, int cz, String[] names);
+    }
+
+    private static final String BIOMES_DONE = "xaero-biome.txt";
+
+    /** Ob es zu diesem Import noch keine Biome gibt: er stammt aus einer Fassung, die sie nicht übernommen hat. */
+    public static boolean biomesMissing(MapStore store) {
+        return Files.exists(store.root().resolve(DONE)) && !Files.exists(store.root().resolve(BIOMES_DONE));
+    }
+
+    /**
+     * Die Biome aus Xaeros Oberwelt, Region für Region; was schon gelesen ist, bleibt liegen. Zurück: wie viele Chunks welche hatten.
+     */
+    public static int biomes(MapStore store, Path profiles, String chosen, BiomeSink sink, Listener listener) throws IOException {
+        Map<String, List<Path>> regions = regionFiles(store, store.root().getFileName().toString(), profiles, chosen);
+        Path doneFile = store.root().resolve(BIOMES_DONE);
+        Set<String> done = new HashSet<>(Files.isRegularFile(doneFile) ? Files.readAllLines(doneFile, StandardCharsets.UTF_8) : List.of());
+        if (!Files.exists(doneFile)) Files.writeString(doneFile, "");
+        int number = 0, taken = 0;
+        for (var region : regions.entrySet()) {
+            if (listener.cancelled()) break;
+            listener.report(number++, regions.size(), taken + " chunks");
+            String mark = region.getKey() + "\t" + newest(region.getValue());
+            if (done.contains(mark)) continue;
+            String[] at = region.getKey().split("_");
+            for (var chunk : chunks(region.getValue(), Integer.parseInt(at[0]), Integer.parseInt(at[1])).entrySet()) {
+                String[] names = biomesOf(chunk.getValue());
+                if (names == null) continue;
+                sink.chunk((int) (chunk.getKey() >> 32), chunk.getKey().intValue(), names);
+                taken++;
+            }
+            Files.writeString(doneFile, mark + "\n", StandardCharsets.UTF_8, StandardOpenOption.APPEND);
+        }
+        return taken;
+    }
+
+    /** Die 16 Biome eines Chunks aus seinen 256 Spalten; {@code null}: keines gespeichert. */
+    public static String[] biomesOf(Column[] columns) {
+        String[] names = new String[16];
+        boolean any = false;
+        for (int i = 0; i < 16; i++) {
+            Column saved = columns[((i & 3) * 4 + 2) << 4 | (i >> 2) * 4 + 2];
+            // „#12“ ist eine Nummer aus dem Verzeichnis des Spiels damals: nicht sicher zuzuordnen.
+            if (saved == null || saved.biome() == null || saved.biome().startsWith("minecraft:#")) continue;
+            names[i] = saved.biome();
+            any = true;
+        }
+        return any ? names : null;
+    }
+
     /** The colour of a tinted block per biome, key {@code "block biome"}. */
     public static Map<String, Integer> tintColors(MapStore store) throws IOException {
         return tints(store.root().resolve(TINTS));
@@ -501,7 +553,7 @@ public final class XaeroImport {
         }
         int colorType = minor < 5 ? (p >> 2) & 3 : 0;
         if (colorType == 3) in.readInt();
-        String biome = "minecraft:plains";
+        String biome = null; // nicht gespeichert: Farben nehmen dann die der Ebene, als Biom zählt es nicht
         if ((colorType != 0 && colorType != 3) || (p & 0x100000) != 0) {
             if ((p & 0x400000) != 0) {
                 String name = (p & 0x800000) != 0 ? "#" + in.readInt() : in.readUTF();

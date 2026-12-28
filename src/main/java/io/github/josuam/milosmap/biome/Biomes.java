@@ -105,6 +105,7 @@ public final class Biomes {
     private record Said(String key, BitSet chunks) {}
     private static final ArrayDeque<Said> lastSaid = new ArrayDeque<>();
     private static long shareAt;
+    private static final String WAITING = "offen.txt";
 
     private Biomes() {}
 
@@ -162,6 +163,15 @@ public final class Biomes {
 
     /** 16 Werte eines Chunks, Zeile für Zeile (z) und darin nach x; {@code null}: unbekannt. Von jedem Thread. */
     public static synchronized void record(String dim, int cx, int cz, String[] names) {
+        record(dim, cx, cz, names, true);
+    }
+
+    /** Wie {@link #record}, ändert aber nichts, was schon bekannt ist: Selbst Gesehenes geht vor Altem aus Xaero. */
+    public static synchronized void recordMissing(String dim, int cx, int cz, String[] names) {
+        record(dim, cx, cz, names, false);
+    }
+
+    private static void record(String dim, int cx, int cz, String[] names, boolean replace) {
         if (store == null) return;
         String key = dim + "/" + (cx >> 5) + "_" + (cz >> 5);
         Tile tile = local(key, true);
@@ -170,7 +180,7 @@ public final class Biomes {
             if (names[i] == null) continue;
             int n = tile.number(names[i]);
             int at = ((cz & 31) * 4 + (i >> 2)) * SIDE + (cx & 31) * 4 + (i & 3);
-            if (n != 0 && (tile.cells[at] & 0xFF) != n) {
+            if (n != 0 && (tile.cells[at] & 0xFF) != n && (replace || tile.cells[at] == 0)) {
                 tile.cells[at] = (byte) n;
                 changed = true;
             }
@@ -192,6 +202,15 @@ public final class Biomes {
         lastSaid.clear();
         source = "";
         forgetOthers();
+        // Was beim letzten Mal nicht mehr zum Kartenserver kam (ein großer Import braucht dafür eine Weile).
+        if (next != null) {
+            try {
+                Path waiting = next.root().resolve("biome").resolve(WAITING);
+                if (Files.isRegularFile(waiting)) Files.readAllLines(waiting).stream().filter(k -> k.matches("[a-z]+/-?\\d{1,7}_-?\\d{1,7}")).forEach(unsent::add);
+            } catch (IOException e) {
+                MilosMapClient.LOG.debug("No biomes are waiting: {}", e.toString());
+            }
+        }
     }
 
     /** Was andere gesehen haben, gehört zu einer Karte des Kartenservers. */
@@ -236,6 +255,17 @@ public final class Biomes {
 
     public static synchronized void save() {
         if (store == null) return;
+        try {
+            Path waiting = store.root().resolve("biome").resolve(WAITING);
+            if (!unsent.isEmpty()) {
+                Files.createDirectories(waiting.getParent());
+                Files.write(waiting, unsent);
+            } else {
+                Files.deleteIfExists(waiting);
+            }
+        } catch (IOException e) {
+            MilosMapClient.LOG.warn("Could not keep what is waiting for the map server: {}", e.toString());
+        }
         for (var entry : local.entrySet()) {
             Tile tile = entry.getValue();
             if (!tile.dirty) continue;

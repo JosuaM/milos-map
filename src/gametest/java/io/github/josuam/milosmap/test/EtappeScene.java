@@ -4,6 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.mojang.blaze3d.platform.InputConstants;
+import io.github.josuam.milosmap.GalleryScreen;
 import io.github.josuam.milosmap.MapScreen;
 import io.github.josuam.milosmap.MilosMapClient;
 import io.github.josuam.milosmap.PictureViewScreen;
@@ -37,7 +38,7 @@ final class EtappeScene {
     private EtappeScene() {}
 
     static void run(ClientGameTestContext ctx) {
-        ctx.getInput().resizeWindow(1280, 720);
+        Fenster.size(ctx, 1280, 720);
         try (TestSingleplayerContext world = ctx.worldBuilder().create()) {
             var server = world.getServer();
             server.runCommand("gamemode creative @a");
@@ -150,6 +151,10 @@ final class EtappeScene {
         press(ctx, "photo_view");
         ctx.waitFor(mc -> mc.gui.screen() instanceof PictureViewScreen view && view.loaded(), 200);
         ctx.takeScreenshot("etappe-6-foto-gross");
+        // In der Galerie steht der Screenshot neben den Kartenbildern, als solcher gekennzeichnet.
+        ctx.setScreen(() -> new GalleryScreen(null));
+        ctx.waitTicks(30);
+        ctx.takeScreenshot("etappe-6b-galerie");
         ctx.setScreen(() -> null);
     }
 

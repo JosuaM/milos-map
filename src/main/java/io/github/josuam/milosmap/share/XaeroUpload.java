@@ -167,12 +167,8 @@ public final class XaeroUpload implements Sender.Bulk {
                 long now = System.currentTimeMillis();
                 for (var chunk : found.entrySet()) {
                     int cx = (int) (chunk.getKey() >> 32), cz = chunk.getKey().intValue();
-                    String[] biomes = new String[16];
-                    for (int i = 0; i < 16; i++) {
-                        XaeroImport.Column saved = chunk.getValue()[((i & 3) * 4 + 2) << 4 | (i >> 2) * 4 + 2];
-                        if (saved != null && !saved.biome().startsWith("minecraft:#")) biomes[i] = saved.biome();
-                    }
-                    Biomes.record("overworld", cx, cz, biomes);
+                    String[] biomes = XaeroImport.biomesOf(chunk.getValue());
+                    if (biomes != null) Biomes.recordMissing("overworld", cx, cz, biomes);
                     List<Outbox.Item> items = new ArrayList<>(256);
                     for (int i = 0; i < 256; i++) {
                         XaeroImport.Column saved = chunk.getValue()[i];
