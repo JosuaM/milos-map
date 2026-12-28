@@ -1,6 +1,8 @@
 package io.github.josuam.milosmap;
 
+import io.github.josuam.milosmap.core.Hidden;
 import io.github.josuam.milosmap.core.Light;
+import io.github.josuam.milosmap.core.Relief3d;
 import io.github.josuam.milosmap.core.MapStore;
 import io.github.josuam.milosmap.core.Names;
 import io.github.josuam.milosmap.core.Worlds;
@@ -63,12 +65,30 @@ public final class Settings {
     public static boolean lightingOn() { return lighting && !mini; }
 
     /** Kennzeichen für alles, was das Aussehen eines Kartenbilds bestimmt: ändert es sich, wird neu gezeichnet. */
-    static int look() { return (lightingOn() ? 1_000_000 + Light.sun() * 10_000_000 : 0) + shadowStrength * 1000 + shadowLength; }
+    static int look() {
+        int drawn = (lightingOn() ? 1_000_000 + Light.sun() * 10_000_000 : 0) + shadowStrength * 1000 + shadowLength;
+        return 31 * drawn + Hidden.revision();
+    }
 
     /** Schlagschatten nach der Tageszeit; von Haus aus an, abgeschaltet steht die Sonne fest im Westnordwesten. */
     public static boolean sunShadows() { return !"off".equals(option("light.sun", "on")); }
 
     public static void sunShadows(boolean on) { setOption("light.sun", on ? null : "off"); }
+
+    /** Die 3D-Optik; aus heißt auch: Dafür wird nichts gesammelt. */
+    public static boolean relief() { return !"off".equals(option("relief", "on")); }
+
+    public static void relief(boolean on) { setOption("relief", on ? null : "off"); }
+
+    /** Der Höhenregler ist an deiner Höhe eingerastet. */
+    public static boolean followHeight() { return "on".equals(option("height.follow", "off")); }
+
+    public static void followHeight(boolean on) { if (on != followHeight()) setOption("height.follow", on ? "on" : null); }
+
+    /** Ob die Karte bei so vielen Bildschirmpunkten je Block räumlich ist. */
+    static boolean reliefShown(double pixels, double screen) {
+        return relief() && !ServerRules.blocked(ServerRules.Block.RELIEF) && Relief3d.shown(pixels, screen);
+    }
     /** Below a ceiling (Nether): the ground is recorded from this height downwards. */
     public static volatile int netherY = DEFAULT_NETHER_Y;
     /** Lower height of the layer below a ceiling; 0 = down to the bottom. */

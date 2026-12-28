@@ -7,6 +7,10 @@ import io.github.josuam.milosmap.Settings;
 import io.github.josuam.milosmap.SharedMap;
 import io.github.josuam.milosmap.core.MapStore;
 import io.github.josuam.milosmap.core.Names;
+import io.github.josuam.milosmap.core.PillarsSelfTest;
+import io.github.josuam.milosmap.core.XaeroCaves;
+import io.github.josuam.milosmap.core.XaeroImport;
+import io.github.josuam.milosmap.share.PillarWatcher;
 import io.github.josuam.milosmap.share.CaveWatcher;
 import io.github.josuam.milosmap.share.Members;
 import io.github.josuam.milosmap.share.ShareClient;
@@ -50,6 +54,12 @@ final class SaeulenScene {
             shot(ctx, "saeulen-dorf", 16 / scale, x, z);
             shot(ctx, "saeulen-haus", 40 / scale, x - 14, z + 6);
             shot(ctx, "saeulen-turm", 32 / scale, x + 14, z + 4);
+            shot(ctx, "saeulen-beet", 40 / scale, x + 4, z - 22);
+            shot(ctx, "saeulen-beet-nah", 72 / scale, x + 1, z - 23);
+            shot(ctx, "saeulen-stufen", 48 / scale, x - 4, z - 16);
+            shot(ctx, "saeulen-stufen-osten", 96 / scale, x + 2, z - 17);
+            shot(ctx, "saeulen-beet-schraeg", 96 / scale, x + 6, z - 21);
+            shot(ctx, "saeulen-fackeln-schraeg", 64 / scale, x - 2, z - 18);
             for (int cut : new int[] {30, 26, 20, 8}) {
                 ctx.runOnClient(mc -> { MapStore.cutY(y + cut); MilosMapClient.pickLayer(Names.CUT); });
                 shot(ctx, "saeulen-schnitt-" + cut, 20 / scale, x, z);
@@ -134,10 +144,37 @@ final class SaeulenScene {
         for (int[] t : new int[][] {{-30, -20}, {-32, 8}, {-22, 14}, {-12, 18}, {-28, -8}, {34, -20}, {30, 2}}) {
             run.accept("place feature minecraft:" + (t[0] % 3 == 0 ? "birch" : "oak") + " ~" + t[0] + " ~24 ~" + t[1]);
         }
+        beet(run);
         // Eine Höhle mit Lava unter der Klippe.
         fill(run, 18, 4, 6, 32, 10, 20, "air");
         fill(run, 20, 3, 8, 26, 3, 14, "lava");
         fill(run, 28, 4, 10, 29, 9, 11, "stone");
+    }
+
+    /** Kleinzeug ohne feste Form: Blumen, Felder, Fackeln, Laternen, Lagerfeuer, Zäune, Scheiben und Grasstufen. */
+    private static void beet(Consumer<String> run) {
+        String[] blumen = {"poppy", "dandelion", "cornflower", "allium", "oxeye_daisy", "short_grass", "fern", "oak_sapling", "dead_bush"};
+        for (int i = 0; i < blumen.length - 1; i++) fill(run, -4 + 2 * i, 24, -28, -4 + 2 * i, 24, -27, blumen[i]);
+        for (int i = 0; i < 3; i++) {
+            run.accept("setblock ~" + (13 + 2 * i) + " ~24 ~-27 minecraft:sunflower[half=lower] strict");
+            run.accept("setblock ~" + (13 + 2 * i) + " ~25 ~-27 minecraft:sunflower[half=upper] strict");
+        }
+        fill(run, -4, 23, -25, 4, 23, -23, "farmland[moisture=7]");
+        for (int age = 0; age <= 7; age++) fill(run, -4 + age, 24, -25, -4 + age, 24, -24, "wheat[age=" + age + "]");
+        for (int age = 0; age <= 4; age++) run.accept("setblock ~" + (-4 + 2 * age) + " ~24 ~-23 minecraft:pumpkin_stem[age=" + (age + 3) + "] strict");
+        for (int i = 0; i < 4; i++) run.accept("setblock ~" + (7 + 2 * i) + " ~24 ~-24 minecraft:torch");
+        run.accept("setblock ~15 ~24 ~-24 minecraft:soul_torch");
+        run.accept("setblock ~17 ~24 ~-24 minecraft:lantern");
+        run.accept("setblock ~7 ~24 ~-21 minecraft:campfire");
+        run.accept("setblock ~10 ~24 ~-21 minecraft:soul_campfire");
+        run.accept("setblock ~13 ~24 ~-21 minecraft:campfire[lit=false]");
+        // Zaun mit Ecke und eine sehr hohe Scheibenwand.
+        fill(run, -4, 24, -19, 4, 24, -19, "oak_fence");
+        fill(run, 4, 24, -19, 4, 24, -16, "oak_fence");
+        fill(run, 7, 24, -18, 11, 45, -18, "glass_pane");
+        fill(run, 13, 24, -18, 17, 30, -18, "white_stained_glass_pane");
+        // Grasstufen: die Seiten der Grasblöcke.
+        for (int i = 1; i <= 4; i++) fill(run, -16 + 2 * i, 24, -20, -15 + 2 * i, 23 + i, -15, "grass_block");
     }
 
     private static void rundgang(ClientGameTestContext ctx, TestSingleplayerContext world, int x, int y, int z) {
@@ -197,7 +234,9 @@ final class SaeulenScene {
             ctx.waitFor(mc -> net(cx, cz, false) != null, 1200);
             String open = get(map + "/saeulen", null), member = get(map + "/saeulen", ctx.computeOnClient(mc -> Members.access().token()));
             System.out.println("[SaeulenScene] public " + open + "\n[SaeulenScene] member " + member);
-            if (inside(open) != 0 || inside(member) != 0) throw new AssertionError("Rooms and caves must never leave the computer");
+            if (inside(open) != 0) throw new AssertionError("Without a member's token the map server names rooms and caves");
+            if (inside(member) == 0) throw new AssertionError("Rooms and caves did not reach the map server");
+            ctx.waitFor(mc -> net(cx, cz, true) != null, 1200);
             ctx.runOnClient(mc -> { MapStore.cutY(y + 26); MilosMapClient.pickLayer(Names.CUT); });
             shot(ctx, "saeulen-server-schnitt", 20 / scale, x, z);
             byte[] before = ctx.computeOnClient(mc -> net(cx, cz, false));
@@ -208,12 +247,66 @@ final class SaeulenScene {
             ctx.runOnClient(mc -> MilosMapClient.pickLayer(null));
             ctx.waitTicks(200);
             shot(ctx, "saeulen-server-oben", 20 / scale, x, z);
+            // Nah heran: dieselben Stellen zeigt die Webseite zum Vergleich.
+            shot(ctx, "saeulen-server-haus", 40 / scale, x - 14, z + 6);
+            shot(ctx, "saeulen-server-turm", 32 / scale, x + 14, z + 4);
+            shot(ctx, "saeulen-server-beet", 72 / scale, x + 1, z - 23);
+            shot(ctx, "saeulen-server-stufen", 96 / scale, x + 2, z - 17);
             shot(ctx, "saeulen-server-insel", 20 / scale, 8200, -18100);
+            xaero(ctx, world, x, y, z, scale);
         } finally {
             ShareConfig.line = "";
             ShareConfig.enabled = false;
             ShareConfig.save();
         }
+    }
+
+    /** Eine Höhle, die nur Xaero kennt: Der Import bringt sie auf die eigene Karte und zum Kartenserver, das Gesehene bleibt. */
+    private static void xaero(ClientGameTestContext ctx, TestSingleplayerContext world, int x, int y, int z, double scale) {
+        int cx = x >> 4, cz = z >> 4, floor = y + 8;
+        // Verschlossen und nie gesehen, aber wirklich da: Einen Boden mitten im Fels nimmt die Mod beim nächsten Blick wieder heraus.
+        world.getServer().runCommand("fill " + (x + 3) + " " + (floor + 1) + " " + (z + 2) + " " + (x + 12) + " " + (floor + 4) + " " + (z + 13) + " minecraft:air");
+        world.getServer().runCommand("fill " + (x + 10) + " " + floor + " " + (z + 2) + " " + (x + 12) + " " + floor + " " + (z + 13) + " minecraft:air");
+        ctx.waitTicks(300);
+        if (ctx.computeOnClient(mc -> xaeroFloor(own(cx, cz, true), floor))) throw new AssertionError("The closed cave is known without Xaero");
+        byte[] house = ctx.computeOnClient(mc -> own(x - 14 >> 4, z - 5 >> 4, true));
+        MapStore store = ctx.computeOnClient(mc -> MilosMapClient.store());
+        try {
+            Path profiles = Files.createTempDirectory("milosmap-xaero");
+            String server = store.root().getFileName().toString().substring("server_".length());
+            Path layer = profiles.resolve("eins/xaero/world-map/Multiplayer_" + server + "/null/mw$1/caves/" + (floor >> 4) + "/" + (x >> 9) + "_" + (z >> 9) + ".zip");
+            int[] floors = new int[10 * 12 * 3];
+            for (int i = 0; i < 120; i++) { floors[i * 3] = 3 + i % 10; floors[i * 3 + 1] = 2 + i / 10; floors[i * 3 + 2] = floor - (i % 10 > 6 ? 1 : 0); }
+            PillarsSelfTest.layer(layer, (x & 511) / 64 << 4 | (z & 511) / 64, floors);
+            if (!Files.exists(store.root().resolve(XaeroImport.TINTS))) Files.write(store.root().resolve(XaeroImport.TINTS), java.util.List.of());
+            var run = java.util.concurrent.CompletableFuture.supplyAsync(() -> {
+                try {
+                    return XaeroCaves.run(store, profiles, "mw$1", PillarWatcher::cells, (done, total, text) -> { });
+                } catch (IOException e) {
+                    throw new java.io.UncheckedIOException(e);
+                }
+            });
+            ctx.waitFor(mc -> run.isDone(), 1200);
+            if (run.join() != 1) throw new AssertionError("Xaero's cave was not taken: " + run.join());
+        } catch (Exception e) {
+            throw new AssertionError("Xaero's cave", e);
+        }
+        ctx.runOnClient(mc -> { PillarWatcher.imported(); MapScreen.lookAt(x + 8, z + 8, 40 / scale); });
+        ctx.waitFor(mc -> xaeroFloor(net(cx, cz, true), floor), 2400);
+        if (!ctx.computeOnClient(mc -> xaeroFloor(own(cx, cz, true), floor))) throw new AssertionError("Xaero's cave is not on the own map");
+        if (!Arrays.equals(house, ctx.computeOnClient(mc -> own(x - 14 >> 4, z - 5 >> 4, true)))) throw new AssertionError("The import changed a room the mod had seen");
+        ctx.runOnClient(mc -> { MapStore.cutY(floor + 3); MilosMapClient.pickLayer(Names.CUT); });
+        shot(ctx, "saeulen-server-xaero", 40 / scale, x + 8, z + 8);
+        System.out.println("[SaeulenScene] Xaero's cave floor reached the map server and is shown");
+    }
+
+    private static boolean xaeroFloor(byte[] packed, int floor) {
+        try {
+            if (packed != null) for (var r : io.github.josuam.milosmap.core.Pillars.decode(packed).columns()[5 << 4 | 5]) if (r.top() == floor) return true;
+        } catch (IOException e) {
+            throw new AssertionError(e);
+        }
+        return false;
     }
 
     private static byte[] net(int cx, int cz, boolean inside) { return MilosMapClient.store().pillars.packed(false, "overworld", cx, cz, inside); }

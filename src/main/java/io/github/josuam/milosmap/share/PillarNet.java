@@ -4,6 +4,7 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import io.github.josuam.milosmap.MilosMapClient;
+import io.github.josuam.milosmap.SharedMap;
 import io.github.josuam.milosmap.core.MapStore;
 import io.github.josuam.milosmap.core.PillarStore;
 import io.github.josuam.milosmap.share.core.Line;
@@ -114,6 +115,13 @@ public final class PillarNet {
                 fetching = false;
             }
         });
+    }
+
+    /** Eine einzelne Gegend holen, falls sie fehlt oder veraltet ist: damit Übernommenes nichts Gesehenes überschreibt. Spielthread. */
+    static void ask(MapStore store, String dim, int rx, int rz) {
+        String[] web = SharedMap.webSources();
+        double x = rx * PillarStore.BLOCKS + 1, z = rz * PillarStore.BLOCKS + 1;
+        look(store, dim, web == null ? "" : web[2], x, x + 1, z, z + 1);
     }
 
     /**

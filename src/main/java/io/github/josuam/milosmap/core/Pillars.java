@@ -26,6 +26,11 @@ public final class Pillars {
     private static final int VERSION = 1, MOST_RUNS = 120, MOST_ALL = 24_000, MOST_BLOCKS = 1024, MOST_TINTS = 4096;
     /** So tief unter einem Vorsprung ist noch außen; so weit reicht der Blick durch Türen und Fenster in einen Raum. */
     public static final int EAVES = 5, ROOM = 16;
+    /**
+     * Zusätze in {@link Kind#flags} neben denen aus {@code share/core/Tex}. {@code CROSS}: Kleinzeug ohne feste Form (Blumen, Saat, Fackeln),
+     * gezeichnet als gekreuzte Flächen mit seinem Bild; sein Quader nennt nur Platz und Höhe. {@code FLAME}: Über den Quadern brennt ein Feuer.
+     */
+    public static final int CROSS = 8, FLAME = 16;
 
     private Pillars() {}
 
@@ -60,9 +65,9 @@ public final class Pillars {
 
     /**
      * Womit ein Block gezeichnet wird. {@code id}: sein Paletteneintrag (von oben, und seine Seite); {@code face}: für Zäune, Stufen, Türen
-     * die Textur, aus der sie bestehen, sonst {@code null}.
+     * die Textur, aus der sie bestehen (bei {@link #CROSS} das Bild der Flächen), sonst {@code null}; {@code flame}: die Flamme bei {@link #FLAME}.
      */
-    public record Skin(int id, String face) {}
+    public record Skin(int id, String face, String flame) {}
 
     /** Kennt das Aussehen der Blöcke; im Spiel aus dessen Modellen. {@code null}: unbekannt, dann gilt die mittlere Farbe. */
     public interface Skins {
@@ -212,7 +217,7 @@ public final class Pillars {
     // ----- Aus der Welt -------------------------------------------------------------------------------------------------------
 
     /**
-     * Was die Rechnung von einem Block wissen muss. {@code kind == null}: nichts zu sehen (Luft, Gras, Blumen). {@code closed}: welche seiner sechs
+     * Was die Rechnung von einem Block wissen muss. {@code kind == null}: nichts zu sehen (Luft, Gras, Farn). {@code closed}: welche seiner sechs
      * Seiten er ganz schließt; alle: ein fester Block. So ist ein Dach aus Stufen oder Treppen dicht, ein Fenster oder eine Tür nicht.
      */
     public record Cell(Kind kind, int closed, boolean tinted) {
@@ -280,10 +285,34 @@ public final class Pillars {
                 own[i] = INSIDE;
                 spread.add(i);
                 spread.go(own, EAVES, EAVES + eye.far);
+                look(v, closed, own, x, y, z);
                 for (int k = 0; k < all; k++) if (seen[k] == 0) seen[k] = own[k];
             }
         }
         return seen;
+    }
+
+    /** So weit reicht der Blick in gerader Linie: In großen Hohlräumen (Vulkan, Halle) sieht man weiter, als die Schritte reichen. */
+    public static final int VIEW = 64;
+    private static final int RAYS = 24_000;
+
+    /**
+     * Strahlen vom Auge in alle Richtungen: Was sie durchqueren, bevor ein voller Block im Weg ist, hat man wirklich vor sich. Anders als
+     * die Schritte gehen sie um keine Ecke, verraten also nichts, was man nicht sehen kann.
+     */
+    private static void look(Volume v, byte[] closed, byte[] seen, int ex, int ey, int ez) {
+        int n = v.wide, layer = n * n;
+        for (int r = 0; r < RAYS; r++) {
+            double dy = 1 - (r + 0.5) * 2 / RAYS, flat = Math.sqrt(1 - dy * dy), turn = r * 2.399963229728653;
+            double dx = flat * Math.cos(turn), dz = flat * Math.sin(turn);
+            for (double t = 0.5; t <= VIEW; t += 0.5) {
+                int x = (int) Math.floor(ex + 0.5 + dx * t), y = (int) Math.floor(ey + 0.5 + dy * t), z = (int) Math.floor(ez + 0.5 + dz * t);
+                if (x < 0 || z < 0 || y < 0 || x >= n || z >= n || y >= v.high || v.missing[z * n + x]) break;
+                int i = y * layer + z * n + x;
+                if (closed[v.cells[i]] == Cell.ALL) break;
+                if (seen[i] == 0) seen[i] = INSIDE;
+            }
+        }
     }
 
     /** Schritt für Schritt weiter, durch jede Seite, die keiner der beiden Blöcke schließt. */
@@ -499,12 +528,19 @@ public final class Pillars {
     /** Was an der Schnittkante einer Säule steht. */
     public enum Cut { OPEN, BLOCK, ROCK }
 
+    /**
+     * So hoch über einem Boden, dessen Decke niemand kennt (aus Xaeros Höhlenschichten), gilt die Stelle als frei: Über einem Block mit freier
+     * Oberseite ist Luft, also liegt die unbekannte Decke irgendwo zwischen ihm und dem Block darüber.
+     */
+    public static final int HEADROOM = 16;
+
     /** Ob die Säule auf der Höhe {@code y} frei ist, dort ein bekannter Block steht oder Fels, in den niemand gesehen hat. */
     public static Cut cut(Run[] column, int y) {
         Run above = null;
         for (Run r : column) {
             if (r.bottom() > y) { above = r; continue; }
             if (r.top >= y) return Cut.BLOCK;
+            if ((r.faces & UP) != 0 && r.top >= y - HEADROOM) return Cut.OPEN;
             break;
         }
         return above == null || (above.faces & DOWN) != 0 || (above.kind.flags & 1) == 0 ? Cut.OPEN : Cut.ROCK;
@@ -545,6 +581,9 @@ public final class Pillars {
             int low = Math.min(above == 0 ? Integer.MAX_VALUE : a.bottom(above), below == 0 ? Integer.MAX_VALUE : b.bottom(below));
             boolean inA = above != 0 && a.bottom(above) == low, inB = below != 0 && b.bottom(below) == low;
             if (inA && (a.faces(above) & DOWN) != 0 || inB && (b.faces(below) & DOWN) != 0) return Cut.OPEN;
+            int next = Math.max(an > 0 ? a.top(ao) : Integer.MIN_VALUE, bn > 0 ? b.top(bo) : Integer.MIN_VALUE);
+            if (next != Integer.MIN_VALUE && next >= y - HEADROOM
+                    && (an > 0 && a.top(ao) == next && (a.faces(ao) & UP) != 0 || bn > 0 && b.top(bo) == next && (b.faces(bo) & UP) != 0)) return Cut.OPEN;
             Kind over = inA ? a.kinds[Raw.two(a.bytes, above + 3)] : b.kinds[Raw.two(b.bytes, below + 3)];
             return (over.flags & 1) == 0 ? Cut.OPEN : Cut.ROCK;
         }

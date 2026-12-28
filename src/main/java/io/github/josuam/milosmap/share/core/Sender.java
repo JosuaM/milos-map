@@ -1,5 +1,7 @@
 package io.github.josuam.milosmap.share.core;
 
+import java.util.EnumSet;
+import io.github.josuam.milosmap.core.Hidden;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -729,6 +731,11 @@ public final class Sender implements AutoCloseable {
         try {
             if (!welcome.has("objektformat") || welcome.get("objektformat").getAsInt() != 1) return null;
             token = token(welcome.getAsJsonObject("mitglieder"));
+            Set<Hidden.Group> hidden = EnumSet.noneOf(Hidden.Group.class);
+            for (String name : functions(welcome.get("bloeckeAus"))) {
+                for (Hidden.Group group : Hidden.Group.values()) if (group.name().equalsIgnoreCase(name)) hidden.add(group);
+            }
+            Hidden.card(hidden);
             JsonElement world = welcome.get("welt"), box = welcome.get("postfach");
             return new Welcome(welcome.has("geschuetzteErkundung") && welcome.get("geschuetzteErkundung").getAsBoolean(),
                     welcome.has("sperrzonen") ? welcome.getAsJsonArray("sperrzonen") : new JsonArray(),

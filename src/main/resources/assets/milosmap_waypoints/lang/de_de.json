@@ -114,5 +114,13 @@
   "milosmap_waypoints.lifetime.warn": "Nach Ablauf verschwinden Set und Punkte. Die Punkte stehen im Verlauf.",
   "milosmap_waypoints.lifetime.warn_shared": "Nach Ablauf verschwinden Set und Punkte für alle.",
   "milosmap_waypoints.key_set_unbound": "Kurztaste öffnet dieses Set (ohne Taste)",
-  "milosmap_waypoints.people_heading": "Spieler anklicken: zur Basis springen"
+  "milosmap_waypoints.people_heading": "Spieler anklicken: zur Basis springen",
+  "milosmap_waypoints.symbol_search": "Block oder Gegenstand suchen",
+  "milosmap_waypoints.symbol_name.farm_auto": "Farm Auto",
+  "milosmap_waypoints.symbol_name.farm": "Farm",
+  "milosmap_waypoints.symbol_name.dorf": "Dorf",
+  "milosmap_waypoints.symbol_name.end": "End",
+  "milosmap_waypoints.category.farm": "Farm",
+  "milosmap_waypoints.category.struktur": "Struktur",
+  "milosmap_waypoints.category.portal": "Portal"
 }

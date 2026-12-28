@@ -5,7 +5,11 @@ import java.util.List;
 
 /** Was im Formular einer Aufgabe steht. Wird als Ganzes gemerkt, damit nichts davon verloren geht. */
 final class TaskDraft {
-    String title = "", description = "", category = "", build = "frei", template = "", notes = "";
+    String title = "", description = "", category = "", build = "frei", template = "", notes = "", icon = "";
+    /** Nur auf diesem Rechner, niemand sonst sieht sie. */
+    boolean privat;
+    /** Die Höhe als Text, solange getippt wird; {@code null}: die der Stelle. */
+    String y;
     /** Personen, die mitmachen können; 0 = unbegrenzt. */
     int slots = 1;
     /** Die Materialzeilen beim Bearbeiten. */

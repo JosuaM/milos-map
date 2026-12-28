@@ -68,6 +68,7 @@ final class MinimapScene {
             ctx.waitTicks(10);
             ctx.takeScreenshot("minimap-panel");
             ctx.setScreen(() -> null);
+            rooms(ctx, server);
             ctx.runOnClient(mc -> {
                 Marks.useForTest(null);
                 SharedMap.playersForTest(List.of());
@@ -75,5 +76,78 @@ final class MinimapScene {
             });
         }
         System.out.println("[MinimapTest] Minimap and world markers drawn");
+    }
+
+    /** Ein Haus um dich: räumliche Minimap, eingerasteter Höhenregler, der den Raum aufschneidet, Erze und Kisten verboten. */
+    private static void rooms(ClientGameTestContext ctx, net.fabricmc.fabric.api.client.gametest.v1.context.TestServerContext server) {
+        server.runCommand("execute as @p at @s run fill ~-6 ~ ~-6 ~6 ~4 ~6 minecraft:oak_planks hollow");
+        server.runCommand("execute as @p at @s run fill ~-5 ~ ~-6 ~5 ~3 ~-6 minecraft:oak_planks");
+        server.runCommand("execute as @p at @s run fill ~-6 ~-1 ~-6 ~6 ~-1 ~6 minecraft:smooth_stone");
+        server.runCommand("execute as @p at @s run fill ~-5 ~ ~-5 ~-2 ~ ~-5 minecraft:chest");
+        server.runCommand("execute as @p at @s run fill ~2 ~ ~-5 ~5 ~ ~-5 minecraft:bookshelf");
+        server.runCommand("execute as @p at @s run fill ~3 ~-1 ~8 ~6 ~-1 ~10 minecraft:diamond_ore");
+        server.runCommand("execute as @p at @s run fill ~-6 ~ ~8 ~-3 ~ ~8 minecraft:chest");
+        ctx.runOnClient(mc -> {
+            Marks.useForTest(null);
+            SharedMap.playersForTest(List.of());
+            MinimapSettings.reset();
+            MinimapSettings.size(140);
+            MinimapSettings.zoomStep(MinimapSettings.ZOOMS.length - 1);
+        });
+        ctx.waitTicks(100);
+        ctx.takeScreenshot("raum-1-minimap-3d");
+        ctx.runOnClient(mc -> {
+            MinimapSettings.roundness(100);
+            MinimapSettings.rotate(true);
+        });
+        ctx.waitTicks(40);
+        ctx.takeScreenshot("raum-2-minimap-rund");
+        ctx.runOnClient(mc -> {
+            MinimapSettings.on(false);
+            MapScreen.lookAt(mc.player.getBlockX(), mc.player.getBlockZ(), 6);
+        });
+        ctx.setScreen(MapScreen::new);
+        ctx.waitTicks(60);
+        ctx.takeScreenshot("raum-3-karte-dach");
+        double scale = ctx.computeOnClient(mc -> (double) mc.getWindow().getGuiScale());
+        // Höhenfeld auf, dann auf den Kopf neben dem Strich.
+        click(ctx, 16 * scale, 38 * scale);
+        ctx.waitTicks(5);
+        ctx.takeScreenshot("raum-4-regler");
+        // Der Kopf steht neben dem Regler auf der Höhe des Strichs; die ist je Welt anders: die Spalte von unten nach oben abklicken.
+        for (int y = 164; y >= 56 && !ctx.computeOnClient(mc -> Settings.followHeight()); y -= 8) {
+            if (y != 164) click(ctx, 16 * scale, 38 * scale); // ein Klick daneben hat den Regler geschlossen
+            click(ctx, 33 * scale, y * scale);
+            ctx.waitTicks(3);
+        }
+        if (!ctx.computeOnClient(mc -> Settings.followHeight())) throw new AssertionError("Der Kopf neben dem Regler rastet nicht ein");
+        ctx.waitTicks(100);
+        ctx.takeScreenshot("raum-5-eingerastet");
+        int cut = ctx.computeOnClient(mc -> io.github.josuam.milosmap.core.MapStore.cutY() - mc.player.getBlockY());
+        System.out.println("[MinimapTest] room is cut " + cut + " above the feet");
+        if (cut != 3) throw new AssertionError("Die Höhe folgt nicht knapp unter die Decke: " + cut);
+        server.runCommand("tellraw @a {\"text\":\"" + rule("milonoores") + rule("milonochests") + "\"}");
+        ctx.waitTicks(80);
+        ctx.takeScreenshot("raum-6-ohne-erze-kisten");
+        ctx.runOnClient(mc -> Settings.followHeight(false));
+        ctx.setScreen(() -> null);
+        ctx.runOnClient(mc -> mc.player.connection.sendCommand("map"));
+        ctx.waitTicks(60);
+        ctx.takeScreenshot("raum-7-oberflaeche-ohne");
+        server.runCommand("tellraw @a {\"text\":\"" + rule("miloreset") + "\"}");
+        ctx.setScreen(() -> null);
+        ctx.waitTicks(20);
+    }
+
+    private static String rule(String word) {
+        StringBuilder code = new StringBuilder();
+        for (char c : word.toCharArray()) code.append("\\u00a7").append(c);
+        return code.toString();
+    }
+
+    private static void click(ClientGameTestContext ctx, double x, double y) {
+        ctx.getInput().setCursorPos(x, y);
+        ctx.waitTicks(2);
+        ctx.getInput().pressMouse(com.mojang.blaze3d.platform.InputConstants.MOUSE_BUTTON_LEFT);
     }
 }

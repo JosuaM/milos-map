@@ -28,8 +28,10 @@ public final class LightSheet {
         for (int i = 0; i < grid.length; i++) out.append(i == 0 ? "" : ",").append(grid[i] == Short.MIN_VALUE ? "null" : String.valueOf(grid[i]));
         out.append("],\"light\":[");
         boolean first = true;
-        for (int px : new int[] {1, 2, 4, 8, 16, 32}) {
-            Light light = new Light(grid, side, margin, 40, 100, Light.SUN_FIXED).detail(px);
+        // Alle Bildgrößen mit fester Sonne, dazu jede Sonnenstufe in zwei Größen.
+        for (int[] view : new int[][] {{1, 0}, {2, 0}, {4, 0}, {8, 0}, {16, 0}, {32, 0}, {1, 1}, {16, 1}, {1, 2}, {16, 2}, {1, 3}, {16, 3}}) {
+            int px = view[0];
+            Light light = new Light(grid, side, margin, 40, 100, view[1]).detail(px);
             for (int z = 0; z < side - 2 * margin; z++) {
                 for (int x = 0; x < side - 2 * margin; x++) {
                     short h = grid[(z + margin) * side + x + margin];
@@ -37,13 +39,15 @@ public final class LightSheet {
                     boolean water = (x * 7 + z * 13) % 11 == 0;
                     light.at(x, z, h, water, px > 1);
                     for (float[] p : new float[][] {{0.5f, 0.5f}, {0.05f, 0.2f}, {0.9f, 0.95f}, {0.3f, 0.02f}}) {
-                        out.append(first ? "" : ",").append(String.format(Locale.ROOT, "[%d,%d,%d,%d,%s,%s,%.5f,%.5f]", px, x, z, water ? 1 : 0, p[0], p[1],
-                                light.light(p[0], p[1], px > 1 ? Math.max(1f / px, 0.09f) : 0), light.shade(p[0], p[1])));
+                        out.append(first ? "" : ",").append(String.format(Locale.ROOT, "[%d,%d,%d,%d,%s,%s,%.5f,%.5f,%d]", px, x, z, water ? 1 : 0, p[0], p[1],
+                                light.light(p[0], p[1], px > 1 ? Math.max(1f / px, 0.09f) : 0), light.shade(p[0], p[1]), view[1]));
                         first = false;
                     }
                 }
             }
         }
+        out.append("],\"suns\":[");
+        for (int t = 0; t < 24; t++) out.append(t == 0 ? "" : ",").append(Light.sunStep(t * 1000 + 500));
         out.append("],\"mesh\":");
         mesh(out, random);
         out.append(",\"veil\":[");

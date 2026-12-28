@@ -1,5 +1,6 @@
 package io.github.josuam.milosmap.share;
 
+import io.github.josuam.milosmap.core.Hidden;
 import io.github.josuam.milosmap.share.core.Pictures;
 import io.github.josuam.milosmap.share.core.Tex;
 import io.github.josuam.milosmap.core.TopView;
@@ -25,9 +26,25 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.resources.Resource;
 import net.minecraft.tags.BlockTags;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.level.EmptyBlockGetter;
+import net.minecraft.world.level.block.WebBlock;
+import net.minecraft.world.level.block.TripWireHookBlock;
+import net.minecraft.world.level.block.SignBlock;
+import net.minecraft.world.level.block.LeverBlock;
+import net.minecraft.world.level.block.FlowerPotBlock;
+import net.minecraft.world.level.block.EntityBlock;
+import net.minecraft.world.level.block.ButtonBlock;
+import net.minecraft.world.level.block.BedBlock;
 import net.minecraft.world.level.block.AbstractBannerBlock;
 import net.minecraft.world.level.block.AbstractChestBlock;
+import net.minecraft.world.level.block.BaseFireBlock;
+import net.minecraft.world.level.block.BaseTorchBlock;
+import net.minecraft.world.level.block.CampfireBlock;
+import net.minecraft.world.level.block.FlowerBedBlock;
+import net.minecraft.world.level.block.LeafLitterBlock;
+import net.minecraft.world.level.block.SugarCaneBlock;
+import net.minecraft.world.level.block.VegetationBlock;
 import net.minecraft.world.level.block.AbstractSkullBlock;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
@@ -51,7 +68,7 @@ import org.joml.Vector3fc;
  * (the game itself, or the mod that owns the block), and they are only used to tell how the block is treated and to find
  * its colour. {@link #drawing} gives the picture for the map's block pictures ({@link PictureExport}). Game thread only.
  */
-final class BlockLooks {
+public final class BlockLooks {
     /** {@code tint} is {@code null} if the block is not tinted; {@code opaque}: nothing below it shows. */
     record Look(Tex texture, BlockTintSource tint, boolean opaque) {}
 
@@ -90,7 +107,8 @@ final class BlockLooks {
         if (state.isAir()) return null;
         // Nothing to see of the block itself (a bubble column, for example): the water in it is still water, not a hole.
         if (state.getRenderShape() == RenderShape.INVISIBLE && !(state.getBlock() instanceof LiquidBlock) && !portal(state)) {
-            return state.getFluidState().is(Fluids.WATER) ? of(mc, Blocks.WATER.defaultBlockState()) : null;
+            if (state.getFluidState().is(Fluids.WATER) && !drawnApart(state)) return of(mc, Blocks.WATER.defaultBlockState());
+            return drawnApart(state) ? byParticle(mc, state) : null;
         }
         TextureAtlasSprite sprite;
         BlockTintSource tint = null;
@@ -112,7 +130,7 @@ final class BlockLooks {
             int tintIndex = quad.materialInfo().tintIndex();
             if (tintIndex >= 0) tint = mc.getBlockColors().getTintSource(state, tintIndex);
             boolean leaves = state.is(BlockTags.LEAVES);
-            flags = (state.canOcclude() || leaves ? Tex.OPAQUE : 0) | (leaves ? Tex.LEAVES : 0);
+            flags = ((state.canOcclude() || leaves) && !hideable(state) ? Tex.OPAQUE : 0) | (leaves ? Tex.LEAVES : 0);
         }
         Tex texture = texture(mc, state, flags, picture(mc, sprite.contents().name()));
         return new Look(texture, tint, (flags & (Tex.OPAQUE | Tex.LEAVES)) != 0);
@@ -122,11 +140,76 @@ final class BlockLooks {
      * Chests, shulker boxes, banners, heads, pots and the like are drawn by the game in its own way: their model has no faces,
      * only the texture of the crumbs that fly when they break. They are shown with that one.
      */
+    /** Das Bild, das für einen Block ohne eigene Flächen steht: seine Krümel, bei Betten und Bannern ihre Wolle. */
+    public static Identifier stand(Minecraft mc, BlockState state) {
+        DyeColor colour = state.getBlock() instanceof BedBlock bed ? bed.getColor() : state.getBlock() instanceof AbstractBannerBlock banner ? banner.getColor() : null;
+        if (colour != null) return Identifier.withDefaultNamespace("block/" + colour.getSerializedName() + "_wool");
+        return mc.getModelManager().getBlockStateModelSet().get(state).particleMaterial().sprite().contents().name();
+    }
+
     private Look byParticle(Minecraft mc, BlockState state) {
-        TextureAtlasSprite sprite = mc.getModelManager().getBlockStateModelSet().get(state).particleMaterial().sprite();
-        Pictures.Square picture = picture(mc, sprite.contents().name());
+        Identifier name = stand(mc, state);
+        Pictures.Square picture = picture(mc, name);
         if (picture == MISSING) return null;
-        return new Look(texture(mc, state, Tex.OPAQUE, picture), null, true);
+        boolean opaque = !hideable(state);
+        return new Look(texture(mc, state, opaque ? Tex.OPAQUE : 0, picture), null, opaque);
+    }
+
+    /**
+     * Blöcke, die das Spiel auf eigene Weise zeichnet (Truhen, Betten, Schilder, Banner, Köpfe): Ihr Blockmodell ist leer, zu sehen sind sie
+     * trotzdem.
+     */
+    public static boolean drawnApart(BlockState state) {
+        Block block = state.getBlock();
+        return block != Blocks.BARRIER && block != Blocks.LIGHT && block != Blocks.STRUCTURE_VOID && block != Blocks.MOVING_PISTON
+                && block instanceof EntityBlock && !portal(state) && !state.getShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO).isEmpty();
+    }
+
+    /** Ohne Kollision und doch mit fester Form: steht als Quader in den Säulen. */
+    static boolean shaped(BlockState state) {
+        Block block = state.getBlock();
+        return block instanceof SignBlock || block instanceof AbstractBannerBlock || block instanceof ButtonBlock || block instanceof LeverBlock
+                || block instanceof TripWireHookBlock;
+    }
+
+    /**
+     * Kleinzeug, das auf der räumlichen Karte als gekreuzte Flächen steht ({@link io.github.josuam.milosmap.core.Pillars#CROSS}), auch Gräser
+     * und Farne. Blütenteppiche und Laubstreu liegen wirklich flach und bleiben im flachen Bild.
+     */
+    static boolean crossed(BlockState state) {
+        Block block = state.getBlock();
+        if (block instanceof FlowerBedBlock || block instanceof LeafLitterBlock || !state.getFluidState().isEmpty()) return false;
+        return (block instanceof VegetationBlock || block instanceof SugarCaneBlock || block instanceof BaseTorchBlock || block instanceof BaseFireBlock
+                || block instanceof WebBlock) && state.getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO).isEmpty();
+    }
+
+    /** Über den Quadern steht noch etwas als gekreuzte Flächen: die Flamme eines Lagerfeuers oder die Pflanze im Blumentopf. */
+    static boolean flames(BlockState state) {
+        if (state.getBlock() instanceof FlowerPotBlock pot) return pot.getPotted() != Blocks.AIR;
+        return state.getBlock() instanceof CampfireBlock && state.getValue(CampfireBlock.LIT);
+    }
+
+    /** Die Textur der gekreuzten Flächen: bei Pflanzen und Fackeln ihre eigene (auch ihre Krümel), beim Lagerfeuer die Flamme. */
+    public static Identifier crossTexture(Minecraft mc, BlockState state) {
+        if (state.getBlock() instanceof CampfireBlock) {
+            return Identifier.withDefaultNamespace(state.getBlock() == Blocks.SOUL_CAMPFIRE ? "block/soul_campfire_fire" : "block/campfire_fire");
+        }
+        if (state.getBlock() instanceof FlowerPotBlock pot) state = pot.getPotted().defaultBlockState();
+        return mc.getModelManager().getBlockStateModelSet().get(state).particleMaterial().sprite().contents().name();
+    }
+
+    /**
+     * Das Bild der gekreuzten Flächen für die Webkarte, {@code null}: keine. Deckende Bildpunkte mit Biomfarbe tragen die Marke der Seitenbilder
+     * ({@link TopView#TINTED}).
+     */
+    Drawing cross(Minecraft mc, BlockState state) {
+        if (!crossed(state) && !flames(state) || of(mc, state) == null) return null;
+        Pictures.Square picture = picture(mc, crossTexture(mc, state));
+        if (picture == MISSING) return null;
+        int mark = (crossed(state) && of(mc, state).tint() != null ? TopView.TINTED : 255) << 24;
+        int[] argb = new int[picture.size() * picture.size()]; // das erste Bild einer Animation
+        for (int i = 0; i < argb.length; i++) argb[i] = (picture.argb()[i] >>> 24) < 128 ? 0 : mark | picture.argb()[i] & 0xFFFFFF;
+        return new Drawing(argb, picture.size());
     }
 
     private static boolean portal(BlockState state) {
@@ -193,7 +276,12 @@ final class BlockLooks {
     /** Die Südseite eines festen Blocks für die Blockseiten der Karte ({@link TopView#side}); {@code null}: keine oder wie oben. */
     Drawing side(Minecraft mc, BlockState state) {
         Look look = of(mc, state);
-        if (look == null || (look.texture().flags() & (Tex.OPAQUE | Tex.LEAVES)) != Tex.OPAQUE || state.getBlock() instanceof LiquidBlock) return null;
+        // Lagerfeuer: In der räumlichen Ansicht zeigen die Scheite das Partikelbild, die Webkarte braucht es darum auch.
+        if (look != null && state.getBlock() instanceof CampfireBlock) {
+            Pictures.Square log = picture(mc, mc.getModelManager().getBlockStateModelSet().get(state).particleMaterial().sprite().contents().name());
+            return log == MISSING ? null : new Drawing(Arrays.copyOf(log.argb(), log.size() * log.size()), log.size());
+        }
+        if (look == null || (look.texture().flags() & (Tex.OPAQUE | Tex.LEAVES)) != Tex.OPAQUE && !(hideable(state) && state.canOcclude()) || state.getBlock() instanceof LiquidBlock) return null;
         int[] argb = TopView.side(model(mc, state).faces());
         if (argb == null || Arrays.equals(argb, drawing(look.texture()).argb())) return null;
         return new Drawing(argb, (int) Math.round(Math.sqrt(argb.length)));
@@ -233,6 +321,11 @@ final class BlockLooks {
         return new Model(faces, tint);
     }
 
+    /** Ausblendbare Blöcke decken nie, damit der Boden darunter mitgeschickt wird. */
+    private static boolean hideable(BlockState state) {
+        return Hidden.Group.of(BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString()) != null;
+    }
+
     private Look fromAbove(Minecraft mc, BlockState state) {
         Model model = model(mc, state);
         BlockTintSource tint = model.tint();
@@ -241,7 +334,7 @@ final class BlockLooks {
         int[] argb = view.argb();
         boolean opaque = Arrays.stream(argb).allMatch(c -> (c >>> 24) == 255);
         Tex texture = texture(mc, state, opaque ? Tex.OPAQUE : 0, new Pictures.Square(argb, view.size()));
-        return new Look(texture, view.tinted() ? tint : null, opaque);
+        return new Look(texture, view.tinted() ? tint : null, opaque && !hideable(state));
     }
 
     private static float exact(float uv) {

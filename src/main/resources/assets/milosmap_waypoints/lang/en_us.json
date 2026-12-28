@@ -114,5 +114,13 @@
   "milosmap_waypoints.lifetime.warn": "When the time is up, the set and its points are removed. The points stay in the history.",
   "milosmap_waypoints.lifetime.warn_shared": "When the time is up, the set and its points are removed for everyone.",
   "milosmap_waypoints.key_set_unbound": "Shortcut opens this set (no key)",
-  "milosmap_waypoints.people_heading": "Click a player to jump to their base"
+  "milosmap_waypoints.people_heading": "Click a player to jump to their base",
+  "milosmap_waypoints.symbol_search": "Search block or item",
+  "milosmap_waypoints.symbol_name.farm_auto": "Auto farm",
+  "milosmap_waypoints.symbol_name.farm": "Farm",
+  "milosmap_waypoints.symbol_name.dorf": "Village",
+  "milosmap_waypoints.symbol_name.end": "End",
+  "milosmap_waypoints.category.farm": "Farm",
+  "milosmap_waypoints.category.struktur": "Structure",
+  "milosmap_waypoints.category.portal": "Portal"
 }

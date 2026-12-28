@@ -37,8 +37,17 @@ public final class SelfTest {
         require(java.nio.file.Files.readString(config.resolve("milos-map-share.properties")).equals("line=1"), "never overwrites");
     }
 
+    private static void rooms() {
+        // Ein Zimmer 7×7 innen, Boden 64, Decke 69, mit offener Tür ins Freie.
+        Room.Walls house = (x, y, z) -> y <= 63 || x >= -1 && x <= 7 && z >= -1 && z <= 7
+                && (y == 69 || y < 69 && (x == -1 || x == 7 || z == -1 || z == 7) && !(x == 3 && z == 7 && y < 66));
+        if (!Integer.valueOf(68).equals(Room.cut(house, 2, 64, 2))) throw new IllegalStateException("The room is cut below its ceiling");
+        if (Room.cut(house, 20, 64, 20) != null) throw new IllegalStateException("No room under the open sky");
+    }
+
     public static void main(String[] args) throws Exception {
         // Sharing first: it ends the program by itself if something fails.
+        rooms();
         PillarsSelfTest.run(Files.createTempDirectory("milosmap-saeulen"));
         io.github.josuam.milosmap.share.core.SelfTest.main(args);
         Path folder = Path.of(args.length > 0 ? args[0] : "selftest");

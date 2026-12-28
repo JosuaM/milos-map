@@ -1,5 +1,6 @@
 package io.github.josuam.milosmap.tasks;
 
+import io.github.josuam.milosmap.waypoints.Symbols;
 import io.github.josuam.milosmap.Keep;
 import com.google.gson.JsonParseException;
 import com.google.gson.Gson;
@@ -115,7 +116,56 @@ public final class TaskFeature implements Feature {
     private static final Cached<List<Tasks.Task>> TASKS = new Cached<>();
 
     static List<Tasks.Task> tasks() {
-        return TASKS.get(() -> Tasks.list(Members.objects().of("task"), Members.world()), Members.objects().revision(), Members.world());
+        return TASKS.get(() -> {
+            List<JsonObject> all = new java.util.ArrayList<>(Members.objects().of("task"));
+            all.addAll(locals());
+            return Tasks.list(all, Members.world());
+        }, Members.objects().revision(), Members.world(), localRevision, Keep.get(LOCAL).length());
+    }
+
+    /** Private Aufgaben: sie bleiben auf diesem Rechner und gehen nie an den Kartenserver. */
+    private static final String LOCAL = "task.local", LOCAL_ID = "lokal-";
+    private static int localRevision;
+    static final String SYMBOLS = "aufgabensymbol";
+
+    static boolean isPrivate(Tasks.Task t) {
+        return t.id().startsWith(LOCAL_ID);
+    }
+
+    static String newPrivateId() {
+        return LOCAL_ID + java.util.UUID.randomUUID();
+    }
+
+    private static List<JsonObject> locals() {
+        List<JsonObject> list = new java.util.ArrayList<>();
+        try {
+            String kept = Keep.get(LOCAL);
+            if (!kept.isEmpty()) for (var e : com.google.gson.JsonParser.parseString(kept).getAsJsonArray()) list.add(e.getAsJsonObject());
+        } catch (RuntimeException e) {
+            MilosMapClient.LOG.warn("Cannot read the private tasks: {}", e.toString());
+        }
+        return list;
+    }
+
+    /** Legt eine private Aufgabe an oder ersetzt sie; {@code changed == null}: löscht sie. */
+    static void keepPrivate(String id, JsonObject changed) {
+        com.google.gson.JsonArray all = new com.google.gson.JsonArray();
+        boolean found = false;
+        for (JsonObject old : locals()) {
+            if (!old.get("id").getAsString().equals(id)) all.add(old);
+            else {
+                found = true;
+                if (changed != null) all.add(changed);
+            }
+        }
+        if (!found && changed != null) all.add(changed);
+        Keep.put(LOCAL, all.isEmpty() ? "" : all.toString());
+        localRevision++;
+    }
+
+    static String icon(Tasks.Task t) {
+        JsonObject data = t.object().getAsJsonObject("daten");
+        return data.has("icon") && data.get("icon").isJsonPrimitive() ? data.get("icon").getAsString() : Keep.get("task.icon." + t.id());
     }
 
     private static final Cached<Optional<Tasks.Event>> RUNNING = new Cached<>();
@@ -179,6 +229,13 @@ public final class TaskFeature implements Feature {
     }
 
     static void check(Tasks.Task task, Runnable done, Consumer<Component> failed) {
+        if (isPrivate(task)) {
+            JsonObject changed = task.object().deepCopy();
+            changed.getAsJsonObject("daten").addProperty("status", task.status().equals(Tasks.DONE) ? Tasks.OPEN : Tasks.DONE);
+            keepPrivate(task.id(), changed);
+            done.run();
+            return;
+        }
         JsonObject request = Requests.request("abhaken", "task", task.object());
         JsonObject data = new JsonObject();
         data.addProperty("erledigt", !task.status().equals(Tasks.DONE));
@@ -376,6 +433,15 @@ public final class TaskFeature implements Feature {
         g.pose().popMatrix();
     }
 
+    /** Eine Aufgabe mit eigenem Symbol: der gelbe (übernommen: grüne) Kasten zeigt, dass es eine Aufgabe ist. */
+    private static void symbolMarker(GuiGraphicsExtractor g, MapView view, int blockX, int blockZ, String symbol, boolean marked, int rim) {
+        int x = (int) Math.round(view.screenX(blockX + 0.5)), y = (int) Math.round(view.screenZ(blockZ + 0.5));
+        if (x < -10 || y < -10 || x > view.width() + 10 || y > view.height() + 10) return;
+        g.fill(x - 8, y - 8, x + 8, y + 8, marked ? GuiStyle.WHITE : rim);
+        g.fill(x - 7, y - 7, x + 7, y + 7, 0xFF202020);
+        Symbols.draw(g, symbol, x - 6, y - 6, 12);
+    }
+
     @Override
     public void draw(GuiGraphicsExtractor g, MapView view, int mouseX, int mouseY) {
         if (Members.role() == null) return;
@@ -391,8 +457,10 @@ public final class TaskFeature implements Feature {
         if (option("taskLayer", true)) {
             for (Tasks.Task t : tasks()) {
                 if (!onMap(t, view)) continue;
-                marker(g, view, t.place()[0], t.place()[1], t.status().equals(Tasks.DONE) ? "check" : "tasks",
-                        hovered != null && hovered.id().equals(t.id()) || selected.equals(t.id()), color(t));
+                boolean marked = hovered != null && hovered.id().equals(t.id()) || selected.equals(t.id());
+                String symbol = icon(t);
+                if (!t.status().equals(Tasks.DONE) && Symbols.has(symbol)) symbolMarker(g, view, t.place()[0], t.place()[1], symbol, marked, color(t));
+                else marker(g, view, t.place()[0], t.place()[1], t.status().equals(Tasks.DONE) ? "check" : "tasks", marked, color(t));
                 workers(g, view, t);
             }
         }

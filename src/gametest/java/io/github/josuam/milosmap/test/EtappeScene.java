@@ -157,7 +157,7 @@ final class EtappeScene {
         String village = "'x':" + (pos[0] + 20) + ",'z':" + (pos[1] - 10);
         ctx.runOnClient(mc -> {
             Members.welcomeForTest(new Sender.Welcome(true, new JsonArray(), 1, "besitzer", true, 0, false,
-                    Set.of("aufgabenfelder", "gruppen", "fotos", "wegpunktbilder")));
+                    Set.of("aufgabenfelder", "aufgabensymbol", "gruppen", "fotos", "wegpunktbilder")));
             access(new Members.Access("s26", "test"));
             Requests.useServer(request -> {
                 JsonObject answer = new JsonObject();
@@ -191,6 +191,31 @@ final class EtappeScene {
                 .anyMatch(board -> board.press("info_details")), "no info board"));
         ctx.waitTicks(10);
         ctx.takeScreenshot("etappe-9-infotafel-mehr");
+        ctx.setScreen(() -> null);
+
+        // Aufgaben: Symbol auf der Karte, Formular wie beim Wegpunkt, Liste am Inventar mit Rückfrage.
+        ctx.runOnClient(mc -> object("auf2", "task", "'welt':1,'dimension':'overworld','ort':{'x':" + (pos[0] - 8) + ",'y':64,'z':" + (pos[1] - 8)
+                + "},'daten':{'titel':'Eisenfarm bauen','status':'offen','icon':'mc-iron_block','beschreibung':'Hinter dem Lager, mit Trichtern und zwei Kisten.'}"));
+        open(ctx, "tasks");
+        ctx.takeScreenshot("etappe-aufgabe-1-liste");
+        press(ctx, "task_new");
+        ctx.takeScreenshot("etappe-aufgabe-2-formular");
+        press(ctx, "task_symbol");
+        ctx.getInput().typeChars("");
+        ctx.takeScreenshot("etappe-aufgabe-3-symbole");
+        press(ctx, "task_cancel");
+        ctx.setScreen(() -> null);
+        ctx.setScreen(MapScreen::new);
+        ctx.waitTicks(20);
+        ctx.takeScreenshot("etappe-aufgabe-3b-karte");
+        ctx.setScreen(() -> null);
+        ctx.runOnClient(mc -> object("ev1", "event", "'daten':{'name':'XP Event','zustand':'aktiv'}"));
+        ctx.setScreen(() -> new net.minecraft.client.gui.screens.inventory.InventoryScreen(net.minecraft.client.Minecraft.getInstance().player));
+        ctx.waitTicks(10);
+        double[] row = ctx.computeOnClient(mc -> new double[] {mc.getWindow().getGuiScaledWidth() / 2.0 - 140, mc.getWindow().getGuiScaledHeight() / 2.0});
+        cursor(ctx, row[0], row[1]);
+        ctx.waitTicks(5);
+        ctx.takeScreenshot("etappe-aufgabe-4-inventar");
         ctx.setScreen(() -> null);
 
         open(ctx, "waypoints");

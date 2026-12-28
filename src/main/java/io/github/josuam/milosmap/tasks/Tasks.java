@@ -64,7 +64,7 @@ public final class Tasks {
     public record Claimer(String id, String name) {}
 
     /** Kategorien und Bauarten, wie der Kartenserver sie nennt; {@code ""}: keine. */
-    public static final List<String> CATEGORIES = List.of("", "ressourcen", "bauen");
+    public static final List<String> CATEGORIES = List.of("", "ressourcen", "bauen", "erkunden", "farm");
     public static final List<String> BUILDS = List.of("frei", "vorlage", "schematic");
     /** Höchstens so viele Personen lassen sich einstellen; darüber steht „unbegrenzt“ (0). */
     public static final int SLOTS = 10, TEMPLATE = 80, NOTES = 500;

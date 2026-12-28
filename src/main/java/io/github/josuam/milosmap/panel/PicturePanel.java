@@ -204,21 +204,21 @@ public final class PicturePanel extends PanelTab {
             String words = problem.getString();
             panel.paragraph(() -> words, () -> BAD, Math.max(1, panel.wrap(words, INNER).size()));
         }
+        // Xaero nur anbieten, wenn es von diesem Server eine Karte von ihm gibt.
+        if (xaeroMaps == null) xaeroMaps = MilosMapClient.xaeroMaps();
+        List<XaeroImport.XaeroMap> maps = xaeroMaps;
+        if (maps.isEmpty()) return;
         panel.gap(4);
         panel.button("import", "import", XaeroUpload.possible() ? "milos_map.xaero.sync" : "milos_map.xaero.button",
                 MilosMapClient::startXaeroImport, null);
-        if (xaeroMaps == null) xaeroMaps = MilosMapClient.xaeroMaps();
-        List<XaeroImport.XaeroMap> maps = xaeroMaps;
-        if (!maps.isEmpty()) {
-            String chosen = Settings.xaeroMap.isEmpty() ? SidePanel.text("milos_map.xaero.map_auto") : Settings.xaeroMap;
-            panel.button("xaero_map", null, SidePanel.text("milos_map.xaero.map", chosen), () -> {
-                int next = 0;
-                for (int i = 0; i < maps.size(); i++) if (maps.get(i).name().equals(Settings.xaeroMap)) next = i + 1;
-                Settings.xaeroMap = next < maps.size() ? maps.get(next).name() : "";
-                Settings.save();
-                panel.screen().rebuild();
-            });
-        }
+        String chosen = Settings.xaeroMap.isEmpty() ? SidePanel.text("milos_map.xaero.map_auto") : Settings.xaeroMap;
+        panel.button("xaero_map", null, SidePanel.text("milos_map.xaero.map", chosen), () -> {
+            int next = 0;
+            for (int i = 0; i < maps.size(); i++) if (maps.get(i).name().equals(Settings.xaeroMap)) next = i + 1;
+            Settings.xaeroMap = next < maps.size() ? maps.get(next).name() : "";
+            Settings.save();
+            panel.screen().rebuild();
+        });
     }
 
     private void area(Settings.Preset p) {

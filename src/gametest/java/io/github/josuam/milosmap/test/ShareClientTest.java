@@ -272,8 +272,9 @@ public class ShareClientTest implements FabricClientGameTest {
             if (!live) {
                 // What the game draws in its own way is on the map too, and water stays water.
                 ctx.runOnClient(mc -> {
-                    seen(mc, Blocks.CHEST, "1:minecraft:chest");
-                    seen(mc, Blocks.SHULKER_BOX, "1:minecraft:shulker_box");
+                    // Ausblendbare Blöcke decken nie, damit der Boden darunter mitkommt.
+                    seen(mc, Blocks.CHEST, "0:minecraft:chest");
+                    seen(mc, Blocks.SHULKER_BOX, "0:minecraft:shulker_box");
                     seen(mc, Blocks.DECORATED_POT, "1:minecraft:decorated_pot");
                     seen(mc, Blocks.END_PORTAL, "1:minecraft:end_portal");
                     seen(mc, Blocks.BUBBLE_COLUMN, "2:minecraft:water");

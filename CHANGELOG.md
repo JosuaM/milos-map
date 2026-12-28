@@ -1,5 +1,17 @@
 # Änderungen
 
+## 0.55.0
+**Großes Update**
+
+- Räume und Höhlen, die du siehst, kommen wieder auf die gemeinsame Karte. Sehen können sie nur Mitglieder; die Webseite zeigt ihnen dasselbe wie die Mod.
+- Der Xaero-Import übernimmt auch Höhlen. Wer schon importiert hat, drückt einmal „Mit Xaero synchronisieren“.
+- Nah herangezoomt stehen Pflanzen, Fackeln, Zäune, Lagerfeuer, Truhen, Betten, Banner und Schilder räumlich da.
+- Aufgaben legst du wie Wegpunkte an: mit Höhe, geteilt oder privat, Art und Symbol aus jedem Block oder Gegenstand. Die Liste am Inventar sieht aus wie auf der Karte.
+- Der Höhenregler zeigt deine Höhe, und der Schnitt kann dir folgen. Ungesehenes bleibt schwarz.
+- Neuer Schalter „3D-Optik“. Die Karte sieht aus wie dein Ressourcenpaket.
+- Server und Kartenbesitzer können Truhen, Schilder, Banner, Köpfe, Schalter oder Erze ausblenden.
+- Vulkane und andere offene Krater sehen beim Aufschneiden richtig aus, herausgezoomt ist die Karte schärfer.
+
 ## 0.54.0
 **Großes Update**
 

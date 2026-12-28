@@ -291,6 +291,18 @@ public final class SidePanel {
         }, at -> { if (active == null || active.getAsBoolean()) action.run(); }, false, tip));
     }
 
+    /** Zurück links, Speichern rechts in Grün: in jedem Formular gleich, in einer Zeile. */
+    public void saveRow(String backId, Runnable back, String saveId, String saveKey, Runnable save, BooleanSupplier active) {
+        halfButton(backId, "back", "milos_map.panel.back", back, null, false);
+        content.add(new Element(saveId, x(PAD + INNER / 2 + 2), y, INNER / 2 - 2, ROW, (g, left, top, w, hovered) -> {
+            boolean on = active == null || active.getAsBoolean();
+            GuiStyle.button(g, left, top, w, ROW, hovered, on);
+            if (on) g.fill(left + 1, top + 1, left + w - 1, top + ROW - 1, hovered ? 0xB032B04A : 0xB0207A32);
+            label(g, "check", text(saveKey), left, top, w, on ? WHITE : 0xFF606060);
+        }, at -> { if (active == null || active.getAsBoolean()) save.run(); }, false, null));
+        y += ROW + GAP;
+    }
+
     /** One of two buttons next to each other, the chosen one marked; the caller advances with {@link #gap} after the pair. */
     public void choice(String id, String key, boolean chosen, Runnable action, boolean right) {
         content.add(new Element(id, x(right ? PAD + INNER / 2 + 1 : PAD), y, INNER / 2 - 1, ROW, (g, left, top, w, hovered) -> {

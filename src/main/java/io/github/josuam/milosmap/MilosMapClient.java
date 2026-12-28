@@ -12,6 +12,7 @@ import io.github.josuam.milosmap.core.Region;
 import io.github.josuam.milosmap.core.Worlds;
 import io.github.josuam.milosmap.biome.Biomes;
 import io.github.josuam.milosmap.share.PillarWatcher;
+import io.github.josuam.milosmap.core.XaeroCaves;
 import io.github.josuam.milosmap.core.XaeroImport;
 import io.github.josuam.milosmap.share.XaeroUpload;
 import io.github.josuam.milosmap.commands.Commands;
@@ -74,7 +75,7 @@ public final class MilosMapClient implements ClientModInitializer {
 
     /** One tick = 1/20 s; the map is saved in the background every 30 seconds. */
     private static final int SAVE_INTERVAL_TICKS = 600;
-    private static final int MAX_TILES_IN_MEMORY = 24;
+    private static final int MAX_TILES_IN_MEMORY = 12;
 
     private static volatile MapStore store;
     private static volatile ChunkScanner scanner;
@@ -289,7 +290,8 @@ public final class MilosMapClient implements ClientModInitializer {
         if (MinimapSettings.on() && MinimapSettings.caves() && cutAllowed()) {
             Minecraft mc = Minecraft.getInstance();
             if (CaveWatcher.underground(mc)) {
-                int y = mc.player.getBlockY() + SharedMap.ABOVE_FEET;
+                Integer room = HeightFollow.height(mc);
+                int y = room != null ? room : mc.player.getBlockY() + SharedMap.ABOVE_FEET;
                 // Nicht bei jeder Stufe neu: Jede Höhe hat eigene Kacheln.
                 if (Math.abs(y - nearCutY) >= 3) nearCutY = y;
                 return Names.CUT + nearCutY;
@@ -423,6 +425,9 @@ public final class MilosMapClient implements ClientModInitializer {
         }
     }
 
+    /** Die echten Blöcke für 3D und Schnitt wurden im letzten Tick gesammelt. */
+    private static boolean collected = true;
+
     private static void tick(Minecraft mc) {
         boolean recorded = recording;
         recording = false; // erst wieder, wenn dieser Tick bis zur Aufnahme kommt
@@ -469,6 +474,7 @@ public final class MilosMapClient implements ClientModInitializer {
         if (!prepare(mc, level)) return;
         XaeroTables.tick(mc, level, store);
         if (pillarLooks != null) pillarLooks.tick(mc);
+        PackLooks.tick(mc, store);
         // Mini: die Karte bleibt offen zum Ansehen, aufgezeichnet und vorbereitet wird nichts.
         if (Settings.mini) return;
         if (!recorded) {
@@ -477,7 +483,13 @@ public final class MilosMapClient implements ClientModInitializer {
         }
         recording = true;
         scanner.tick(mc, level);
-        PillarWatcher.tick(mc, level, store);
+        // Ohne 3D-Optik wird nichts gesammelt; wieder an, wird alles Geladene nachgeholt.
+        if (!Settings.relief()) collected = false;
+        else {
+            if (!collected) PillarWatcher.missedSome(mc);
+            collected = true;
+            PillarWatcher.tick(mc, level, store);
+        }
         if (++ticks % SAVE_INTERVAL_TICKS == 0) {
             MapStore s = store;
             ChunkTimes t = times;
@@ -700,7 +712,19 @@ public final class MilosMapClient implements ClientModInitializer {
                         // Also ends when you leave the world: after joining again the game has its own copy of the map.
                         @Override public boolean cancelled() { return renderCancelled || store != s; }
                 });
-                renderStatus = Component.translatable("milos_map.xaero.done", result.chunks());
+                int caves = 0;
+                if (!renderCancelled && store == s && !ServerRules.caveBlocked(false)) {
+                    caves = XaeroCaves.run(s, profiles, Settings.xaeroMap, PillarWatcher::cells, new XaeroImport.Listener() {
+                        @Override public void report(int done, int total, String text) {
+                            renderProgress = total == 0 ? 0 : done / (double) total;
+                            renderStatus = Component.translatable("milos_map.xaero.caves", done, total);
+                        }
+                        @Override public boolean cancelled() { return renderCancelled || store != s || ServerRules.caveBlocked(false); }
+                    });
+                    Minecraft.getInstance().execute(PillarWatcher::imported);
+                }
+                renderStatus = caves == 0 ? Component.translatable("milos_map.xaero.done", result.chunks())
+                        : Component.translatable("milos_map.xaero.done_caves", result.chunks(), caves);
                 MapTextures.discardAll();
                 // Verbunden: was aus Xaero stammt und auf der gemeinsamen Karte fehlt, geht auch dorthin.
                 if (!renderCancelled && store == s) Minecraft.getInstance().execute(() -> XaeroUpload.afterImport(s, profiles));

@@ -4,7 +4,9 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.mojang.blaze3d.platform.NativeImage;
+import io.github.josuam.milosmap.Icons;
 import io.github.josuam.milosmap.MapPictures;
+import io.github.josuam.milosmap.SidePanel;
 import io.github.josuam.milosmap.MilosMapClient;
 import io.github.josuam.milosmap.core.MapStore;
 import io.github.josuam.milosmap.share.ShareClient;
@@ -16,9 +18,13 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.item.ItemStack;
 
 /**
  * Die eigenen Wegpunkt-Symbole der verbundenen Karte. Ein Punkt trägt nur ein Wort ({@code icon}, etwa {@code dorf}); die
@@ -52,19 +58,71 @@ public final class Symbols {
     public static int revision() { return revision; }
 
     public static boolean has(String key) {
-        return key != null && LOADED.containsKey(key);
+        return key != null && (LOADED.containsKey(key) || key.equals(AUTO) || !stack(key).isEmpty());
+    }
+
+    /** Die automatische Farm: ein Zahnrad. */
+    private static final String AUTO = "farm_auto";
+    /** Feste Symbole, die es auch ohne die Webseite gibt. */
+    private static final Map<String, String> BUILT_IN = Map.of("dorf", "bell", "end", "ender_eye", "farm", "wheat");
+    /** Blöcke und Gegenstände als Symbol: {@code mc-<id>}. */
+    public static final String ITEM = "mc-";
+    private static final Map<String, ItemStack> STACKS = new HashMap<>();
+
+    private static ItemStack stack(String key) {
+        return STACKS.computeIfAbsent(key, k -> {
+            String path = k.startsWith(ITEM) ? k.substring(ITEM.length()) : BUILT_IN.get(k);
+            Identifier id = path == null ? null : Identifier.tryParse("minecraft:" + path);
+            return id == null ? ItemStack.EMPTY : BuiltInRegistries.ITEM.getOptional(id).map(ItemStack::new).orElse(ItemStack.EMPTY);
+        });
+    }
+
+    public static String name(String key) {
+        if (key.startsWith(ITEM) && !stack(key).isEmpty()) return stack(key).getHoverName().getString();
+        String lang = "milosmap_waypoints.symbol_name." + key;
+        String words = SidePanel.text(lang);
+        if (!words.equals(lang)) return words;
+        return key.isEmpty() ? "" : Character.toUpperCase(key.charAt(0)) + key.substring(1);
+    }
+
+    /** Blöcke und Gegenstände, deren ID oder Name das Getippte enthält; Anfangstreffer zuerst. */
+    static List<String> search(String typed, int most) {
+        String query = typed.strip().toLowerCase(Locale.ROOT);
+        if (query.isEmpty()) return List.of();
+        List<String> first = new ArrayList<>(), then = new ArrayList<>();
+        for (var item : BuiltInRegistries.ITEM) {
+            String path = BuiltInRegistries.ITEM.getKey(item).getPath();
+            if (path.equals("air") || ITEM.length() + path.length() > 40) continue;
+            String words = new ItemStack(item).getHoverName().getString().toLowerCase(Locale.ROOT);
+            if (words.startsWith(query) || path.startsWith(query.replace(' ', '_'))) first.add(ITEM + path);
+            else if (words.contains(query) || path.contains(query.replace(' ', '_'))) then.add(ITEM + path);
+            if (first.size() >= most) break;
+        }
+        first.addAll(then);
+        return first.size() > most ? first.subList(0, most) : first;
     }
 
     /** Die Namen aller geladenen Symbole, sortiert. */
     public static List<String> keys() {
-        List<String> keys = new ArrayList<>(LOADED.keySet());
-        keys.sort(null);
+        java.util.Set<String> all = new java.util.TreeSet<>(LOADED.keySet());
+        all.addAll(BUILT_IN.keySet());
+        all.add(AUTO);
+        List<String> keys = new ArrayList<>(all);
         return keys;
     }
 
-    static void draw(GuiGraphicsExtractor g, String key, int x, int y, int size) {
+    public static void draw(GuiGraphicsExtractor g, String key, int x, int y, int size) {
         MapPictures.Picture picture = LOADED.get(key);
-        if (picture != null) picture.draw(g, x, y, size, size);
+        if (picture != null) {
+            picture.draw(g, x, y, size, size);
+            return;
+        }
+        g.pose().pushMatrix();
+        g.pose().translate(x, y);
+        g.pose().scale(size / (float) (key.equals(AUTO) ? Icons.SIZE : 16), size / (float) (key.equals(AUTO) ? Icons.SIZE : 16));
+        if (key.equals(AUTO)) Icons.draw(g, "settings", 0, 0);
+        else g.item(stack(key), 0, 0);
+        g.pose().popMatrix();
     }
 
     /** Je Sekunde: eine andere Karte oder Quelle lädt neu. */

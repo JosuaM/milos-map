@@ -1,0 +1,227 @@
+package io.github.josuam.milosmap.core;
+
+import io.github.josuam.milosmap.core.Pillars.Cell;
+import io.github.josuam.milosmap.core.Pillars.Chunk;
+import io.github.josuam.milosmap.core.Pillars.Run;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+
+/**
+ * Übernimmt die Höhlenschichten aus Xaeros Weltkarte in die eigenen Blocksäulen ({@link PillarStore}, Art innen). Xaero kennt je Säule und
+ * Schicht nur den ersten Boden unter der Höhe, auf der seine Höhlenansicht stand: keine Wände und keine Decken. Was die Mod oder der
+ * Kartenserver dort schon gesehen haben, bleibt. Xaeros Dateien werden nur gelesen.
+ */
+public final class XaeroCaves {
+    private static final String DONE = "xaero-caves.txt", SURFACE = "minecraft_overworld", DIM = "overworld";
+    /** Boden unter einer Baumkrone ist keine Höhle. */
+    private static final int CROWN = 24;
+    /** So nah an einem bekannten Block derselben Säule ist es derselbe Boden, nur von einem anderen Tag. */
+    private static final int SAME = 4;
+
+    /** Die Blockarten zu Xaeros Namen; im Spiel aus dessen Modellen. */
+    public interface Blocks {
+        Map<String, Cell> of(Set<String> names);
+    }
+
+    private XaeroCaves() {}
+
+    /** Zurück: wie viele Chunks etwas dazubekamen. */
+    public static int run(MapStore store, Path profiles, String chosen, Blocks blocks, XaeroImport.Listener listener) throws IOException {
+        Map<String, List<Path>> regions = XaeroImport.caveFiles(store, store.root().getFileName().toString(), profiles, chosen);
+        Path doneFile = store.root().resolve(DONE);
+        Set<String> done = new HashSet<>(Files.isRegularFile(doneFile) ? Files.readAllLines(doneFile, StandardCharsets.UTF_8) : List.of());
+        Map<String, Integer> tints = regions.isEmpty() ? Map.of() : XaeroImport.tintColors(store);
+        Map<String, Cell> cells = new HashMap<>();
+        int number = 0, added = 0;
+        for (var region : regions.entrySet()) {
+            if (listener.cancelled()) break;
+            listener.report(number++, regions.size(), added + " chunks");
+            List<String> marks = new ArrayList<>();
+            for (Path file : region.getValue()) marks.add(file + "\t" + XaeroImport.modified(file));
+            if (done.containsAll(marks)) continue;
+            String[] at = region.getKey().split("_");
+            added += region(store, region.getValue(), Integer.parseInt(at[0]), Integer.parseInt(at[1]), blocks, cells, tints);
+            store.pillars.save();
+            marks.removeIf(done::contains);
+            Files.write(doneFile, marks, StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+        }
+        return added;
+    }
+
+    private static int region(MapStore store, List<Path> files, int rx, int rz, Blocks blocks, Map<String, Cell> cells, Map<String, Integer> tints) {
+        Region own = store.readRegion(SURFACE, rx, rz), shared = store.readRegion(MapStore.sharedLayer(SURFACE), rx, rz);
+        Map<Long, List<TreeMap<Integer, XaeroImport.Column>>> chunks = new HashMap<>();
+        for (Path file : files) { // das Neueste zuerst: Es gilt, wo zwei Schichten denselben Boden kennen
+            Map<Long, List<TreeMap<Integer, XaeroImport.Column>>> here = new HashMap<>();
+            try {
+                XaeroImport.read(file, rx, rz, (x, z, c) -> {
+                    if (c.block() == null || c.block().equals("minecraft:air") || !below(store, own, shared, x, z, c.height())) return;
+                    column(here, x, z).put(c.height(), c);
+                });
+            } catch (IOException | RuntimeException e) {
+                System.err.println("Skipped " + file + ": " + e);
+                continue;
+            }
+            here.forEach((key, columns) -> {
+                List<TreeMap<Integer, XaeroImport.Column>> all = chunks.computeIfAbsent(key, k -> empty());
+                for (int i = 0; i < 256; i++) if (columns.get(i) != null) {
+                    if (all.get(i) == null) all.set(i, new TreeMap<>());
+                    columns.get(i).forEach(all.get(i)::putIfAbsent);
+                }
+            });
+        }
+        Set<String> names = new HashSet<>();
+        for (var columns : chunks.values()) for (var column : columns) if (column != null) for (var c : column.values()) {
+            names.add(c.block());
+            names.addAll(c.overlays());
+        }
+        names.removeAll(cells.keySet());
+        if (!names.isEmpty()) cells.putAll(blocks.of(names));
+        int added = 0;
+        for (var e : chunks.entrySet()) {
+            int cx = (int) (e.getKey() >> 32), cz = e.getKey().intValue();
+            Chunk floors = floors(chunks, cx, cz, cells, tints);
+            Chunk before = Pillars.merge(known(store, true, cx, cz, true), known(store, false, cx, cz, true));
+            Chunk outside = Pillars.merge(known(store, true, cx, cz, false), known(store, false, cx, cz, false));
+            Chunk now = add(before, outside, floors);
+            if (now == before || now.empty()) continue;
+            byte[] packed = Pillars.encode(now);
+            if (packed == null) continue;
+            store.pillars.putImported(DIM, cx, cz, packed);
+            added++;
+        }
+        return added;
+    }
+
+    private static List<TreeMap<Integer, XaeroImport.Column>> empty() { return new ArrayList<>(java.util.Collections.nCopies(256, null)); }
+
+    private static TreeMap<Integer, XaeroImport.Column> column(Map<Long, List<TreeMap<Integer, XaeroImport.Column>>> chunks, int x, int z) {
+        var columns = chunks.computeIfAbsent(ImageRenderer.chunkKey(x >> 4, z >> 4), k -> empty());
+        int i = (x & 15) << 4 | z & 15;
+        if (columns.get(i) == null) columns.set(i, new TreeMap<>());
+        return columns.get(i);
+    }
+
+    private static Chunk known(MapStore store, boolean own, int cx, int cz, boolean inside) {
+        byte[] packed = store.pillars.packed(own, DIM, cx, cz, inside);
+        try {
+            return packed == null ? null : Pillars.decode(packed);
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
+    /** Ob diese Höhe unter der Oberfläche liegt: Auch im Freien hält Xaeros Höhlenansicht den Boden fest, den zeigt schon die Karte. */
+    private static boolean below(MapStore store, Region own, Region shared, int x, int z, int height) {
+        int i = Region.index(x, z), l = Region.LAYERS - 1;
+        Region top = own != null && own.isKnown(i) ? own : shared != null && shared.isKnown(i) ? shared : null;
+        if (top == null) return true;
+        while (l > 0 && top.paletteId[l][i] == 0) l--;
+        int surface = top.height[l][i];
+        if (height >= surface) return false;
+        Palette.Entry entry = store.palette.get(top.paletteId[l][i]);
+        return entry == null || !entry.isLeaves() || surface - height > CROWN;
+    }
+
+    /** Xaeros Böden eines Chunks als Säulen. Frei ist nur, was sicher ist: die Oberseite, und die Seite zu einem Boden, der einen Block tiefer liegt. */
+    private static Chunk floors(Map<Long, List<TreeMap<Integer, XaeroImport.Column>>> chunks, int cx, int cz, Map<String, Cell> cells, Map<String, Integer> tints) {
+        int[][] sides = {{Pillars.NORTH, 0, -1}, {Pillars.EAST, 1, 0}, {Pillars.SOUTH, 0, 1}, {Pillars.WEST, -1, 0}};
+        var columns = chunks.get(ImageRenderer.chunkKey(cx, cz));
+        Run[][] out = new Run[256][];
+        XaeroImport.Column ground = null;
+        for (int i = 0; i < 256; i++) {
+            out[i] = Pillars.NONE;
+            if (columns.get(i) == null) continue;
+            List<Run> runs = new ArrayList<>();
+            int last = Integer.MAX_VALUE;
+            for (var c : columns.get(i).descendingMap().values()) {
+                Cell cell = cells.getOrDefault(c.block(), Cell.AIR);
+                int top = Math.min(c.top(), last - 1);
+                // Wasser und Lava über dem Boden: Nur ihre Oberfläche ist zu sehen.
+                for (String overlay : c.overlays()) {
+                    Cell over = cells.getOrDefault(overlay, Cell.AIR);
+                    if (over.kind() == null || (over.kind().flags() & 2) == 0 || top <= c.height()) continue;
+                    runs.add(new Run(top, 1, over.kind(), Pillars.UP, tint(overlay, c.biome(), over, tints)));
+                    break;
+                }
+                if (c.height() >= last) continue;
+                boolean covers = cell.kind() != null && (cell.kind().flags() & 1) != 0;
+                if (cell.kind() != null) {
+                    int faces = Pillars.UP;
+                    for (int[] s : sides) {
+                        if ((cell.closed() & s[0]) == 0 && cell.kind().boxes().length > 0) { faces |= s[0]; continue; }
+                        int x = (cx << 4 | i >> 4) + s[1], z = (cz << 4 | i & 15) + s[2];
+                        var beside = chunks.get(ImageRenderer.chunkKey(x >> 4, z >> 4));
+                        var floor = beside == null ? null : beside.get((x & 15) << 4 | z & 15);
+                        if (covers && floor != null && floor.containsKey(c.height() - 1) && !floor.containsKey(c.height())) faces |= s[0];
+                    }
+                    runs.add(new Run(c.height(), 1, cell.kind(), faces, tint(c.block(), c.biome(), cell, tints)));
+                    last = c.height();
+                }
+                if (covers) { ground = c; continue; }
+                // Unter Fackel, Schiene und dergleichen hat Xaero nichts gespeichert: dort liegt, was daneben liegt.
+                if (ground != null && Math.abs(ground.height() - c.height() + 1) <= 2) {
+                    Cell under = cells.get(ground.block());
+                    runs.add(new Run(last = c.height() - 1, 1, under.kind(), Pillars.UP, tint(ground.block(), ground.biome(), under, tints)));
+                }
+            }
+            // Zwei Böden dicht übereinander können sich um einen Block überschneiden: Der obere zählt.
+            for (int k = runs.size() - 1; k > 0; k--) if (runs.get(k).top() >= runs.get(k - 1).bottom()) runs.remove(k);
+            out[i] = runs.toArray(Run[]::new);
+        }
+        return new Chunk(out);
+    }
+
+    private static int tint(String state, String biome, Cell cell, Map<String, Integer> tints) {
+        if (!cell.tinted()) return Pillars.UNTINTED;
+        int bracket = state.indexOf('[');
+        String block = bracket < 0 ? state : state.substring(0, bracket);
+        return tints.getOrDefault(block + " " + biome, tints.getOrDefault(block + " minecraft:plains", 0xFFFFFF)) & 0xFCFCFC;
+    }
+
+    /**
+     * {@code before} und dazu die Böden aus {@code floors}, wo niemand hingesehen hat. Hat dort jemand einen Raum mit seiner Decke gesehen (das kann
+     * Xaero nicht), zählt im ganzen Chunk auf diesen 16 Höhen nur das Gesehene; so Gesehenes in {@code floors} bleibt ebenso. Gibt es nichts Neues, kommt {@code before} selbst zurück.
+     */
+    static Chunk add(Chunk before, Chunk outside, Chunk floors) {
+        Set<Integer> seen = rooms(before), own = rooms(floors);
+        Run[][] fresh = new Run[256][];
+        boolean any = false;
+        for (int i = 0; i < 256; i++) {
+            List<Run> keep = new ArrayList<>();
+            for (Run r : floors.columns()[i]) {
+                if (!own.contains(r.top() >> 4) && (seen.contains(r.top() >> 4) || near(before, i, r) || near(outside, i, r))) continue;
+                keep.add(r);
+            }
+            any |= !keep.isEmpty();
+            fresh[i] = keep.toArray(Run[]::new);
+        }
+        return any ? Pillars.merge(before, new Chunk(fresh)) : before == null ? new Chunk(fresh) : before;
+    }
+
+    /** Die Höhen (je 16 Blöcke), auf denen jemand einen Raum mit seiner Decke gesehen hat. */
+    private static Set<Integer> rooms(Chunk chunk) {
+        Set<Integer> seen = new HashSet<>();
+        if (chunk != null) for (Run[] column : chunk.columns()) for (int k = 0; k < column.length; k++) {
+            if ((column[k].faces() & Pillars.DOWN) == 0) continue;
+            int low = k + 1 < column.length ? Math.max(column[k + 1].top(), column[k].bottom() - 32) : column[k].bottom() - 1;
+            for (int s = low >> 4; s <= column[k].bottom() >> 4; s++) seen.add(s);
+        }
+        return seen;
+    }
+
+    private static boolean near(Chunk chunk, int i, Run floor) {
+        if (chunk != null) for (Run r : chunk.columns()[i]) if (r.top() >= floor.top() - SAME && r.bottom() <= floor.top() + SAME) return true;
+        return false;
+    }
+}

@@ -646,6 +646,8 @@ public final class WaypointPanel extends PanelTab {
         return choices;
     }
 
+    private final SymbolPicker symbols = new SymbolPicker();
+
     private void buildForm(SidePanel panel) {
         Form form = this.form;
         Points.Point point = form.spot == null || form.spot.server() == null ? null : Waypoints.point(form.spot.server().id());
@@ -676,13 +678,7 @@ public final class WaypointPanel extends PanelTab {
         cycle(panel, "wp_form_category", Marker.CATEGORIES, form.category, "milosmap_waypoints.category",
                 value -> form.category = value, value -> value.isEmpty() ? SidePanel.text("milosmap_waypoints.category.none")
                         : SidePanel.text("milosmap_waypoints.category." + value), Marker.categoryColor(form.category), "");
-        if (!Symbols.keys().isEmpty()) {
-            List<String> icons = new ArrayList<>(Symbols.keys());
-            icons.addFirst("");
-            if (!icons.contains(form.icon)) icons.add(form.icon);
-            cycle(panel, "wp_form_icon", icons, form.icon, "milosmap_waypoints.symbol", value -> form.icon = value,
-                    value -> value.isEmpty() ? SidePanel.text("milosmap_waypoints.category.none") : value, 0, form.icon);
-        }
+        symbols.build(panel, "wp_form_icon", form.icon, value -> form.icon = value);
         // Mitglieder stehen nur an geteilten Punkten.
         if (point != null || !form.set.startsWith(OwnPoints.PRIVATE)) {
             panel.textBox("milosmap_waypoints.members", form.members, 200, value -> form.members = value);
@@ -690,8 +686,7 @@ public final class WaypointPanel extends PanelTab {
         }
         shownError = Waypoints.error;
         if (shownError != null) panel.note(shownError.getString(), 0xFFFF8080);
-        panel.button("wp_save", "check", "milosmap_waypoints.save", () -> save(panel));
-        panel.button("wp_cancel", "back", "milosmap_waypoints.cancel", () -> close(panel));
+        panel.saveRow("wp_cancel", () -> close(panel), "wp_save", "milosmap_waypoints.save", () -> save(panel), null);
         if (form.spot != null) {
             Waypoints.Spot spot = form.spot;
             panel.divider();

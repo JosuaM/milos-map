@@ -355,7 +355,7 @@ public final class ImageRenderer {
             if (view != null) {
                 for (int i = 0; i < stand.length; i++) {
                     float here = heights[(i / blocks + margin) * wide + i % blocks + margin];
-                    if (here == here) stand[i] = view.standing(x0 + i % blocks, z0 + i / blocks, (int) here, cut ? cutY : null);
+                    if (here == here) stand[i] = Hidden.shown(view.standing(x0 + i % blocks, z0 + i / blocks, (int) here, cut ? cutY : null));
                 }
             }
             if (cancelled.getAsBoolean()) return null;
@@ -400,11 +400,11 @@ public final class ImageRenderer {
 
             @Override
             public int tile(Pillars.Kind kind, int tint, int face) {
-                boolean parts = kind.boxes().length > 0;
-                return real.computeIfAbsent(new Real(kind, tint, parts ? 1 : Math.min(face, 1)), key -> {
+                boolean parts = kind.boxes().length > 0, both = (kind.flags() & Pillars.CROSS) != 0;
+                return real.computeIfAbsent(new Real(kind, tint, face == 3 || both ? Math.min(face, face == 3 ? 3 : 1) : parts ? 1 : Math.min(face, 1)), key -> {
                     Pillars.Skin skin = store.skins == null ? null : store.skins.of(kind);
                     if (skin == null && store.skins != null) unsure = true;
-                    tiles.add(textures.block(kind, skin, px, tint == Pillars.UNTINTED ? 0xFFFFFF : tint, key.face() == 0));
+                    tiles.add(textures.block(kind, skin, px, tint == Pillars.UNTINTED ? 0xFFFFFF : tint, key.face()));
                     return tiles.size() - 1;
                 });
             }
@@ -682,7 +682,7 @@ public final class ImageRenderer {
             int id = region.paletteId[layer][i];
             if (id == 0 || (skip >> layer & 1) != 0) continue;
             Palette.Entry entry = palette.get(id);
-            if (entry == null) continue;
+            if (entry == null || Hidden.hides(entry.blockName())) continue;
             int[] tex = textures.scaled(id, s);
             int tint = Tints.blended(terrain, region, bx, bz, layer);
             float tr = ((tint >> 16) & 255) / 255f, tg = ((tint >> 8) & 255) / 255f, tb = (tint & 255) / 255f;

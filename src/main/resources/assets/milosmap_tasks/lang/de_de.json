@@ -70,5 +70,11 @@
   "milosmap_tasks.form.place.chosen": "Gewählte Position. Zahlen ändern oder Rechtsklick auf die Karte → „Aufgabe hier“.",
   "milosmap_tasks.form.place.mine": "Meine Position nehmen",
   "milosmap_tasks.form.x": "X",
-  "milosmap_tasks.form.z": "Z"
+  "milosmap_tasks.form.z": "Z",
+  "milosmap_tasks.form.shared": "Geteilt",
+  "milosmap_tasks.form.private": "Privat: nur du siehst sie",
+  "milosmap_tasks.category.erkunden": "Erkunden",
+  "milosmap_tasks.category.farm": "Farm",
+  "milosmap_tasks.inventory.sure": "Nochmal aufs Kästchen klicken zum Abhaken",
+  "milosmap_tasks.inventory.more": "Klicken: auf der Karte ansehen"
 }

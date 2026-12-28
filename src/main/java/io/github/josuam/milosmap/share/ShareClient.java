@@ -546,6 +546,12 @@ public final class ShareClient {
                 .withStyle(connected ? ChatFormatting.GREEN : ChatFormatting.RED));
     }
 
+    /** Ob eine verbundene Karte die Welt, in der du stehst, als Lobby kennt (das Team trägt sie ein). */
+    public static boolean inLobby() {
+        String address = currentServer();
+        return ShareConfig.enabled && world != null && address != null && mapList().stream().anyMatch(e -> isLobby(e.id(), address));
+    }
+
     private static boolean isLobby(String map, String address) {
         Worlds w = worldsByMap.get(map);
         return w != null && w.isLobby(address, world);

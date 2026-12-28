@@ -37,7 +37,7 @@ public final class PillarLooks implements Pillars.Skins {
     static int revision() { return revision; }
 
     /** Ein ganzer Block und einer aus Quadern können gleich heißen; ein Bild braucht nur der zweite. */
-    private static String key(Pillars.Kind kind) { return kind.boxes().length == 0 ? kind.name() : kind.name() + "+"; }
+    private static String key(Pillars.Kind kind) { return kind.boxes().length == 0 ? kind.name() : kind.name() + "+" + (kind.flags() & (Pillars.CROSS | Pillars.FLAME)); }
 
     @Override
     public Pillars.Skin of(Pillars.Kind kind) {
@@ -57,7 +57,7 @@ public final class PillarLooks implements Pillars.Skins {
             try {
                 skin = find(mc, kind);
             } catch (RuntimeException e) {
-                skin = new Pillars.Skin(0, null);
+                skin = new Pillars.Skin(0, null, null);
             }
             known.put(key(kind), skin);
         }
@@ -72,7 +72,7 @@ public final class PillarLooks implements Pillars.Skins {
         if (state == null) {
             String plain = Tex.plain(kind.name());
             var block = BuiltInRegistries.BLOCK.getOptional(Identifier.parse(plain));
-            if (block.isEmpty()) return new Pillars.Skin(0, null); // aus einer Mod, die hier fehlt
+            if (block.isEmpty()) return new Pillars.Skin(0, null, null); // aus einer Mod, die hier fehlt
             state = block.get().defaultBlockState();
             var states = block.get().getStateDefinition().getPossibleStates();
             if (!plain.equals(kind.name()) && states.size() <= MOST_STATES) {
@@ -80,6 +80,8 @@ public final class PillarLooks implements Pillars.Skins {
             }
         }
         PaletteBuilder.Info info = palette.info(mc, state);
-        return new Pillars.Skin(info == null ? 0 : info.paletteId(), kind.boxes().length == 0 ? null : palette.particle(mc, state));
+        String flame = (kind.flags() & Pillars.FLAME) == 0 ? null
+                : palette.texture(mc, io.github.josuam.milosmap.share.BlockLooks.crossTexture(mc, state));
+        return new Pillars.Skin(info == null ? 0 : info.paletteId(), kind.boxes().length == 0 ? null : palette.particle(mc, state), flame);
     }
 }

@@ -10,6 +10,7 @@ import io.github.josuam.milosmap.core.Pillars.Volume;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 
 /** Blocksäulen ohne Spiel: ein Haus mit Dach, Fenster und Tür, eine Klippe, ein Raum und eine verschlossene Höhle. */
 public final class PillarsSelfTest {
@@ -102,6 +103,7 @@ public final class PillarsSelfTest {
         require(ceiling.length > 0 && ceiling[ceiling.length - 1].top() == 49 && (ceiling[ceiling.length - 1].faces() & Pillars.DOWN) != 0, "the face below the section stays known");
 
         store(folder.resolve("ablage"), Pillars.encode(out), Pillars.encode(cave));
+        xaero(folder.resolve("xaero-hoehlen"));
 
         // Zusammen, gepackt und wieder ausgepackt.
         Chunk all = Pillars.merge(out, cave), again = Pillars.decode(Pillars.encode(all));
@@ -160,6 +162,133 @@ public final class PillarsSelfTest {
             best = Math.min(best, System.nanoTime() - start);
         }
         System.out.printf("  ok     pillars: walls, windows, rooms, caves, cuts; 16 chunks in %.1f ms, %d bytes each%n", best / 1e6, bytes / 16);
+
+        // Ein oben offener Vulkan: In den tiefen Schlot sieht jeder bis zum Grund, in den Gang unten nur die ersten Blöcke, dann nur Mitglieder.
+        Volume mountain = new Volume(-16, 40, -16, 48, 50, new char[48 * 48 * 50], PALETTE, new boolean[48 * 48]);
+        fill(mountain, -16, 40, -16, 31, 85, 31, STONE);
+        fill(mountain, 1, 45, 6, 3, 85, 8, 0);
+        fill(mountain, 4, 45, 7, 15, 46, 7, 0);
+        byte[] into = Pillars.seen(mountain, true, null);
+        Chunk crater = Pillars.chunk(mountain, into, 0, 0, false, null, NO_TINT), tunnel = Pillars.chunk(mountain, into, 0, 0, true, null, NO_TINT);
+        require(column(crater, 2, 7)[0].top() == 44 && column(crater, 0, 7).length == 1 && column(crater, 0, 7)[0].size() == 41, "everyone sees the floor and the walls of an open crater");
+        require(column(crater, 14, 7).length == 1 && column(tunnel, 14, 7).length > 0, "the tunnel at its bottom is only known inside");
+
+        // Große Halle: In gerader Linie zählt auch, was weiter als die Schritte weg ist; um die Ecke nicht.
+        int wide = 80, up = 8;
+        Volume hall = new Volume(0, 0, 0, wide, up, new char[wide * wide * up], PALETTE, new boolean[wide * wide]);
+        fill(hall, 0, 0, 0, wide - 1, up - 1, wide - 1, 1);
+        fill(hall, 1, 1, 1, 70, 5, 3, 0);
+        fill(hall, 68, 1, 4, 70, 5, 60, 0);
+        byte[] looked = Pillars.seen(hall, true, new Eye(2, 2, 2, 32));
+        require(looked[hall.at(55, 2, 2)] != 0, "a straight look reaches farther than the steps");
+        require(looked[hall.at(69, 2, 50)] == 0, "but not around a corner");
+    }
+
+    /** Eine Höhlenschicht von Xaero mit dem ersten Chunk des Feldes {@code part} (x << 4 | z, zu je 64 Blöcken): Luft, dazu {@code floors} als {x, z, Höhe} aus Stein. */
+    public static void layer(Path file, int part, int... floors) throws Exception {
+        Files.createDirectories(file.getParent());
+        try (var zip = new java.util.zip.ZipOutputStream(Files.newOutputStream(file))) {
+            zip.putNextEntry(new java.util.zip.ZipEntry("region.xaero"));
+            var out = new java.io.DataOutputStream(zip);
+            out.writeByte(255);
+            out.writeInt((7 << 16) | 8);
+            out.writeByte(part);
+            java.util.Set<String> named = new java.util.LinkedHashSet<>();
+            for (int tile = 0; tile < 16; tile++) {
+                if (tile != 0) { out.writeInt(-1); continue; }
+                for (int i = 0; i < 256; i++) {
+                    int height = Integer.MIN_VALUE;
+                    for (int f = 0; f < floors.length; f += 3) if (floors[f] == i >> 4 && floors[f + 1] == (i & 15)) height = floors[f + 2];
+                    String name = height == Integer.MIN_VALUE ? "minecraft:air" : "minecraft:stone";
+                    if (height == Integer.MIN_VALUE) height = 0;
+                    boolean fresh = named.add(name);
+                    out.writeInt(1 | (fresh ? 0x200000 : 0) | (height & 255) << 12 | (height >> 8 & 15) << 25);
+                    if (!fresh) { out.writeInt(List.copyOf(named).indexOf(name)); continue; }
+                    out.writeByte(10);
+                    out.writeUTF("");
+                    out.writeByte(8);
+                    out.writeUTF("Name");
+                    out.writeUTF(name);
+                    out.writeByte(0);
+                }
+                out.writeByte(0);
+                out.writeInt(40);
+                out.writeByte(30);
+            }
+            out.flush();
+            zip.closeEntry();
+        }
+    }
+
+    /** Xaeros Höhlenschichten: richtige Höhe, nichts von der Oberfläche, Gesehenes geht vor, und vor dem Senden zählt der Kartenserver. */
+    private static void xaero(Path folder) throws Exception {
+        Path world = folder.resolve("welt-" + System.nanoTime()).resolve("server_example.org"), profiles = folder.resolve("profile-" + System.nanoTime());
+        Path map = profiles.resolve("one/xaero/world-map/Multiplayer_example.org/null/mw$1");
+        MapStore store = new MapStore(world, 4);
+        Files.write(world.resolve(XaeroImport.TINTS), List.of());
+        // Oberfläche auf 70. Schicht 2: Boden auf -5, daneben auf -6, und einer an der Oberfläche. Schicht 3: derselbe Boden, dazu einer auf 30.
+        Region top = store.region("minecraft_overworld", 0, 0, true);
+        int id = store.palette.idFor("minecraft/block/stone", 1, 0x7F7F7F, "minecraft:stone");
+        for (int x = 0; x < 16; x++) for (int z = 0; z < 16; z++) {
+            top.set(Region.index(x, z), new short[] {0, 0, (short) id}, new short[] {0, 0, 70}, new int[] {0xFFFFFF, 0xFFFFFF, 0xFFFFFF});
+        }
+        store.keep("minecraft_overworld", top);
+        layer(map.resolve("caves/2/0_0.zip"), 0, 5, 5, -5, 6, 5, -6, 9, 9, 70);
+        layer(map.resolve("caves/3/0_0.zip"), 0, 5, 5, -5, 1, 1, 30);
+        layer(map.resolve("caves/egal/0_0.zip"), 0, 2, 2, 20);
+        Cell stone = PALETTE.get(STONE);
+        XaeroCaves.Blocks blocks = names -> {
+            Map<String, Cell> cells = new java.util.HashMap<>();
+            for (String n : names) cells.put(n, n.equals("minecraft:stone") ? stone : Cell.AIR);
+            return cells;
+        };
+        XaeroImport.Listener quiet = (done, total, text) -> { };
+        MapStore.sharedTag = "";
+        require(XaeroCaves.run(store, profiles, "mw$1", blocks, quiet) == 1, "xaero caves add one chunk");
+        require(XaeroCaves.run(store, profiles, "mw$1", blocks, quiet) == 0, "xaero caves are taken once");
+        Chunk got = Pillars.decode(store.pillars.packed(true, "overworld", 0, 0, true));
+        Run[] deep = column(got, 5, 5);
+        require(deep.length == 1 && deep[0].top() == -5 && deep[0].faces() == (Pillars.UP | Pillars.EAST), "xaero floor with the side that is certain");
+        require(column(got, 6, 5)[0].faces() == Pillars.UP && column(got, 1, 1)[0].top() == 30, "xaero floors of two layers");
+        require(column(got, 9, 9).length == 0 && column(got, 2, 2).length == 0, "nothing of the surface, nothing of other folders");
+        require(store.pillars.packed(true, "overworld", 0, 0, false) == null, "xaero caves are only inside");
+
+        // Über dem Boden ist frei, weiter oben Fels: So findet ihn der Höhenregler auch ohne bekannte Decke.
+        Run[] both = Pillars.merge(new Run[] {new Run(70, 1, stone.kind(), Pillars.UP, Pillars.UNTINTED)}, deep);
+        require(Pillars.cut(both, 5) == Cut.OPEN && Pillars.cut(both, -5) == Cut.BLOCK && Pillars.cut(both, 40) == Cut.ROCK && Pillars.cut(both, -9) == Cut.ROCK, "cut above a xaero floor");
+
+        // Ein gesehener Raum (mit Decke) bleibt, wie er ist; auf anderen Höhen kommt Xaeros Boden dazu.
+        Run[][] seen = new Run[256][];
+        java.util.Arrays.fill(seen, Pillars.NONE);
+        seen[0] = new Run[] {new Run(4, 1, stone.kind(), Pillars.DOWN, Pillars.UNTINTED), new Run(-3, 1, stone.kind(), Pillars.UP, Pillars.UNTINTED)};
+        Chunk room = new Chunk(seen), with = XaeroCaves.add(room, null, got);
+        require(column(with, 5, 5).length == 0 && column(with, 0, 0).length == 2 && column(with, 1, 1)[0].top() == 30, "what was seen goes first");
+        require(XaeroCaves.add(got, null, got) == got, "nothing new");
+
+        // Der Kartenserver kennt dort den Raum: Erst holen, dann geht nur zusammen hinaus, was ihm fehlt.
+        PillarStore pillars = store.pillars;
+        require(!pillars.settled("overworld", 0, 0), "wait for the list of the map server");
+        pillars.versions(Map.of("overworld/0_0", "3.7"), true, true);
+        require(!pillars.settled("overworld", 0, 0), "wait for the area");
+        byte[] packed = Pillars.encode(room);
+        java.nio.ByteBuffer answer = java.nio.ByteBuffer.allocate(6 + packed.length).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        answer.put((byte) 0).put((byte) 1).putInt(packed.length).put(packed);
+        pillars.fetched("", "overworld", 0, 0, "3.7", answer.array());
+        require(pillars.settled("overworld", 0, 0), "the area is there");
+        Chunk sent = Pillars.decode(pillars.unsent("overworld", 0, 0, true));
+        require(java.util.Arrays.equals(column(sent, 0, 0), seen[0]) && column(sent, 5, 5).length == 0 && column(sent, 1, 1)[0].top() == 30, "nobody's view is overwritten");
+        // Ohne etwas von innen dort geht es gleich hinaus; selbst Gesehenes wartet nie.
+        pillars.putImported("overworld", 9, 9, Pillars.encode(got));
+        pillars.versions(Map.of("overworld/1_1", "4.0"), false, true);
+        require(pillars.settled("overworld", 9, 9), "nobody was inside there");
+        pillars.putImported("overworld", 17, 17, Pillars.encode(got));
+        pillars.versions(Map.of("overworld/2_2", "4.9"), false, true);
+        require(!pillars.settled("overworld", 17, 17), "wait again");
+        pillars.save();
+        require(!new MapStore(world, 4).pillars.settled("overworld", 17, 17), "the mark survives a restart");
+        pillars.put("overworld", 17, 17, true, packed);
+        require(pillars.settled("overworld", 17, 17), "your own view does not wait");
+        System.out.println("  ok     xaero caves: heights, order, what was seen goes first");
     }
 
     /** Was der Kartenserver schon hat: Ändert sich ein Chunk zwischen Packen und Senden, steht der neue Stand weiter aus. */
@@ -196,6 +325,34 @@ public final class PillarsSelfTest {
         require(next.put("overworld", 1, 2, false, first), "a chunk the map server lost is sent again");
         next.arrived("overworld", 1, 2, false, first);
         require(!next.put("overworld", 1, 2, false, first), "but only once");
+
+        // Der Rückstand: was aufgezeichnet, aber nie angekommen ist, auch über einen Neustart; Räume und Höhlen nur, wenn sie hinaus dürfen.
+        MapStore restMap = new MapStore(Files.createTempDirectory("saeulen-rueckstand"), 4);
+        for (int cx : new int[] {-9, 3, 40}) restMap.pillars.put("overworld", cx, 5, false, first);
+        restMap.pillars.put("end", 7, -1, true, second);
+        restMap.pillars.arrived("overworld", 3, 5, false, first);
+        restMap.pillars.save();
+        for (boolean caves : new boolean[] {false, true}) {
+            PillarStore rest = new MapStore(restMap.root(), 4).pillars;
+            java.util.Set<String> found = new java.util.TreeSet<>();
+            PillarStore.Backlog backlog = rest.backlog(caves);
+            for (int i = 0; i < 10 && !backlog.done(); i++) backlog.next((dim, cx, cz) -> found.add(dim + " " + cx + " " + cz));
+            require(backlog.done() && found.equals(caves ? java.util.Set.of("overworld -9 5", "overworld 40 5", "end 7 -1") : java.util.Set.of("overworld -9 5", "overworld 40 5")), "the backlog " + found);
+        }
+
+        // Die geteilte Ebene zeigt den Kartenserver wie die Webseite, das eigene Innere nur, solange es noch hinausgeht.
+        MapStore bothMap = new MapStore(Files.createTempDirectory("saeulen-beide"), 4);
+        PillarStore both = bothMap.pillars;
+        both.put("overworld", 1, 2, true, first);
+        both.arrived("overworld", 1, 2, true, first);
+        java.nio.ByteBuffer answer = java.nio.ByteBuffer.allocate(6 + second.length).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        answer.put((byte) (2 * 8 + 1)).put((byte) 1).putInt(second.length).put(second);
+        both.fetched(MapStore.sharedTag, "overworld", 0, 0, "0.1", answer.array());
+        String shared = "minecraft_overworld" + MapStore.SHARED;
+        Run[] theirs = Pillars.decode(second).columns()[0], mine = Pillars.decode(first).columns()[0];
+        require(java.util.Arrays.equals(both.view(shared).all(16, 32), theirs), "the shared layer shows what the map server has");
+        both.lost("overworld", 1, 2, true);
+        require(java.util.Arrays.equals(both.view(shared).all(16, 32), mine), "what is still on its way out shows already");
 
         // Nur gerade nicht lesbar (hier: ein Ordner an der Stelle der Datei): nie leer neu beginnen und überschreiben.
         Path lockedRoot = Files.createTempDirectory("saeulen-gesperrt");

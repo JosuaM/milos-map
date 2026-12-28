@@ -81,12 +81,20 @@ public final class Textures {
     private final Map<String, Integer> failures = new ConcurrentHashMap<>();
     private static final int TRIES = 3;
 
+    /** Das Bild aus deinem Ressourcenpaket geht vor. Eine Seite gilt nur, wenn sie zum selben Paket gehört wie die Oberseite. */
+    private Path picture(String texture) {
+        Path pack = store.textureFile("pack/" + texture);
+        if (Files.isRegularFile(pack)) return pack;
+        if (texture.startsWith(SIDE) && Files.isRegularFile(store.textureFile("pack/" + texture.substring(SIDE.length())))) return pack;
+        return store.textureFile(texture);
+    }
+
     /** {@code null}: es gibt sie nicht. Lässt sie sich nur gerade nicht lesen, scheitert der Aufruf: das darf niemand behalten. */
     private Image raw(String texture) throws IOException {
         Image image = raw.get(texture);
         if (image != null) return image == MISSING ? null : image;
         try {
-            Path file = store.textureFile(texture);
+            Path file = picture(texture);
             if (Files.isRegularFile(file)) {
                 int[] size = new int[1];
                 int[] pixels = readSquare(file, size);
@@ -123,9 +131,10 @@ public final class Textures {
     private int[] computeScaled(int paletteId, int s, boolean plain) throws IOException {
         Palette.Entry entry = store.palette.get(paletteId);
         int[] result = new int[s * s];
-        if (entry == null) return result;
-        Image image = plain ? null : raw(entry.texture());
-        int average = 0xFF000000 | entry.average();
+        if (entry == null || Hidden.hides(entry.blockName())) return result;
+        String instead = Hidden.instead(entry.blockName());
+        Image image = plain ? null : raw(instead != null ? instead : entry.texture());
+        int average = 0xFF000000 | (instead != null && image == null ? HOST : entry.average());
         if (image == null) {
             Arrays.fill(result, average);
         } else if (image.size == s) {
@@ -150,6 +159,9 @@ public final class Textures {
         return result;
     }
 
+    /** Gestein, wenn das Bild dafür fehlt. */
+    private static final int HOST = 0x7D7D7D;
+
     /** Ordner der Seitenansichten unter {@code textures/}, danach der Name der Textur von oben. */
     public static final String SIDE = "side/";
 
@@ -166,7 +178,8 @@ public final class Textures {
         Palette.Entry entry = store.palette.get(paletteId);
         Image image = null;
         try {
-            if (entry != null) image = raw(SIDE + entry.texture());
+            // Versteckte Erze und Fässer sehen ringsum aus wie oben.
+            if (entry != null && Hidden.instead(entry.blockName()) == null) image = raw(SIDE + entry.texture());
         } catch (IOException e) {
             // Gerade nicht lesbar: dieses Mal wie die Oberseite.
             return top(paletteId, s, entry);
@@ -202,15 +215,19 @@ public final class Textures {
 
     /**
      * Eine Kachel für einen echten Block ({@link Pillars}) in seiner Biomfarbe. Glas und Wasser bleiben durchsichtig. Ohne {@code skin} die
-     * mittlere Farbe.
+     * mittlere Farbe. {@code face}: 0 oben, 1 und 2 die Seiten, 3 die Flamme ({@link Pillars#FLAME}). Bei {@link Pillars#CROSS} ist 0 das Bild
+     * von oben und 1 das der gekreuzten Flächen.
      */
-    int[] block(Pillars.Kind kind, Pillars.Skin skin, int s, int tint, boolean top) {
+    int[] block(Pillars.Kind kind, Pillars.Skin skin, int s, int tint, int face) {
+        boolean top = face == 0, crossed = (kind.flags() & Pillars.CROSS) != 0, flame = face == 3;
         int[] argb = null;
         float[] tinted = null;
         boolean parts = kind.boxes().length > 0, covers = (kind.flags() & 5) != 0;
-        if (skin != null && parts && skin.face() != null) {
+        String own = skin == null || !parts || crossed && top ? null : flame ? skin.flame() : skin.face();
+        if (flame) tint = 0xFFFFFF;
+        if (own != null) {
             try {
-                Image image = raw(skin.face());
+                Image image = raw(own);
                 if (image != null) {
                     argb = new int[s * s];
                     if (image.size > s) shrink(image, s, argb);
@@ -219,15 +236,22 @@ public final class Textures {
             } catch (IOException e) {
                 // Gerade nicht lesbar: dieses Mal die mittlere Farbe.
             }
-        } else if (skin != null && skin.id() != 0) {
+        } else if (skin != null && skin.id() != 0 && !flame) {
             Side side = top ? top(skin.id(), s, null) : side(skin.id(), s);
             argb = side.argb;
             tinted = side.tinted;
         }
         int[] out = new int[s * s];
+        // Ohne Bild bleibt Kleinzeug unsichtbar statt ein bunter Klotz; Scheiben bekommen einen Hauch Glas, sonst sind sie nur Striche.
+        if ((crossed || flame) && argb == null) return out;
+        boolean pane = parts && kind.name().contains("glass_pane");
         int r = 255 - ((tint >> 16) & 255), g = 255 - ((tint >> 8) & 255), b = 255 - (tint & 255);
         for (int i = 0; i < out.length; i++) {
             int c = argb == null ? 0xFF000000 | kind.color() : argb[i], alpha = c >>> 24;
+            if (pane && argb != null && alpha < PANE) {
+                alpha = PANE;
+                c = kind.color();
+            }
             float share = (tinted == null ? 1 : tinted[i]) / 255f;
             if ((kind.flags() & 2) != 0) alpha = WATER;
             else if (argb == null) alpha = covers || parts ? 255 : GLASS;
@@ -242,7 +266,7 @@ public final class Textures {
     }
 
     /** Deckkraft einer Wasserwand und eines unbekannten durchsichtigen Blocks. */
-    private static final int WATER = 0xC8, GLASS = 0x60;
+    private static final int WATER = 0xC8, GLASS = 0x60, PANE = 0x50;
 
     /** Welcher Palettenblock unter diesem liegt ({@link Relief3d#below}), je Block und Tiefe gemerkt, solange die Palette nicht wächst. */
     private record Under(int paletteSize, Map<String, Integer> names, Map<Integer, Integer> known) {}

@@ -165,7 +165,7 @@ final class BedienungScene {
             Biomes.record("overworld", (pos[0] >> 4) + 3, pos[1] >> 4, desert);
             MapScreen.lookAt(pos[0], pos[1], 4);
         });
-        click(ctx, 60, ctx.computeOnClient(mc -> mc.getWindow().getGuiScaledHeight()) - 38); // über dem Verbinden-Vorschlag
+        click(ctx, 60, ctx.computeOnClient(mc -> mc.getWindow().getGuiScaledHeight()) - 16);
         ctx.getInput().typeChars("desert");
         ctx.waitTicks(40);
         need(ctx.computeOnClient(mc -> !((MapScreen) mc.gui.screen()).search().biomes().isEmpty()), "the search finds biomes");

@@ -113,6 +113,31 @@ public final class XaeroImport {
         return regions;
     }
 
+    /**
+     * Xaero's cave layers of this world, per region, the newest first: {@code caves/<layer>/<rx>_<rz>.zip} next to the surface. A layer holds
+     * per column the first floor below the height the cave view started at (up to 30 blocks down); the heights are those of the world.
+     */
+    static Map<String, List<Path>> caveFiles(MapStore store, String worldKey, Path profiles, String chosen) throws IOException {
+        TreeMap<String, List<Path>> regions = new TreeMap<>();
+        for (Path folder : sources(store, worldKey, profiles, chosen)) {
+            Path caves = folder.resolve("caves");
+            if (!Files.isDirectory(caves)) continue;
+            try (Stream<Path> layers = Files.list(caves)) {
+                for (Path layer : (Iterable<Path>) layers::iterator) {
+                    if (!layer.getFileName().toString().matches("-?\\d+") || !Files.isDirectory(layer)) continue;
+                    try (Stream<Path> files = Files.list(layer)) {
+                        for (Path file : (Iterable<Path>) files::iterator) {
+                            String name = file.getFileName().toString();
+                            if (name.matches("-?\\d+_-?\\d+\\.zip")) regions.computeIfAbsent(name.substring(0, name.length() - 4), n -> new ArrayList<>()).add(file);
+                        }
+                    }
+                }
+            }
+        }
+        for (List<Path> files : regions.values()) files.sort((a, b) -> Long.compare(modified(b), modified(a)));
+        return regions;
+    }
+
     /** When the newest of these files was written (seconds). */
     public static long newest(List<Path> files) {
         return files.stream().mapToLong(XaeroImport::modified).max().orElse(0);
@@ -320,7 +345,7 @@ public final class XaeroImport {
         return added;
     }
 
-    private static long modified(Path file) {
+    static long modified(Path file) {
         try {
             return Files.getLastModifiedTime(file).toMillis() / 1000;
         } catch (IOException e) {

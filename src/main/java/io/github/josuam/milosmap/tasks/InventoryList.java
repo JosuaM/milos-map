@@ -4,6 +4,7 @@ import com.mojang.blaze3d.platform.InputConstants;
 import io.github.josuam.milosmap.feature.Requests;
 import io.github.josuam.milosmap.GuiStyle;
 import io.github.josuam.milosmap.Settings;
+import io.github.josuam.milosmap.MapScreen;
 import io.github.josuam.milosmap.Icons;
 import io.github.josuam.milosmap.share.Members;
 import io.github.josuam.milosmap.tasks.mixin.ContainerAccessor;
@@ -12,6 +13,7 @@ import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
 import net.fabricmc.fabric.api.client.screen.v1.ScreenMouseEvents;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
@@ -19,15 +21,17 @@ import net.minecraft.client.gui.screens.inventory.CreativeModeInventoryScreen;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
+import net.minecraft.util.FormattedCharSequence;
 
 /**
  * Die Aufgabenliste links neben dem Inventar: „Ich mach das“, Spielerkopf, Kästchen zum Abhaken; Löschen nur fürs Team hinter
  * einem Rechtsklick. Klicks auf die Liste bleiben bei ihr und erreichen das Inventar nicht, sie legen also auch nichts ab.
  */
 public final class InventoryList {
-    private static final int ROW = 24, HEAD = 14, MOST_WIDTH = 130, LEAST_WIDTH = 70, MOST = 7;
+    private static final int ROW = 24, HEAD = 15, MOST_WIDTH = 130, LEAST_WIDTH = 70, MOST = 7, SHOWN = 240, TIP = 170;
 
-    private static String armed = "";
+    /** Die Aufgabe, deren Löschen bzw. Abhaken auf den zweiten Klick wartet. */
+    private static String armed = "", checking = "";
     private static boolean pressed;
 
     private InventoryList() {}
@@ -41,6 +45,7 @@ public final class InventoryList {
         ScreenEvents.AFTER_INIT.register((mc, screen, width, height) -> {
             if (!(screen instanceof InventoryScreen || screen instanceof CreativeModeInventoryScreen)) return;
             armed = "";
+            checking = "";
             pressed = false;
             ScreenEvents.afterExtract(screen).register((s, g) -> {
                 var window = mc.getWindow();
@@ -65,7 +70,7 @@ public final class InventoryList {
         int width = Math.min(MOST_WIDTH, left - 8);
         if (width < LEAST_WIDTH) return null;
         int rows = Math.min(MOST, shown().size());
-        int height = HEAD + Math.max(1, rows) * ROW + 2;
+        int height = HEAD + Math.max(1, rows) * ROW;
         return new int[] {left - width - 4, Math.max(2, (screen.height - height) / 2), width, rows};
     }
 
@@ -73,37 +78,73 @@ public final class InventoryList {
         return TaskFeature.tasks().stream().filter(t -> !t.status().equals(Tasks.DONE)).toList();
     }
 
+    private static void box(GuiGraphicsExtractor g, int x, int y, int w, int h, boolean active) {
+        g.fill(x, y, x + w, y + h, active ? 0xF4101010 : 0x90101010);
+        g.outline(x, y, w, h, active ? 0xFFA0A0A0 : 0x80808080);
+    }
+
+    /** Wie auf der Karte: dunkle, durchscheinende Kästchen, je Aufgabe eines. Namen und Beschreibung erst unter der Maus. */
     private static void draw(Screen screen, GuiGraphicsExtractor g, int mouseX, int mouseY) {
         int[] a = area(screen);
         if (a == null) return;
         Minecraft mc = Minecraft.getInstance();
         List<Tasks.Task> list = shown();
-        int x = a[0], y = a[1], w = a[2], height = HEAD + Math.max(1, a[3]) * ROW + 2;
-        GuiStyle.panel(g, x, y, w, height);
+        int x = a[0], y = a[1], w = a[2];
         Tasks.Event event = TaskFeature.running();
         String head = event == null ? Component.translatable("milosmap_tasks.title").getString()
                 : Component.translatable("milosmap_tasks.event.line", event.name()).getString();
-        g.text(mc.font, mc.font.plainSubstrByWidth(head, w - 10), x + 5, y + 4, event == null ? GuiStyle.WHITE : GuiStyle.ACCENT);
+        box(g, x, y, w, HEAD - 1, false);
+        g.text(mc.font, mc.font.plainSubstrByWidth(head, w - 10), x + 5, y + 3, event == null ? GuiStyle.WHITE : GuiStyle.ACCENT);
         if (list.isEmpty()) g.text(mc.font, Component.translatable("milosmap_tasks.empty_short").getString(), x + 5, y + HEAD + 4, GuiStyle.MUTED);
+        String tip = null;
         for (int i = 0; i < a[3]; i++) {
             Tasks.Task t = list.get(i);
             int top = y + HEAD + i * ROW;
-            // Kästchen
+            boolean row = over(mouseX, mouseY, x, top, w, ROW - 1);
+            box(g, x, top, w, ROW - 1, row);
+            // Kästchen; nach dem ersten Klick rot mit „?“, erst der zweite hakt ab.
+            boolean sure = checking.equals(t.id());
             g.fill(x + 4, top + 2, x + 13, top + 11, 0xFF000000);
-            g.outline(x + 4, top + 2, 9, 9, over(mouseX, mouseY, x + 2, top, 13, 13) ? GuiStyle.WHITE : 0xFF909090);
+            g.outline(x + 4, top + 2, 9, 9, sure ? 0xFFFF5555 : over(mouseX, mouseY, x + 2, top, 13, 13) ? GuiStyle.WHITE : 0xFF909090);
+            if (sure) g.text(mc.font, "?", x + 6, top + 3, 0xFFFF5555);
             g.text(mc.font, mc.font.plainSubstrByWidth(t.title(), w - 22), x + 17, top + 3, GuiStyle.WHITE);
+            int heads = x + 17;
+            for (int c = 0; c < Math.min(5, t.claimers().size()); c++, heads += 10) TaskFeature.head(g, t.claimers().get(c).name(), heads, top + 13, 8);
             if (armed.equals(t.id())) {
-                Icons.draw(g, "delete", x + 17, top + 12);
-                g.text(mc.font, Component.translatable("milosmap_tasks.delete").getString(), x + 31, top + 14, 0xFFFF5555);
-            } else if (t.status().equals(Tasks.TAKEN)) {
-                TaskFeature.head(g, t.claimer(), x + 17, top + 13, 8);
-                g.text(mc.font, mc.font.plainSubstrByWidth(t.claimer(), w - 32), x + 28, top + 13, GuiStyle.MUTED);
-            } else if (Members.member()) {
-                boolean hovered = over(mouseX, mouseY, x + 17, top + 12, w - 21, 11);
-                g.text(mc.font, mc.font.plainSubstrByWidth(Component.translatable("milosmap_tasks.claim").getString(), w - 22), x + 17, top + 13,
-                        hovered ? GuiStyle.WHITE : GuiStyle.ACCENT);
+                Icons.draw(g, "delete", x + w - 15, top + 11);
+            } else if (claimable(t) && !t.mine(TaskFeature.me())) {
+                Icons.draw(g, "account", x + w - 15, top + 11);
             }
+            if (!row) continue;
+            if (sure) tip = Component.translatable("milosmap_tasks.inventory.sure").getString();
+            else if (over(mouseX, mouseY, x + w - 17, top + 10, 15, 13) && armed.equals(t.id())) tip = Component.translatable("milosmap_tasks.delete").getString();
+            else if (over(mouseX, mouseY, x + w - 17, top + 10, 15, 13) && claimable(t) && !t.mine(TaskFeature.me())) {
+                tip = Component.translatable("milosmap_tasks.claim").getString();
+            } else tip = about(t);
         }
+        if (tip != null) tooltip(g, mc.font, tip, mouseX + 10, mouseY + 6, screen.width, screen.height);
+    }
+
+    /** Mehrzeilig: Zeilenumbrüche zählen, lange Zeilen brechen um. */
+    private static void tooltip(GuiGraphicsExtractor g, Font font, String words, int x, int y, int width, int height) {
+        List<FormattedCharSequence> lines = font.split(Component.literal(words), TIP);
+        int w = lines.stream().mapToInt(font::width).max().orElse(0) + 8, h = lines.size() * 10 + 6;
+        int left = Math.max(2, Math.min(x, width - w - 2)), top = Math.max(2, Math.min(y, height - h - 2));
+        box(g, left, top, w, h, true);
+        for (int i = 0; i < lines.size(); i++) g.text(font, lines.get(i), left + 4, top + 4 + i * 10, GuiStyle.WHITE);
+    }
+
+    /** Titel, wer daran arbeitet, die Beschreibung (gekürzt) und was ein Klick bringt. */
+    private static String about(Tasks.Task t) {
+        StringBuilder words = new StringBuilder(t.title());
+        if (!t.claimers().isEmpty()) words.append('\n').append(t.names());
+        String description = t.description().strip();
+        if (!description.isEmpty()) words.append('\n').append(description.length() > SHOWN ? description.substring(0, SHOWN) + " …" : description);
+        return words.append('\n').append(Component.translatable("milosmap_tasks.inventory.more").getString()).toString();
+    }
+
+    private static boolean claimable(Tasks.Task t) {
+        return Members.member() && !TaskFeature.isPrivate(t) && t.free();
     }
 
     private static boolean over(double mouseX, double mouseY, int x, int y, int w, int h) {
@@ -114,7 +155,7 @@ public final class InventoryList {
     private static boolean click(Screen screen, MouseButtonEvent event) {
         int[] a = area(screen);
         if (a == null) return false;
-        int x = a[0], y = a[1], w = a[2], height = HEAD + Math.max(1, a[3]) * ROW + 2;
+        int x = a[0], y = a[1], w = a[2], height = HEAD + Math.max(1, a[3]) * ROW;
         if (!over(event.x(), event.y(), x, y, w, height)) return false;
         pressed = true;
         int index = (int) Math.floor((event.y() - y - HEAD) / ROW);
@@ -127,18 +168,23 @@ public final class InventoryList {
             return true;
         }
         if (event.button() != InputConstants.MOUSE_BUTTON_LEFT) return true;
-        boolean wasArmed = armed.equals(t.id());
+        boolean wasArmed = armed.equals(t.id()), wasChecking = checking.equals(t.id());
         armed = "";
+        checking = "";
         GuiStyle.clickSound();
         if (over(event.x(), event.y(), x + 2, top, 13, 13)) {
-            if (Members.member()) TaskFeature.check(t, () -> {}, InventoryList::say);
-        } else if (over(event.x(), event.y(), x + 17, top + 12, w - 21, 11)) {
+            if (!Members.member() && !TaskFeature.isPrivate(t)) return true;
+            if (wasChecking) TaskFeature.check(t, () -> {}, InventoryList::say);
+            else checking = t.id();
+        } else if (over(event.x(), event.y(), x + w - 17, top + 10, 15, 13) && (wasArmed && Members.team() || claimable(t))) {
             if (wasArmed && Members.team()) {
-                Requests.send(Requests.request("loeschen", "task", t.object()),
-                        answer -> {}, InventoryList::say);
-            } else if (Members.member() && (t.free() || t.mine(TaskFeature.me()))) {
-                TaskFeature.claim(t, () -> {}, InventoryList::say);
-            }
+                Requests.send(Requests.request("loeschen", "task", t.object()), answer -> {}, InventoryList::say);
+            } else TaskFeature.claim(t, () -> {}, InventoryList::say);
+        } else {
+            // Alles Weitere (ganze Beschreibung, Bilder, Material) zeigt die Karte.
+            MapScreen map = new MapScreen();
+            Minecraft.getInstance().setScreenAndShow(map);
+            TaskFeature.show(map, t.id());
         }
         return true;
     }

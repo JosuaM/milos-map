@@ -20,7 +20,7 @@ public final class Marker {
     private Marker() {}
 
     /** Die Kategorien, zwischen denen man wählt; {@code ""}: keine. */
-    public static final List<String> CATEGORIES = List.of("", "base", "abbau", "survival", "dorf");
+    public static final List<String> CATEGORIES = List.of("", "base", "abbau", "farm", "struktur", "portal", "dorf");
 
     /** Die Farbe einer Kategorie; 0, wenn es keine ist. */
     public static int categoryColor(String category) {
@@ -29,6 +29,9 @@ public final class Marker {
             case "abbau" -> 0xFFE8913A;
             case "survival" -> 0xFF4FBF45;
             case "dorf" -> 0xFFF2CF55;
+            case "farm" -> 0xFF9BD14B;
+            case "struktur" -> 0xFFB58AF0;
+            case "portal" -> 0xFF8E44D9;
             default -> 0;
         };
     }

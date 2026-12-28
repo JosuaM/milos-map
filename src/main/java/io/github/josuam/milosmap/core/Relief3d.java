@@ -457,7 +457,7 @@ public final class Relief3d {
             for (int i = s.length - 1; i >= 0; i--) {
                 Pillars.Run r = s[i];
                 int top = r.top(), bottom = top - r.size();
-                if (top < low) continue;
+                if (top < low || Hidden.hides(r.kind().name())) continue;
                 if (!flat && top > here) {
                     top(x, z, x + 1, z + 1, here, -1, 1);
                     flat = true;
@@ -472,8 +472,15 @@ public final class Relief3d {
                     if (tile >= 0) side(d, x, z, x + 1, z + 1, top, Math.max(bottom, low - 1), tile,
                             ((d & 1) == 1 ? LIGHT_EAST : LIGHT_SOUTH) * beforeRoof(x, z, SIDES[d][0], SIDES[d][1], top), foot[d], 0, 16);
                 }
-                if (boxes.length > 0) flat |= boxes(x, z, r, here);
-                else if ((r.faces() & Pillars.UP) != 0 && top != here) {
+                if ((r.kind().flags() & Pillars.CROSS) != 0) cross(x, z, r);
+                else if (boxes.length > 0) {
+                    flat |= boxes(x, z, r, here);
+                    if ((r.kind().flags() & Pillars.FLAME) != 0) {
+                        int flame = blocks.tile(r.kind(), r.tint(), 3);
+                        planes(x + 0.5f, z + 0.5f, r.top() - 0.75f, flame, 1);
+                        if (flame >= 0) over(x + 0.5f, z + 0.5f, 0.32f, r.top() - 0.3f, flame, 1); // auch in der Bildmitte zu sehen
+                    }
+                } else if ((r.faces() & Pillars.UP) != 0 && top != here) {
                     int tile = blocks.tile(r.kind(), r.tint(), 0);
                     if (tile >= 0) top(x, z, x + 1, z + 1, top, tile, underRoof(x, z, top));
                 } else if (top == here && !flat) {
@@ -482,6 +489,57 @@ public final class Relief3d {
                 }
             }
             if (!flat) top(x, z, x + 1, z + 1, here, -1, 1);
+        }
+
+        /** So weit reichen die gekreuzten Flächen vom Mittelpunkt, wie im Spiel nicht ganz bis in die Ecken. */
+        private static final float ARM = 0.45f, TORCH = 2.5f;
+
+        /** Das ganze Bild eines Blocks, um die Mitte größer als der Block. */
+        private void over(float cx, float cz, float half, float height, int tile, float light) {
+            float x0 = cx - half, x1 = cx + half, z0 = cz - half, z1 = cz + half;
+            quad(x0, z0, x1, z1, height - under(x0, z0), height - under(x1, z0), height - under(x0, z1), height - under(x1, z1), tile, light, 1);
+        }
+
+        /** Kleinzeug: je Block zwei gekreuzte Flächen mit seinem Bild und eines von oben auf halber Höhe, das man auch in der Bildmitte sieht. */
+        private void cross(int x, int z, Pillars.Run r) {
+            byte[] q = r.kind().boxes();
+            float cx = x + (q[0] + q[3]) / 32f, cz = z + (q[2] + q[5]) / 32f, roof = underRoof(x, z, r.top());
+            int side = blocks.tile(r.kind(), r.tint(), 1), over = blocks.tile(r.kind(), r.tint(), 0);
+            // Eine stehende Fackel (4 breit, 10 hoch) ist von oben nur ein Punkt: Ihr Bild von oben wird größer gezeichnet.
+            float grow = q[3] - q[0] == 4 && q[4] - q[1] == 10 ? TORCH : 1;
+            // Was den ganzen Block füllt (Getreide, Feuer), steht wie im Spiel in Reihen längs und quer.
+            boolean rows = q[0] == 0 && q[3] == 16 && q[2] == 0 && q[5] == 16;
+            for (int y = r.top() - r.size() + 1; y <= r.top(); y++) {
+                // Das Bild ist einen Block hoch; wo die Form höher ansetzt (Fackel an der Wand), rückt es mit.
+                if (rows) rows(x, z, y - 1 + q[1] / 16f, side, roof);
+                else planes(cx, cz, y - 1 + q[1] / 16f, side, roof);
+                if (over >= 0) over(cx, cz, grow / 2, y - 1 + (q[1] + q[4]) / 32f, over, roof);
+            }
+        }
+
+        private void rows(int x, int z, float foot, int tile, float light) {
+            if (tile < 0) return;
+            for (float at : new float[] {0.25f, 0.75f}) {
+                plane(x, z + at, x + 1, z + at, foot, tile, light);
+                plane(x + 1, z + at, x, z + at, foot, tile, light);
+                plane(x + at, z + 1, x + at, z, foot, tile, light);
+                plane(x + at, z, x + at, z + 1, foot, tile, light);
+            }
+        }
+
+        private void planes(float cx, float cz, float foot, int tile, float light) {
+            if (tile < 0) return;
+            float x0 = cx - ARM, x1 = cx + ARM, z0 = cz - ARM, z1 = cz + ARM;
+            plane(x0, z0, x1, z1, foot, tile, light);
+            plane(x1, z1, x0, z0, foot, tile, light);
+            plane(x0, z1, x1, z0, foot, tile, light);
+            plane(x1, z0, x0, z1, foot, tile, light);
+        }
+
+        /** Eine Fläche von a nach b, von einer Seite zu sehen. */
+        private void plane(float ax, float az, float bx, float bz, float foot, int tile, float light) {
+            float g0 = under(ax, az), g1 = under(bx, bz);
+            quad(ax, az, bx, bz, foot + 1 - g0, foot + 1 - g1, foot - g0, foot - g1, tile, light, 0);
         }
 
         /** Zäune, Stufen, Treppen, Türen; {@code true}: Ihre Oberseite ist die Oberfläche der Karte. */

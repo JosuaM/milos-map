@@ -7,6 +7,8 @@ import java.util.List;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.util.Util;
+import org.joml.Matrix3x2f;
+import org.joml.Vector2f;
 import net.minecraft.world.level.LightLayer;
 import io.github.josuam.milosmap.MilosMapClient;
 import io.github.josuam.milosmap.Icons;
@@ -202,6 +204,22 @@ public final class MinimapRenderer {
             }
         }
         if (pixels < 1.5) return;
+        // Nah genug herangezoomt: räumlich wie die große Karte. Darunter bleibt das flache Bild, bis die Stücke da sind.
+        if (MapBridge.raised(pixels)) {
+            int anchorX = (int) Math.floor(view.centerX()), anchorZ = (int) Math.floor(view.centerZ());
+            Matrix3x2f place = new Matrix3x2f().translate(view.middleX(), view.middleY()).rotate(view.turn()).scale((float) view.zoom())
+                    .translate((float) (anchorX - view.centerX()), (float) (anchorZ - view.centerZ()));
+            float[] clip = new float[shape.length];
+            Matrix3x2f back = place.invert(new Matrix3x2f());
+            Vector2f point = new Vector2f();
+            for (int i = 0; i < shape.length; i += 2) {
+                back.transformPosition(shape[i], shape[i + 1], point);
+                clip[i] = point.x;
+                clip[i + 1] = point.y;
+            }
+            MapBridge.relief(g, store, layer, view.centerX(), view.centerZ(), half, pixels, anchorX, anchorZ, place, clip, bounds);
+            return;
+        }
         int px = MapBridge.detailPx(pixels), blocks = MapBridge.pieceBlocks(px);
         float piece = (float) (blocks * view.zoom());
         for (int bz = Math.floorDiv((int) Math.floor(top), blocks); bz <= Math.floorDiv((int) Math.floor(bottom), blocks); bz++) {

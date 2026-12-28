@@ -1,5 +1,7 @@
 package io.github.josuam.milosmap;
 
+import io.github.josuam.milosmap.core.Hidden;
+import io.github.josuam.milosmap.share.BlockLooks;
 import io.github.josuam.milosmap.core.MapStore;
 import io.github.josuam.milosmap.core.Palette;
 import io.github.josuam.milosmap.core.PngWriter;
@@ -102,7 +104,7 @@ final class PaletteBuilder {
                 if (info != null) return info;
             }
             BakedQuad quad = topFace(mc, state);
-            if (quad == null) return null;
+            if (quad == null) return BlockLooks.drawnApart(state) ? apart(mc, state) : null;
             sprite = quad.materialInfo().sprite();
             int tintIndex = quad.materialInfo().tintIndex();
             if (tintIndex >= 0) tint = mc.getBlockColors().getTintSource(state, tintIndex);
@@ -114,12 +116,31 @@ final class PaletteBuilder {
         String texture = name.getNamespace() + "/" + name.getPath();
         int average = saveTexture(mc, name, texture, sprite);
         if ((flags & (Palette.OPAQUE | Palette.LEAVES)) == Palette.OPAQUE && !(state.getBlock() instanceof LiquidBlock)) saveSide(mc, state, texture);
-        int id = store.palette.idFor(texture, flags, average, blockName(state));
+        int id = store.palette.idFor(texture, open(state, flags), average, blockName(state));
         if (id == 0) return null;
-        return new Info(id, tint, (flags & Palette.OPAQUE) != 0 || (flags & Palette.LEAVES) != 0);
+        return new Info(id, tint, (open(state, flags) & Palette.OPAQUE) != 0 || (flags & Palette.LEAVES) != 0);
     }
 
     private static String blockName(BlockState state) { return BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString(); }
+
+    /** Truhen, Betten, Banner und Ähnliches: ein deckendes Stellvertreterbild. */
+    private Info apart(Minecraft mc, BlockState state) {
+        String texture = texture(mc, BlockLooks.stand(mc, state));
+        int colour = 0x808080;
+        try {
+            int[] pixels = Textures.readSquare(store.textureFile(texture), new int[1]);
+            if (pixels != null) colour = Textures.averageColor(pixels);
+        } catch (IOException | RuntimeException e) {
+            // Dann die graue Ersatzfarbe.
+        }
+        int id = store.palette.idFor(texture, open(state, Palette.OPAQUE), colour, blockName(state));
+        return id == 0 ? null : new Info(id, null, Hidden.Group.of(blockName(state)) == null);
+    }
+
+    /** Ausblendbare Blöcke decken nie: Der Boden darunter wird mit aufgezeichnet und erscheint, wenn sie ausgeblendet sind. */
+    private int open(BlockState state, int flags) {
+        return Hidden.Group.of(blockName(state)) == null ? flags : flags & ~Palette.OPAQUE;
+    }
 
     private static boolean isFullCube(BlockState state) {
         return state.is(BlockTags.LEAVES) || state.isCollisionShapeFullBlock(EmptyBlockGetter.INSTANCE, BlockPos.ZERO);
@@ -137,10 +158,46 @@ final class PaletteBuilder {
         int flags = opaque ? Palette.OPAQUE : 0;
         String texture = saveGenerated(argb, view.size());
         if (texture == null) return null;
+        noteState(state, texture);
         if (opaque) saveSide(mc, state, texture);
-        int id = store.palette.idFor(texture, flags, Textures.averageColor(argb), blockName(state));
+        int id = store.palette.idFor(texture, open(state, flags), Textures.averageColor(argb), blockName(state));
         if (id == 0) return null;
-        return new Info(id, tint, opaque);
+        return new Info(id, tint, opaque && Hidden.Group.of(blockName(state)) == null);
+    }
+
+    /** Merkt, aus welchem Zustand ein gezeichnetes Bild stammt: Nur so lässt es sich mit einem anderen Ressourcenpaket neu zeichnen. */
+    private void noteState(BlockState state, String texture) {
+        Path picture = store.textureFile(texture), note = picture.resolveSibling(picture.getFileName() + ".state");
+        try {
+            if (!Files.isRegularFile(note)) Files.writeString(note, state.toString());
+        } catch (IOException e) {
+            // dann wird es im üblichen Zustand neu gezeichnet
+        }
+    }
+
+    /** Oberseite und (falls anders) Südseite aus den jetzigen Ressourcen; {@code foreign}: nicht die des Spiels. */
+    record PackLook(int[] top, int[] side, boolean foreign) {}
+
+    PackLook packLook(Minecraft mc, BlockState state) {
+        if (state.getBlock() instanceof LiquidBlock || state.getRenderShape() == RenderShape.INVISIBLE) return null;
+        List<TopView.Face> faces = model(mc, state).faces();
+        BakedQuad quad = topFace(mc, state);
+        TextureAtlasSprite sprite = quad != null ? quad.materialInfo().sprite()
+                : mc.getModelManager().getBlockStateModelSet().get(state).particleMaterial().sprite();
+        Identifier name = sprite.contents().name();
+        boolean foreign = mc.getResourceManager().getResource(Identifier.fromNamespaceAndPath(name.getNamespace(), "textures/" + name.getPath() + ".png"))
+                .map(resource -> !resource.sourcePackId().equals("vanilla")).orElse(false);
+        int[] top = null;
+        if (isFullCube(state) && quad != null) {
+            int[][] pixels = pixels(mc, sprite);
+            if (pixels.length > 0) top = pixels[0];
+        } else {
+            TopView.View view = TopView.draw(faces);
+            if (view != null) top = view.argb();
+        }
+        int[] side = TopView.side(faces);
+        if (side != null && java.util.Arrays.equals(side, top)) side = null;
+        return new PackLook(top, side, foreign);
     }
 
     private record Picture(TopView.View view, BlockTintSource tint) {}
@@ -203,10 +260,18 @@ final class PaletteBuilder {
 
     /** Die Textur, aus der ein Block besteht (seine Krümel beim Abbauen), abgelegt im Kartenordner. */
     String particle(Minecraft mc, BlockState state) {
+        if (BlockLooks.drawnApart(state)) return texture(mc, BlockLooks.stand(mc, state));
         TextureAtlasSprite sprite = mc.getModelManager().getBlockStateModelSet().get(state).particleMaterial().sprite();
         pixels(mc, sprite);
         Identifier name = sprite.contents().name();
         return name.getNamespace() + "/" + name.getPath();
+    }
+
+    /** Eine Textur des Spiels in den Kartenordner legen und ihren Namen dort nennen. */
+    String texture(Minecraft mc, Identifier name) {
+        String texture = name.getNamespace() + "/" + name.getPath();
+        copyTexture(mc, name, texture);
+        return texture;
     }
 
     private Model model(Minecraft mc, BlockState state) {

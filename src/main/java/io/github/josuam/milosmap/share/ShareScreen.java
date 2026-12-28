@@ -122,6 +122,10 @@ public final class ShareScreen extends CompatScreen {
     private List<Button.Builder> options() {
         List<Button.Builder> options = new ArrayList<>();
         options.add(option(state("position", ShareConfig.position), () -> ShareClient.showPosition(!ShareConfig.position)).tooltip(tip("position")));
+        options.add(option(state("caves", ShareConfig.caves), () -> {
+            ShareConfig.caves = !ShareConfig.caves;
+            ShareConfig.save();
+        }).tooltip(tip("caves")));
         options.add(option(Component.translatable("milos_map.panel.tempo", Component.translatable("milos_map.panel.tempo." + ShareConfig.tempo)),
                 ShareClient::cycleTempo).tooltip(tip("tempo")));
         options.add(option(state("areas", MapScreen.areaFrames()), () -> Settings.setOption("areas.frames", MapScreen.areaFrames() ? null : "on")).tooltip(tip("areas")));

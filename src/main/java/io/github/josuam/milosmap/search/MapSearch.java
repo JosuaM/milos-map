@@ -46,8 +46,6 @@ import net.minecraft.network.chat.Component;
 public final class MapSearch {
     /** Das Eingabefeld, sein Kasten und die Trefferliste. */
     public static final int LEFT = 6, BOTTOM = 6, WIDTH = 150, BOX = 20, LIST = 230;
-    /** So weit rückt die Suche nach oben, wenn darunter etwas steht (der Verbindungsvorschlag). */
-    private int lift;
     /** Darüber steht die Ebenenwahl. */
     private static final int TOP = 30;
     private static final int ROW = 20, PLAYERS = 6, PLACES = 6, BIOMES = 4;
@@ -139,14 +137,9 @@ public final class MapSearch {
         return box;
     }
 
-    public void lift(int pixels) {
-        lift = pixels;
-        if (box != null) box.setY(edge() - BOX + 6);
-    }
-
     /** Die Unterkante der Suche. */
     private int edge() {
-        return map.height() - BOTTOM - lift;
+        return map.height() - BOTTOM;
     }
 
     public EditBox field() {

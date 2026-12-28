@@ -22,7 +22,7 @@ Messages you send through the mod go to the map server of that map. **The team o
 - **Automatic connection offers:** while you have no connection line, joining a multiplayer server can make the mod download the public discovery index of this mod project and the public directories listed there. These requests contain no Minecraft name, UUID or key; as with every network connection, the contacted servers can of course see your internet address. The mod only reads the Minecraft server name and the remote address of the already existing connection. It does not resolve or contact the Minecraft server for this and sends no packet to it. Name and UUID are compared only inside your game with public member fingerprints. A fitting connection is only offered in chat; nothing connects automatically.
 - **Only after you click such an offer**, the mod proves your Minecraft account to the map server with Mojang's player certificate and receives a personal connection line if the server confirms that you are a member.
 - **While sharing is on**, only on the server and in the worlds the owner of the map allowed: block name, height and biome colour of what you see from above (never pictures), your Minecraft name and UUID. Inside the map's public areas this is visible to everyone. **What you explore outside them is shared too, always**, if the map offers it: only signed-in members of the map can see it. From lock zones of the map nothing is read or sent. Messages you write and lines you draw on the map are sent to the map server when you send or draw them. Your position is shown on the map too (outside the public areas to members only); `/map position off` or the switch under “Connect” turns that off. With the position, the client-side AFK state is shown: after three minutes without input or head movement the mod sends only that one true/false state, never which keys or buttons were used.
-- **Caves and rooms stay on your computer:** what you see underground or inside buildings is recorded in your own world folder only and is never sent to the map server or the Minecraft server. The height slider cuts your map open at any level, and the minimap does the same while you are underground. Dark rock marks places nobody has looked into. Cave data that members shared with a map before this change can still be shown.
+- **Caves and rooms** (maps that offer it): while sharing is on, the blocks you see underground and inside buildings are sent to the map server as well, including what you recorded earlier on that server and it does not have yet. The map server hands them to signed-in **members** of the map only; everyone else gets neither the data nor a hint that it exists. “Caves” under “Connect” turns the sending off; then they stay in your own world folder. Nothing is recorded or sent where the Minecraft server forbids the cave view (`milonocave`) or in lock zones of the map, and nothing of it goes to the Minecraft server. The height slider cuts your map open at any level, and the minimap does the same while you are underground. Places nobody has looked into stay black.
 - **History, death points, game time** (maps that offer it): the mod reports your own placed and broken blocks, coarse movement (at most one point every 15 seconds, only while your position is shown), where you died, and the time of day of the world. You and the team of the map can read your history; death points are on the map for members. The mod says this in chat when it connects.
 - **Photos** (maps that offer it): after a screenshot the mod can ask whether to put it on the map. A photo is uploaded, together with place and viewing direction, only after you agree (or if you set this to “always”); never from lock zones. Drawings made without a connection stay on your computer.
 - **Only if you choose to report an issue:** `/map report` first shows everything that would be sent, and nothing is sent until you press Send: versions and status, your player name, your mod list, system and graphics information, the settings of this mod, your note and the end of your game log. Chat lines, keys, tokens, IP addresses, e-mail addresses and user folders are removed beforehand. What your game wrote into the log besides that (for example server names or other player names) can still be in it. The Insel map server keeps reports for seven days; only the owner and team of the map and the developer read them. Without a connection line the report goes to the same Insel map server, without any login.
@@ -84,11 +84,11 @@ Everything with rectangles, pictures, heights, gaps, layers and the network disp
 
 - **Minimap** (`/map minimap`, then “More …”): rotate with your view, chunk grid, slime chunks (on servers enter the seed with `/map seed <number>`), biome, light level and time below it. Give the “enlarge” key a button under Options → Controls and hold it to enlarge the minimap.
 - **Own waypoints and death points** work without a map server and stay on your computer: key **J**, right click on the map, or `/map point`.
-- **Xaero:** the first time you join a server for which Xaero's World Map already has a map, the mod asks in chat whether to import it (overworld surface; only fills what your map has never seen).
+- **Xaero:** the first time you join a server for which Xaero's World Map already has a map, the mod asks in chat whether to import it (overworld: the surface and the floors of its cave layers; only fills what your map has never seen).
 
 ## Shared cave map
 
-On maps that offer it, members build a cave map together. Pick “Caves” at the top left of the big map and move the height slider below it: every place shows the highest cave floor under that height. Underground the minimap follows your height (minimap settings, “Cave map”, turns that off). On the website, signed-in members have the same slider. Servers that forbid the cave view (`milonocave`, see below) switch off recording, sending and viewing.
+The height slider cuts the map open at any level: roofs off, rooms, cellars and caves below. On maps that offer it, members see there what all members have seen, in the game and, signed in, with the same slider on the website. Underground the minimap follows your height (minimap settings, “Cave map”, turns that off). Servers that forbid the cave view (`milonocave`, see below) switch off recording, sending and viewing.
 
 ## Creatures
 
@@ -109,9 +109,17 @@ Send players a **system message** (a plugin, function, command block or console 
 | `milonoradar` | all creatures |
 | `milonomonsters`, `milonoanimals`, `milonovillagers`, `milonoitems` | one kind of creature |
 | `milonocave` | the view below a ceiling, height slices and the cave map |
+| `milono3d` | the 3D look of the map and minimap |
+| `milonoores` | ores (they look like the stone around them) |
+| `milonochests` | chests (hidden); barrels and shulker boxes look like planks |
 | `milonowaypoints` | waypoints, death points and markers in the world |
 | `milonoplayers` | other players on the map |
 | `milonoslime` | slime chunks |
+| `milonochests` | chests, barrels and shulker boxes in the map picture |
+| `milonosigns` | signs |
+| `milonobanners` | banners |
+| `milonoheads` | heads and skulls |
+| `milonoswitches` | buttons, levers, pressure plates and tripwire |
 | `milofair` | creatures, cave view and slime chunks |
 | `milonetherfair` | allows the cave view in the Nether despite the above |
 | `miloreset` | allows everything again |

@@ -34,14 +34,19 @@ import java.util.concurrent.Executors;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientChunkEvents;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
+import net.minecraft.commands.arguments.blocks.BlockStateParser;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.LightLayer;
+import net.minecraft.world.level.block.BannerBlock;
 import net.minecraft.world.level.block.BasePressurePlateBlock;
 import net.minecraft.world.level.block.BaseRailBlock;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.CampfireBlock;
+import net.minecraft.world.level.block.FenceBlock;
 import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.block.SnowLayerBlock;
 import net.minecraft.world.level.block.state.BlockState;
@@ -53,15 +58,15 @@ import net.minecraft.world.level.material.Fluids;
 import net.minecraft.world.phys.AABB;
 
 /**
- * Erfasst die echten Blöcke ({@link Pillars}) der geladenen Chunks um dich und schickt dem Kartenserver davon nur, was von außen zu sehen ist: Räume und
- * Höhlen (innen) bleiben auf diesem Rechner. Der Spielthread nimmt nur
- * Abzüge der Chunks, wenige je Tick; gerechnet wird auf einem eigenen Faden mit niedrigem Vorrang, ein Auftrag nach dem anderen.
+ * Erfasst die echten Blöcke ({@link Pillars}) der geladenen Chunks um dich und schickt sie dem Kartenserver: was von außen zu sehen ist, und Räume und
+ * Höhlen (innen), die er nur Mitgliedern zeigt. Hinaus geht nur, was er noch nicht hat. Der Spielthread nimmt nur Abzüge der Chunks, wenige je
+ * Tick; gerechnet wird auf einem eigenen Faden mit niedrigem Vorrang, ein Auftrag nach dem anderen.
  */
 public final class PillarWatcher {
     /** Seite eines Auftrags in Chunks und so weit um dich herum. */
     private static final int FIELD = 4, NEAR = 8;
     /** Räume und Höhlen um dich: so viele Chunks in jede Richtung, so weit gesehen, so viele Blöcke unter dir. */
-    private static final int AROUND = 1, SIGHT = 32, BELOW = 40;
+    private static final int AROUND = 2, SIGHT = 32, BELOW = 40;
     /** Tiefer als so viele Blöcke unter dem niedrigsten Boden sieht von oben niemand. */
     private static final int DEEP = 24;
     private static final long SETTLE_MS = 1500, CHANGED_MS = 6000, AGAIN_MS = 25_000, INSIDE_MS = 5000, SNAP_NANOS = 400_000, LOOK_NANOS = 700_000;
@@ -202,10 +207,26 @@ public final class PillarWatcher {
     /** Ob Räume und Höhlen festgehalten werden dürfen. */
     private static boolean insideAllowed() { return !ServerRules.caveBlocked(false); }
 
+    /** Ragt ringsum etwas über dich? Dann stehst du in einem Krater, Schacht oder Tal, auch wenn über dir der Himmel frei ist. */
+    private static boolean walledIn(int px, int py, int pz) {
+        int higher = 0;
+        for (int i = 0; i < 8; i++) {
+            double turn = i * Math.PI / 4;
+            for (int far = 8; far <= 32; far += 8) {
+                int x = px + (int) Math.round(Math.cos(turn) * far), z = pz + (int) Math.round(Math.sin(turn) * far);
+                if (level.getChunkSource().hasChunk(x >> 4, z >> 4) && level.getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z) > py + 4) {
+                    higher++;
+                    break;
+                }
+            }
+        }
+        return higher >= 6;
+    }
+
     private static Job next(Minecraft mc, String dim) {
         long now = System.currentTimeMillis();
         int px = mc.player.getBlockX(), py = mc.player.getBlockY() + 1, pz = mc.player.getBlockZ(), cx = px >> 4, cz = pz >> 4;
-        if (now >= insideAt && insideAllowed() && level.getBrightness(LightLayer.SKY, new BlockPos(px, py, pz)) < 15
+        if (now >= insideAt && insideAllowed() && (level.getBrightness(LightLayer.SKY, new BlockPos(px, py, pz)) < 15 || walledIn(px, py, pz))
                 && (insideAt == 0 || insideStale || Math.abs(px - insideX) + Math.abs(py - insideY) + Math.abs(pz - insideZ) >= 5)) {
             Set<Long> targets = new HashSet<>();
             for (int x = cx - AROUND; x <= cx + AROUND; x++) for (int z = cz - AROUND; z <= cz + AROUND; z++) if (surrounded(x, z)) targets.add(key(x, z));
@@ -286,19 +307,54 @@ public final class PillarWatcher {
         }
     }
 
+    /** Die Blockarten zu Xaeros Namen ({@code minecraft:stone[…]}), in kleinen Portionen auf dem Spielthread. Nie von dort aufrufen. */
+    public static Map<String, Cell> cells(Set<String> names) {
+        Minecraft mc = Minecraft.getInstance();
+        Map<String, Cell> result = new HashMap<>();
+        List<String> all = List.copyOf(names);
+        for (int from = 0; from < all.size(); from += 16) {
+            List<String> part = all.subList(from, Math.min(all.size(), from + 16));
+            result.putAll(mc.submit(() -> {
+                Map<String, Cell> here = new HashMap<>();
+                for (String name : part) {
+                    try {
+                        BlockState state = BlockStateParser.parseForBlock(BuiltInRegistries.BLOCK, name, false).blockState();
+                        Cell cell = known.cells.get(state);
+                        if (cell == null) known.cells.put(state, cell = cell(mc, state));
+                        here.put(name, cell);
+                    } catch (com.mojang.brigadier.exceptions.CommandSyntaxException | RuntimeException e) {
+                        here.put(name, Cell.AIR); // ein Block, den dieses Spiel nicht (mehr) kennt
+                    }
+                }
+                return here;
+            }).join());
+        }
+        return result;
+    }
+
+    /** Räume und Höhlen aus Xaeros Karte liegen jetzt in der Ablage: noch einmal nachsehen, was dem Kartenserver fehlt. Spielthread. */
+    public static void imported() { backlog = null; }
+
     private static Cell cell(Minecraft mc, BlockState state) {
         boolean liquid = state.getBlock() instanceof LiquidBlock, leaves = state.is(net.minecraft.tags.BlockTags.LEAVES);
         if (!liquid && !leaves && state.getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO).isEmpty()
                 && !(state.getBlock() instanceof BaseRailBlock || state.getBlock() instanceof BasePressurePlateBlock || state.getBlock() instanceof SnowLayerBlock)) {
-            // Gras, Blumen, Fackeln: Sie stehen im flachen Bild. Seegras und Tang sind Wasser.
+            if (BlockLooks.crossed(state)) return crossCell(mc, state);
+            if (BlockLooks.shaped(state)) return solid(mc, state, false, false);
+            // Was wirklich flach ist, steht nur im flachen Bild. Seegras und Tang sind Wasser.
             if (!state.getFluidState().is(Fluids.WATER)) return Cell.AIR;
             state = Blocks.WATER.defaultBlockState();
             liquid = true;
         }
+        return solid(mc, state, liquid, leaves);
+    }
+
+    private static Cell solid(Minecraft mc, BlockState state, boolean liquid, boolean leaves) {
         BlockLooks.Look look = looks.of(mc, state);
         if (look == null) return Cell.AIR;
-        byte[] boxes = liquid || leaves ? new byte[0] : boxes(state);
-        Kind kind = new Kind(look.texture().name(), look.texture().flags(), look.texture().color(), boxes);
+        byte[] boxes = leaves ? new byte[0] : liquid ? pool(state) : boxes(state);
+        int flags = look.texture().flags() | (BlockLooks.flames(state) ? Pillars.FLAME : 0);
+        Kind kind = new Kind(look.texture().name(), flags, look.texture().color(), boxes);
         int closed = 0;
         // Durch Laub sieht man: So gehören Stamm und Boden unter der Krone dazu.
         if (liquid && !state.getFluidState().is(Fluids.WATER)) closed = Cell.ALL;
@@ -311,12 +367,58 @@ public final class PillarWatcher {
         return new Cell(kind, closed, look.tint() != null);
     }
 
+    /** Kleinzeug ohne feste Form: schließt nichts, sein Quader nennt nur Platz und Höhe. */
+    private static Cell crossCell(Minecraft mc, BlockState state) {
+        BlockLooks.Look look = looks.of(mc, state);
+        var shape = state.getShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO);
+        if (look == null || shape.isEmpty()) return Cell.AIR;
+        byte[] box = sixteenths(List.of(shape.bounds()));
+        Kind kind = new Kind(look.texture().name(), Pillars.CROSS, look.texture().color(), box);
+        examples.putIfAbsent(kind.name(), state);
+        if (look.tint() != null) known.tinters.putIfAbsent(kind, new Tinter(state, look.tint()));
+        return new Cell(kind, 0, look.tint() != null);
+    }
+
+    /** Fließendes Wasser und Lava stehen so hoch wie im Spiel; Quellen und Fallendes füllen den Block. */
+    private static byte[] pool(BlockState state) {
+        float height = state.getFluidState().getOwnHeight();
+        if (state.getFluidState().isSource() || height > 0.85f) return new byte[0];
+        return new byte[] {0, 0, 0, 16, (byte) Math.max(1, Math.round(height * 16)), 16};
+    }
+
     /** Die Form in Sechzehnteln, höchstens acht Quader; leer: ein ganzer Block. */
     private static byte[] boxes(BlockState state) {
+        // Die Umrisse des Spiels machen aus Zaun und Lagerfeuer einen Klotz: Sie bekommen Pfosten mit Riegeln und vier Scheite.
+        if (state.getBlock() instanceof FenceBlock) return fence(state);
+        if (state.getBlock() instanceof CampfireBlock) return LOGS;
+        // Banner: Stange und Tuch statt eines Wollklotzes.
+        if (state.getBlock() instanceof BannerBlock) return BANNER;
         var shape = state.getShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO);
         if (shape.isEmpty() || Block.isShapeFullBlock(shape)) return new byte[0];
         List<AABB> parts = shape.toAabbs();
         if (parts.size() > 8) parts = List.of(shape.bounds());
+        return sixteenths(parts);
+    }
+
+    private static final byte[] BANNER = {7, 0, 7, 9, 16, 9, 1, 4, 9, 15, 16, 10};
+
+    private static final byte[] LOGS = {1, 0, 0, 5, 4, 16, 11, 0, 0, 15, 4, 16, 0, 3, 1, 16, 7, 5, 0, 3, 11, 16, 7, 15};
+
+    private static byte[] fence(BlockState state) {
+        List<int[]> parts = new ArrayList<>();
+        parts.add(new int[] {6, 0, 6, 10, 16, 10});
+        boolean west = state.getValue(FenceBlock.WEST), east = state.getValue(FenceBlock.EAST);
+        boolean north = state.getValue(FenceBlock.NORTH), south = state.getValue(FenceBlock.SOUTH);
+        for (int y : new int[] {6, 12}) {
+            if (west || east) parts.add(new int[] {west ? 0 : 8, y, 7, east ? 16 : 8, y + 3, 9});
+            if (north || south) parts.add(new int[] {7, y, north ? 0 : 8, 9, y + 3, south ? 16 : 8});
+        }
+        byte[] out = new byte[parts.size() * 6];
+        for (int i = 0; i < out.length; i++) out[i] = (byte) parts.get(i / 6)[i % 6];
+        return out;
+    }
+
+    private static byte[] sixteenths(List<AABB> parts) {
         byte[] out = new byte[parts.size() * 6];
         for (int i = 0; i < parts.size(); i++) {
             AABB b = parts.get(i);
@@ -413,7 +515,8 @@ public final class PillarWatcher {
 
         /** Die unterste Höhe, die dieser Auftrag ansieht. */
         private int floor() {
-            return Math.max(bottom, eye == null ? lowest - DEEP : Math.min(eye.y(), lowest) - (eye.y() < lowest ? BELOW : DEEP));
+            // Von innen geschaut: auch so tief, wie der Blick nach unten reicht (ein Kraterboden unter einem Dach).
+            return Math.max(bottom, eye == null ? lowest - DEEP : Math.min(eye.y() - Pillars.VIEW, lowest - DEEP));
         }
 
         /** Dieser Chunk ist inzwischen weg: Er und seine Nachbarn kommen dran, wenn er wieder da ist. */
@@ -571,6 +674,32 @@ public final class PillarWatcher {
     private static final long SEND_MS = 6000;
     private static int connection;
     private static long shareAt;
+    /** Wird der Rückstand durchgesehen ({@link PillarStore.Backlog}): was auf diesem Rechner liegt und noch nie beim Kartenserver ankam. */
+    private static PillarStore.Backlog backlog;
+    private static volatile boolean searching;
+
+    /** Ob Räume und Höhlen hinausgehen: du willst es, der Kartenserver nimmt sie, und der Minecraft-Server verbietet die Höhlenansicht nicht. */
+    private static boolean sendsInside() { return ShareConfig.caves && CaveWatcher.available(); }
+
+    /** Nichts Neues wartet: die nächsten Gegenden der Ablage ansehen. Was du gerade siehst, geht so immer vor. */
+    private static void searchBacklog(Worlds.World scope, boolean caves) {
+        PillarStore pillars = store.pillars;
+        if (backlog == null || !backlog.of(pillars, MapStore.sharedTag, caves)) backlog = pillars.backlog(caves);
+        if (searching || backlog.done() || worker == null) return;
+        PillarStore.Backlog from = backlog;
+        searching = true;
+        worker.execute(() -> {
+            try {
+                from.next((dim, cx, cz) -> {
+                    if (scope.touchesChunk(dim, cx, cz)) synchronized (waiting) { waiting.add(new Place(dim, cx, cz)); }
+                });
+            } catch (RuntimeException e) {
+                MilosMapClient.LOG.warn("Could not look through the recorded blocks", e);
+            } finally {
+                searching = false;
+            }
+        });
+    }
 
     /** Die letzten Nachrichten gelten wieder als nicht gesendet, jede bei der Karte, zu der sie gehört. */
     private static void unsure() {
@@ -597,6 +726,7 @@ public final class PillarWatcher {
             connection = open;
             unsure();
         }
+        boolean caves = sendsInside();
         List<Place> places = new ArrayList<>();
         synchronized (waiting) {
             String dim = null;
@@ -609,7 +739,10 @@ public final class PillarWatcher {
                 places.add(p);
             }
         }
-        if (places.isEmpty()) return;
+        if (places.isEmpty()) {
+            searchBacklog(scope, caves);
+            return;
+        }
         PillarStore pillars = store.pillars;
         String dim = places.get(0).dim;
         Runnable pack = () -> {
@@ -617,31 +750,50 @@ public final class PillarWatcher {
             List<Said> said = new ArrayList<>();
             List<Place> later = new ArrayList<>();
             int size = 0;
+            Place ask = null;
             for (Place p : places) {
-                byte[] out = unsent(pillars, p, false);
-                String outside = text(out);
-                if (outside.isEmpty()) continue;
-                if (size > 0 && size + outside.length() > MOST_TEXT) {
+                if (caves && !pillars.settled(p.dim, p.cx, p.cz)) {
+                    if (ask == null) ask = p;
+                    later.add(p);
+                    continue;
+                }
+                byte[] out = unsent(pillars, p, false), in = caves ? unsent(pillars, p, true) : null;
+                String outside = text(out), inside = text(in);
+                if (outside.isEmpty() && inside.isEmpty()) continue;
+                if (size > 0 && size + outside.length() + inside.length() > MOST_TEXT) {
                     later.add(p); // mit der nächsten Nachricht
                     continue;
                 }
-                size += outside.length() + 24;
+                if (!outside.isEmpty() && outside.length() + inside.length() > MOST_TEXT) { // zu groß für eine Nachricht: innen kommt mit der nächsten
+                    later.add(p);
+                    inside = "";
+                }
+                size += outside.length() + inside.length() + 24;
                 JsonArray entry = new JsonArray();
                 entry.add(p.cx);
                 entry.add(p.cz);
                 entry.add(outside);
-                entry.add(""); // innen: verlässt diesen Rechner nie; das Feld erwartet der Kartenserver
+                entry.add(inside);
                 chunks.add(entry);
-                said.add(new Said(p, false, out));
+                if (!outside.isEmpty()) said.add(new Said(p, false, out));
+                if (!inside.isEmpty()) said.add(new Said(p, true, in));
             }
-            if (chunks.isEmpty()) return;
+            if (ask != null) {
+                Place first = ask;
+                Minecraft.getInstance().execute(() -> { if (store != null && store.pillars == pillars) PillarNet.ask(store, first.dim, first.cx >> 3, first.cz >> 3); });
+            }
+            if (chunks.isEmpty()) {
+                Minecraft.getInstance().execute(() -> again(pillars, later));
+                return;
+            }
             JsonObject body = new JsonObject(), message = new JsonObject();
             body.addProperty("d", dim);
             body.add("c", chunks);
             message.add("saeulen", body);
             String text = message.toString();
             Minecraft.getInstance().execute(() -> {
-                if (sender.pillars() != open || store == null || store.pillars != pillars) {
+                // Hat der Minecraft-Server die Höhlenansicht inzwischen verboten, geht auch das schon Gepackte nicht mehr hinaus.
+                if (sender.pillars() != open || store == null || store.pillars != pillars || caves && !sendsInside()) {
                     again(pillars, places);
                     return;
                 }

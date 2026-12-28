@@ -48,6 +48,11 @@ final class ReliefLayer {
 
     /** Legt ein Stück an seine Stelle (in Blöcken ab dem Anker; die Lage in {@code g.pose()}). */
     static void draw(GuiGraphicsExtractor g, MapTextures.Tex tex, int x, int z, View view) {
+        draw(g, tex, x, z, view, null, null);
+    }
+
+    /** {@code clip}: nur, was in dieser konvexen Fläche liegt (in Blöcken ab dem Anker), sichtbar in {@code within}; für die Minimap. */
+    static void draw(GuiGraphicsExtractor g, MapTextures.Tex tex, int x, int z, View view, float[] clip, ScreenRectangle within) {
         Mesh mesh = tex.mesh();
         float n = mesh.blocks(), left = Float.MAX_VALUE, top = Float.MAX_VALUE, right = -Float.MAX_VALUE, bottom = -Float.MAX_VALUE;
         for (float over : new float[] {mesh.lowest(), mesh.highest()}) {
@@ -64,12 +69,13 @@ final class ReliefLayer {
         int x1 = (int) Math.ceil(pose.m00 * right + pose.m20) + 1, y1 = (int) Math.ceil(pose.m11 * bottom + pose.m21) + 1;
         var texture = Minecraft.getInstance().getTextureManager().getTexture(tex.id());
         ((GuiGraphicsAccessor) g).milosmap$renderState().addGuiElement(new Piece(mesh, x, z, tex.size(), tex.height(), view,
-                TextureSetup.singleTexture(texture.textureView(), texture.sampler()), pose, new ScreenRectangle(x0, y0, x1 - x0, y1 - y0)));
+                TextureSetup.singleTexture(texture.textureView(), texture.sampler()), pose,
+                within != null ? within : new ScreenRectangle(x0, y0, x1 - x0, y1 - y0), clip));
     }
 
     /** {@code wide}, {@code high}: Größe des Bildes in Bildpunkten. */
-    private record Piece(Mesh mesh, int x, int z, int wide, int high, View view, TextureSetup textureSetup, Matrix3x2f pose, ScreenRectangle bounds)
-            implements GuiElementRenderState {
+    private record Piece(Mesh mesh, int x, int z, int wide, int high, View view, TextureSetup textureSetup, Matrix3x2f pose, ScreenRectangle bounds,
+            float[] clip) implements GuiElementRenderState {
         @Override
         public void buildVertices(VertexConsumer out) {
             Still still = STILL.computeIfAbsent(mesh, m -> new Still());
@@ -90,6 +96,10 @@ final class ReliefLayer {
 
         private void emit(VertexConsumer out, float[] c, int end) {
             for (int i = 0; i < end; i += CORNERS) {
+                if (clip != null) {
+                    clipped(out, c, i);
+                    continue;
+                }
                 float u0 = c[i + 8], v0 = c[i + 9], u1 = c[i + 10], v1 = c[i + 11];
                 int color = 0xFF000000 | (int) c[i + 12] * 0x010101, below = 0xFF000000 | (int) c[i + 13] * 0x010101;
                 out.addVertexWith2DPose(pose, c[i], c[i + 1]).setUv(u0, v0).setColor(color);
@@ -97,6 +107,55 @@ final class ReliefLayer {
                 out.addVertexWith2DPose(pose, c[i + 4], c[i + 5]).setUv(u1, v1).setColor(below);
                 out.addVertexWith2DPose(pose, c[i + 6], c[i + 7]).setUv(u1, v0).setColor(color);
             }
+        }
+
+        /** Ein Viereck auf die Fläche geschnitten, als Fächer. Je Ecke: x, y, u, v, Helligkeit. */
+        private void clipped(VertexConsumer out, float[] c, int i) {
+            float u0 = c[i + 8], v0 = c[i + 9], u1 = c[i + 10], v1 = c[i + 11], top = c[i + 12], below = c[i + 13];
+            float[] shape = {c[i], c[i + 1], u0, v0, top, c[i + 2], c[i + 3], u0, v1, below,
+                    c[i + 4], c[i + 5], u1, v1, below, c[i + 6], c[i + 7], u1, v0, top};
+            float area = 0;
+            for (int a = 0, n = clip.length / 2; a < n; a++) {
+                int b = (a + 1) % n;
+                area += clip[2 * a] * clip[2 * b + 1] - clip[2 * b] * clip[2 * a + 1];
+            }
+            float turn = Math.signum(area);
+            for (int a = 0, n = clip.length / 2; a < n && shape.length > 0; a++) {
+                int b = (a + 1) % n;
+                shape = half(shape, clip[2 * a], clip[2 * a + 1], (clip[2 * b] - clip[2 * a]) * turn, (clip[2 * b + 1] - clip[2 * a + 1]) * turn);
+            }
+            int n = shape.length / 5;
+            for (int k = 1; k + 1 < n; k += 2) {
+                vertex(out, shape, 0);
+                vertex(out, shape, k);
+                vertex(out, shape, k + 1);
+                vertex(out, shape, Math.min(k + 2, n - 1));
+            }
+        }
+
+        private void vertex(VertexConsumer out, float[] shape, int n) {
+            int at = n * 5;
+            out.addVertexWith2DPose(pose, shape[at], shape[at + 1]).setUv(shape[at + 2], shape[at + 3])
+                    .setColor(0xFF000000 | (int) shape[at + 4] * 0x010101);
+        }
+
+        /** Behält, was links der Kante von {@code ax, ay} in Richtung {@code dx, dy} liegt. */
+        private static float[] half(float[] p, float ax, float ay, float dx, float dy) {
+            int n = p.length / 5, count = 0;
+            float[] out = new float[(n + 1) * 5];
+            for (int i = 0; i < n; i++) {
+                int j = (i + 1) % n;
+                float a = dx * (p[i * 5 + 1] - ay) - dy * (p[i * 5] - ax), b = dx * (p[j * 5 + 1] - ay) - dy * (p[j * 5] - ax);
+                if (a >= 0) {
+                    System.arraycopy(p, i * 5, out, count, 5);
+                    count += 5;
+                }
+                if (a >= 0 != b >= 0) {
+                    float t = a / (a - b);
+                    for (int k = 0; k < 5; k++) out[count++] = p[i * 5 + k] + t * (p[j * 5 + k] - p[i * 5 + k]);
+                }
+            }
+            return count == out.length ? out : Arrays.copyOf(out, count);
         }
 
         private void compute() {

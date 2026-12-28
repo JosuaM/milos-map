@@ -96,10 +96,6 @@ public final class MapStore {
         return new String[] {"minecraft_overworld" + end, Names.CAVE + end};
     }
 
-    /** Womit Fels gezeigt wird, in den niemand gesehen hat. */
-    private static final Pillars.Kind ROCK = new Pillars.Kind("minecraft:deepslate", 1, 0x3A3D45, new byte[0]);
-    private static final int ROCK_TINT = 0x5C6270;
-
     private int idOf(Pillars.Kind kind, Map<String, Integer> known) {
         Integer id = known.get(kind.name());
         if (id == null) {
@@ -112,7 +108,7 @@ public final class MapStore {
 
     /**
      * Eine Kachel der aufgeschnittenen Oberwelt. Je Säule das Oberste auf oder unter der Höhe: die Oberfläche, wo sie tiefer liegt, sonst was
-     * die Blocksäulen dort kennen (Wand, Zimmerboden, Höhle), sonst der Boden der Höhlenkarte, sonst Fels. Dasselbe rechnet die Webseite
+     * die Blocksäulen dort kennen (Wand, Zimmerboden, Höhle), sonst der Boden der Höhlenkarte, sonst nichts. Dasselbe rechnet die Webseite
      * ({@code hoehlendatei} in {@code s26map/blockkacheln.js}).
      *
      * <p>Zusammengesetzt wird nur, wonach gefragt wird, in Feldern: Nah herangezoomt ist das ein kleiner Teil der Kachel. Jede Höhe bekommt
@@ -238,7 +234,7 @@ public final class MapStore {
             Pillars.Cut edge = view.cut(x, z, y, walk);
             if (edge == Pillars.Cut.ROCK) {
                 if (view.inside(x, z)) {
-                    rock(k, at, y);
+                    unknown(k, at);
                     return;
                 }
             } else if (edge != null) {
@@ -257,12 +253,12 @@ public final class MapStore {
                 }
                 if (k.id[floor][at] != 0) return;
             }
-            if (open) rock(k, at, y);
+            if (open) unknown(k, at);
         }
 
-        private void rock(Scratch k, int at, int y) {
+        /** Fels, in den niemand gesehen hat: nichts, wie Unerforschtes. */
+        private void unknown(Scratch k, int at) {
             for (int l = 0; l < Region.LAYERS; l++) put(k, l, at, 0, 0, 0);
-            put(k, Region.LAYERS - 1, at, idOf(ROCK, k.known), y, ROCK_TINT);
             k.unseen[at] = true;
         }
 
@@ -597,7 +593,7 @@ public final class MapStore {
         }
         try {
             var file = Files.readAttributes(tileFile(dim, rx, rz), java.nio.file.attribute.BasicFileAttributes.class);
-            long stamp = (file.lastModifiedTime().to(java.util.concurrent.TimeUnit.NANOSECONDS) * 31 + file.size()) * 31 + palette.revision();
+            long stamp = (file.lastModifiedTime().to(java.util.concurrent.TimeUnit.NANOSECONDS) * 31 + file.size()) * 31 + palette.revision() + Hidden.salt() * 7919;
             return stamp == 0 ? 1 : stamp;
         } catch (IOException e) {
             return 0;

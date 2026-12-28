@@ -134,6 +134,8 @@ public final class SettingsPanel extends PanelTab {
     private void section(SidePanel panel, String section) {
         switch (section) {
             case "map" -> {
+                panel.toggle("relief", "milos_map.panel.relief", Settings::relief, () -> Settings.relief(!Settings.relief()),
+                        "milos_map.panel.relief_tip");
                 panel.toggle("sun_shadows", "milos_map.panel.sun_shadows", Settings::sunShadows, () -> Settings.sunShadows(!Settings.sunShadows()));
                 panel.toggle("light", "milos_map.panel.light", () -> Settings.lighting, () -> { Settings.lighting = !Settings.lighting; Settings.save(); },
                         "milos_map.panel.light_tip");

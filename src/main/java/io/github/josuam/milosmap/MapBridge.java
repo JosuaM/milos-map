@@ -1,6 +1,11 @@
 package io.github.josuam.milosmap;
 
 import io.github.josuam.milosmap.core.MapStore;
+import io.github.josuam.milosmap.core.PillarStore;
+import io.github.josuam.milosmap.core.Relief3d;
+import io.github.josuam.milosmap.share.PillarNet;
+import net.minecraft.client.gui.navigation.ScreenRectangle;
+import org.joml.Matrix3x2f;
 import io.github.josuam.milosmap.core.Tracks;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -78,6 +83,44 @@ public final class MapBridge {
 
     public static Identifier detail(MapStore store, String layer, int bx, int bz, int px) {
         return MapTextures.detail(store, layer, bx, bz, px);
+    }
+
+    /** Ob die Karte bei so vielen Bildschirmpunkten je Block räumlich ist. */
+    public static boolean raised(double pixels) {
+        return Settings.reliefShown(pixels, Minecraft.getInstance().getWindow().getHeight());
+    }
+
+    /**
+     * Die räumlichen Stücke um {@code centerX, centerZ} auf der Minimap. {@code place} legt Blöcke ab dem Anker ({@code anchorX, anchorZ}) auf den
+     * Schirm, {@code clip} ist ihre Form in denselben Blöcken, {@code within} ihr Rechteck auf dem Schirm. {@code false}: Ein Stück fehlt noch.
+     */
+    public static boolean relief(GuiGraphicsExtractor g, MapStore store, String layer, double centerX, double centerZ, double half, double pixels,
+            int anchorX, int anchorZ, Matrix3x2f place, float[] clip, ScreenRectangle within) {
+        int px = detailPx(pixels), side = MapTextures.pieceBlocks(px);
+        var window = Minecraft.getInstance().getWindow();
+        double left = centerX - half, right = centerX + half, top = centerZ - half, bottom = centerZ + half;
+        String dim = PillarStore.dimensionOf(layer), web[] = SharedMap.webSources();
+        if (dim != null && layer.endsWith(MapStore.SHARED)) PillarNet.look(store, dim, web == null ? "" : web[2], left, right, top, bottom);
+        List<int[]> pieces = new ArrayList<>();
+        for (int bz = Math.floorDiv((int) Math.floor(top), side); bz <= Math.floorDiv((int) Math.floor(bottom), side); bz++) {
+            for (int bx = Math.floorDiv((int) Math.floor(left), side); bx <= Math.floorDiv((int) Math.floor(right), side); bx++) pieces.add(new int[] {bx, bz});
+        }
+        // Von außen nach innen: Was näher an der Mitte steht, deckt zu.
+        double x = centerX / side - 0.5, z = centerZ / side - 0.5;
+        pieces.sort((a, b) -> Double.compare(Math.hypot(b[0] - x, b[1] - z), Math.hypot(a[0] - x, a[1] - z)));
+        ReliefLayer.View view = new ReliefLayer.View((float) (centerX - anchorX), (float) (centerZ - anchorZ),
+                Relief3d.tilt(pixels, window.getWidth(), window.getHeight()), (float) pixels,
+                (float) (left - anchorX), (float) (top - anchorZ), (float) (right - anchorX), (float) (bottom - anchorZ));
+        boolean all = true;
+        g.pose().pushMatrix();
+        g.pose().mul(place);
+        for (int[] piece : pieces) {
+            MapTextures.Tex tex = MapTextures.raised(store, layer, piece[0], piece[1], px);
+            if (tex == null) all = false;
+            else ReliefLayer.draw(g, tex, piece[0] * side - anchorX, piece[1] * side - anchorZ, view, clip, within);
+        }
+        g.pose().popMatrix();
+        return all;
     }
 
     /** Die anderen Spieler dieser Ebene, an der Stelle, an der sie jetzt sind. */

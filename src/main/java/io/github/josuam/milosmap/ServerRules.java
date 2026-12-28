@@ -1,5 +1,6 @@
 package io.github.josuam.milosmap;
 
+import io.github.josuam.milosmap.core.Hidden;
 import java.util.EnumSet;
 import java.util.Set;
 import net.fabricmc.fabric.api.client.message.v1.ClientReceiveMessageEvents;
@@ -13,7 +14,7 @@ import net.minecraft.network.chat.Component;
  * Spieler selbst können kein Farbzeichen senden, und Spielerchat wird nicht gelesen. Gilt bis zum nächsten Weltbeitritt.
  */
 public final class ServerRules {
-    public enum Block { MAP, MINIMAP, RADAR, MONSTERS, ANIMALS, VILLAGERS, ITEMS, CAVE, WAYPOINTS, PLAYERS, SLIME }
+    public enum Block { MAP, MINIMAP, RADAR, MONSTERS, ANIMALS, VILLAGERS, ITEMS, CAVE, WAYPOINTS, PLAYERS, SLIME, RELIEF, ORES, CHESTS, SIGNS, BANNERS, HEADS, SWITCHES }
 
     /** Der Stand aus den Nachrichten. */
     public static final class State {
@@ -57,6 +58,13 @@ public final class ServerRules {
         if (has(message, "milonowaypoints")) add(state, Block.WAYPOINTS);
         if (has(message, "milonoplayers")) add(state, Block.PLAYERS);
         if (has(message, "milonoslime")) add(state, Block.SLIME);
+        if (has(message, "milono3d")) add(state, Block.RELIEF);
+        if (has(message, "milonoores")) add(state, Block.ORES);
+        if (has(message, "milonochests")) add(state, Block.CHESTS);
+        if (has(message, "milonosigns")) add(state, Block.SIGNS);
+        if (has(message, "milonobanners")) add(state, Block.BANNERS);
+        if (has(message, "milonoheads")) add(state, Block.HEADS);
+        if (has(message, "milonoswitches")) add(state, Block.SWITCHES);
         if (has(message, "milofair") || has(message, "fairxaero")) add(state, Block.RADAR, Block.CAVE, Block.SLIME);
         if (has(message, "milonetherfair") || has(message, "xaerommnetherisfair") || has(message, "xaerowmnetherisfair")) state.netherFair = true;
         return !before.equals(state.blocked) || fair != state.netherFair;
@@ -94,7 +102,16 @@ public final class ServerRules {
         CHAT.blocked.clear();
         CHAT.netherFair = false;
         EFFECTS.clear();
+        Hidden.server(Set.of());
         revision++;
+        hide();
+        // Die Karte nennt ihre Einstellung beim nächsten Anmelden neu.
+        Hidden.card(Set.of());
+    }
+
+    /** Erze sind in die Kartenbilder gemalt: Ändert sich das Verbot, werden sie neu gezeichnet. */
+    private static void hide() {
+        if (Hidden.ores(blocked(Block.ORES))) MapTextures.discardAll();
     }
 
     static void tick(Minecraft mc) {
@@ -113,9 +130,13 @@ public final class ServerRules {
 
     private static void changed() {
         revision++;
+        hide();
         Set<Block> all = EnumSet.noneOf(Block.class);
         all.addAll(CHAT.blocked);
         all.addAll(EFFECTS);
+        Set<Hidden.Group> hidden = EnumSet.noneOf(Hidden.Group.class);
+        for (Hidden.Group group : Hidden.Group.values()) if (all.contains(Block.valueOf(group.name()))) hidden.add(group);
+        Hidden.server(hidden);
         if (all.isEmpty() || !Settings.enabled) return;
         StringBuilder names = new StringBuilder();
         for (Block block : all) {

@@ -138,6 +138,10 @@ if (hasProperty('voll')) {
 if (hasProperty('saeulen')) {
     tasks.matching { it.name == 'runClientGameTest' }.configureEach { systemProperty 'milosmap.saeulen', 'true' }
 }
+// -Palle: alle Blöcke und Wuchsstufen, je Ausschnitt echt von oben und auf der Karte (test/AlleScene).
+if (hasProperty('alle')) {
+    tasks.matching { it.name == 'runClientGameTest' }.configureEach { systemProperty 'milosmap.alle', 'true' }
+}
 // -Poptik: statt des normalen Tests die Vorher-/Nachher-Bilder der Beleuchtung (test/OptikScene).
 if (hasProperty('optik')) {
     tasks.matching { it.name == 'runClientGameTest' }.configureEach { systemProperty 'milosmap.optik', 'true' }

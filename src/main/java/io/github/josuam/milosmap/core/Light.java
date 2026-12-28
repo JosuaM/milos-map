@@ -111,8 +111,8 @@ public final class Light {
                 }
             }
             for (float[] slope : new float[][] {east, south}) {
-                filter.blur(slope, spare, 2, true);
-                filter.blur(spare, slope, 2, false);
+                filter.blur(slope, spare, 1, true);
+                filter.blur(spare, slope, 1, false);
             }
             float[] around = work.around;
             filter.blur(heights, spare, 2, true);
@@ -281,11 +281,18 @@ public final class Light {
     /** Licht an den vier Ecken neben höheren Blöcken, und die Breite der Seiten, die im Norden und Westen in den Block ragen. */
     private float a00 = 1, a10 = 1, a01 = 1, a11 = 1;
     private boolean corner;
+    /** Bis 2 Bildpunkte je Block ohne weiche Übergänge: herausgezoomt sah das Relief sonst milchig aus. */
+    private boolean hard;
+
+    public Light pixels(int px) {
+        hard = px <= 2;
+        return this;
+    }
 
     /** Stellt die Ansicht auf so viele Bildpunkte je Block ein ({@link #near}). Ohne Aufruf gilt die Landkarte. */
     public Light detail(int px) {
         near = near(px);
-        return this;
+        return pixels(px);
     }
 
     /** {@code strength} und {@code length}: die Schatten-Regler (Prozent, wie bei {@link ImageRenderer.Request}). */
@@ -413,7 +420,7 @@ public final class Light {
         corner = false;
         if (!water) {
             base = baseAt(x, z, 1);
-            if (soft) corners(x, z);
+            if (soft && !hard) corners(x, z);
             if (soft && near > 0) covered(x, z);
         }
         if (darkest <= 0) {
@@ -443,6 +450,7 @@ public final class Light {
         }
         found = new Light(null, grid, wide, m, 1, strength, length, sunStep);
         found.near = near;
+        found.hard = hard;
         windows.put(key, found);
         return found;
     }

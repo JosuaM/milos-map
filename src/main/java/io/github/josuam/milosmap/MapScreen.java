@@ -71,8 +71,6 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
     private static final int LEFT = InputConstants.MOUSE_BUTTON_LEFT, MIDDLE = InputConstants.MOUSE_BUTTON_MIDDLE,
             RIGHT = InputConstants.MOUSE_BUTTON_RIGHT;
     private static final int UI_TOP = 6, ICON = 20, ICON_GAP = 4, DROP_X = 6;
-    /** Höhe des Verbindungsvorschlags unter der Suche. */
-    private static final int OFFER = 22;
     /** Die Spalte rechts von unten nach oben; die Ecke darunter gehört dem kleinen Knopf für den Rest. */
     private static final List<String> RAIL = List.of("waypoints", "tasks", "draw", "inbox", "admin");
     private static final List<String> MORE = List.of("share", "help", "gallery", "stats", "settings");
@@ -746,9 +744,7 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
 
         boolean wide = panel.section() != null && panel.section().wide();
         search.setVisible(!wide);
-        search.lift(offerWidth() == 0 ? 0 : OFFER);
         if (!wide) {
-            drawOffer(g, mx, my);
             drawBottomLine(g, mx, my, viewed);
             drawInfo(g, mx, my);
             drawLayerDropdown(g, mx, my);
@@ -788,42 +784,6 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
         g.text(font, toast, x + 6, 50, GuiStyle.GOOD);
     }
 
-    /** Wie breit der Vorschlag „Mit … verbinden“ ist; 0, solange es keinen gibt. */
-    private int offerWidth() {
-        String[] offer = offerRow();
-        return offer == null ? 0 : Math.max(MapSearch.WIDTH, font.width(offerText(offer)) + 30);
-    }
-
-    /** Der gefundene Verbindungsvorschlag; solange unverbunden sonst der Weg zur Seite „Verbinden“. */
-    private static String[] offerRow() {
-        String[] offer = Discovery.offer();
-        if (offer != null) return offer;
-        return SharedMap.active() ? null : new String[] {null, null, null};
-    }
-
-    private static String offerText(String[] offer) {
-        return offer[2] == null ? SidePanel.text("milos_map.discover.generic") : SidePanel.text("milos_map.discover.website", offer[2]);
-    }
-
-    private void drawOffer(GuiGraphicsExtractor g, int mx, int my) {
-        String[] offer = offerRow();
-        if (offer == null) return;
-        int y = height - MapSearch.BOTTOM - 20, w = offerWidth();
-        GuiStyle.button(g, MapSearch.LEFT, y, w, 20, inside(mx, my, MapSearch.LEFT, y, w, 20), true);
-        Icons.draw(g, "share", MapSearch.LEFT + 5, y + 4);
-        g.text(font, offerText(offer), MapSearch.LEFT + 24, y + 6, GuiStyle.WHITE);
-    }
-
-    private boolean clickOffer(double x, double y) {
-        String[] offer = offerRow();
-        if (offer == null || panel.section() != null && panel.section().wide()
-                || !inside(x, y, MapSearch.LEFT, height - MapSearch.BOTTOM - 20, offerWidth(), 20)) return false;
-        GuiStyle.clickSound();
-        if (offer[0] != null) Discovery.join(offer[0], offer[1]);
-        else Minecraft.getInstance().setScreenAndShow(new ShareScreen(this));
-        return true;
-    }
-
     /** So viele Kacheln fehlen noch, und seit wann sich daran zuletzt etwas geändert hat. */
     private int loading;
     private long loadingSince, loadingMoved;
@@ -853,16 +813,16 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
     private void drawBottomLine(GuiGraphicsExtractor g, int mx, int my, String viewed) {
         String statusText = MilosMapClient.renderLine().getString();
         Component guide = Guide.line();
-        String first = !statusText.isEmpty() ? statusText : guide != null ? guide.getString() : mapState(viewed);
+        String first = !statusText.isEmpty() ? statusText : ShareClient.inLobby() ? text("milos_map.screen.lobby") : guide != null ? guide.getString() : mapState(viewed);
         int color = !statusText.isEmpty() ? MilosMapClient.rendering ? 0xFFFFD060 : MilosMapClient.renderFailed ? 0xFFE0A0A0 : 0xFFA0D0A0
-                : guide != null ? 0xFFFF9090 : 0xFFB0C0D0;
+                : guide != null && !ShareClient.inLobby() ? 0xFFFF9090 : 0xFFB0C0D0;
         if (following != null) {
             String words = font.plainSubstrByWidth(Component.translatable("milos_map.screen.following", following).getString(), width - 16);
             int w = font.width(words) + 10, x = (width - w) / 2;
             g.fill(x, 30, x + w, 44, 0xC0000000);
             g.text(font, words, x + 5, 33, 0xFF80E090);
         }
-        int from = MapSearch.LEFT + Math.max(MapSearch.WIDTH, offerWidth()) + 4, room = width - from - SidePanel.RAIL - 8;
+        int from = MapSearch.LEFT + MapSearch.WIDTH + 4, room = width - from - SidePanel.RAIL - 8;
         first = font.plainSubstrByWidth(first, Math.max(20, room));
         int y = height - 17;
         // Eine eigene Zeile: Mini bleibt an, andere Meldungen kommen und gehen.
@@ -1039,7 +999,7 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
         tilt = 0;
         if (pixels <= COARSEST) return 0;
         var window = Minecraft.getInstance().getWindow();
-        boolean raised = Relief3d.shown(pixels, window.getHeight());
+        boolean raised = Settings.reliefShown(pixels, window.getHeight());
         int px = MapBridge.detailPx(pixels), side = MapTextures.pieceBlocks(px);
         int x1 = Math.floorDiv((int) Math.floor(left), side), x2 = Math.floorDiv((int) Math.floor(right), side);
         int z1 = Math.floorDiv((int) Math.floor(topEdge), side), z2 = Math.floorDiv((int) Math.floor(bottomEdge), side);
@@ -1068,6 +1028,11 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
                 if (tex == null) missing++;
                 else MESHES.put(meshKey(piece[0], piece[1]), tex.mesh());
             }
+            // Wo niemand die Wand einer Höhle kennt, ist die Kante dunkel wie auf der Webseite, statt das flache Bild darunter zu zeigen.
+            if (Names.isCut(layer)) for (int i = 0; i < pieces.size(); i++) {
+                int x = pieces.get(i)[0] * side - anchorX, z = pieces.get(i)[1] * side - anchorZ;
+                if (images.get(i) != null) g.fill(x, z, x + side, z + side, 0xFF13161C);
+            }
             for (int i = pieces.size() - 1; i >= 0; i--) {
                 if (images.get(i) != null) ReliefLayer.draw(g, images.get(i), pieces.get(i)[0] * side - anchorX, pieces.get(i)[1] * side - anchorZ, view);
             }
@@ -1087,7 +1052,7 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
 
     /** Holt nebenbei die echten Blöcke, die andere gesehen haben: wo die Karte räumlich ist, und unter einem Schnitt. */
     private static void fetchPillars(MapStore store, String layer, double left, double right, double top, double bottom, double pixels) {
-        if (!layer.endsWith(MapStore.SHARED) || !Names.isCut(layer) && !Relief3d.shown(pixels, Minecraft.getInstance().getWindow().getHeight())) return;
+        if (!layer.endsWith(MapStore.SHARED) || !Names.isCut(layer) && !Settings.reliefShown(pixels, Minecraft.getInstance().getWindow().getHeight())) return;
         String dim = PillarStore.dimensionOf(layer), web[] = SharedMap.webSources();
         if (dim != null) PillarNet.look(store, dim, web == null ? "" : web[2], left, right, top, bottom);
     }
@@ -1183,7 +1148,7 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
         if (pixels < 1.5) return;
         int px = MapBridge.detailPx(pixels), side = MapTextures.pieceBlocks(px);
         if (px > 16) return;
-        boolean raised = Relief3d.shown(pixels, window.getHeight());
+        boolean raised = Settings.reliefShown(pixels, window.getHeight());
         double halfWidth = window.getGuiScaledWidth() / zoom / 2, halfHeight = window.getGuiScaledHeight() / zoom / 2;
         int x1 = Math.floorDiv((int) Math.floor(x - halfWidth), side), x2 = Math.floorDiv((int) Math.floor(x + halfWidth), side);
         int z1 = Math.floorDiv((int) Math.floor(z - halfHeight), side), z2 = Math.floorDiv((int) Math.floor(z + halfHeight), side);
@@ -1848,9 +1813,9 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
         return y == null ? text("milos_map.screen.surface") : "Y " + y;
     }
 
-    /** Breite des Höhenfeldes: Symbol links, daneben die Höhe oder „Oberfläche“. */
+    /** Breite des Höhenfeldes: an der Oberfläche nur das Symbol, sonst daneben die Höhe. */
     private int heightWidth(Integer y) {
-        return Math.max(HEIGHT_W, font.width(heightLabel(y)) + 24);
+        return y == null ? ICON : Math.max(HEIGHT_W, font.width(heightLabel(y)) + 24);
     }
 
     private void drawHeight(GuiGraphicsExtractor g, int mx, int my) {
@@ -1859,11 +1824,13 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
             heightOpen = false;
             return;
         }
+        follow();
         Integer y = draggingHeight ? dragY : shownY();
         boolean over = inside(mx, my, DROP_X, HEIGHT_TOP, heightWidth(y), ICON);
         box(g, DROP_X, HEIGHT_TOP, heightWidth(y), ICON, heightOpen || over);
-        Icons.draw(g, "height", DROP_X + 4, HEIGHT_TOP + 4);
-        g.text(font, heightLabel(y), DROP_X + 19, HEIGHT_TOP + 6, GuiStyle.WHITE);
+        if (following()) head(g, DROP_X + 5, HEIGHT_TOP + 5);
+        else Icons.draw(g, "height", DROP_X + 4, HEIGHT_TOP + 4);
+        if (y != null) g.text(font, heightLabel(y), DROP_X + 19, HEIGHT_TOP + 6, GuiStyle.WHITE);
         if (!heightOpen) {
             if (over) GuiStyle.tooltip(g, font, heightLabel(y), mx + 8, my + 8, width, height);
             return;
@@ -1874,15 +1841,55 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
         int mid = DROP_X + ICON / 2;
         g.fill(mid - 1, TRACK_TOP + 8, mid + 1, TRACK_TOP + TRACK - 6, 0xFF505050);
         // Ganz oben die Oberfläche, darunter die Höhen von oben nach unten.
-        int knob = y == null ? TRACK_TOP + 8 : TRACK_TOP + 20 + (range[1] - y) * (TRACK - 26) / Math.max(1, range[1] - range[0]);
+        int knob = y == null ? TRACK_TOP + 8 : knobAt(y, range);
         g.fill(mid - 2, TRACK_TOP + 6, mid + 2, TRACK_TOP + 10, 0xFFA0A0A0);
+        // Wo du stehst: ein Strich im Regler und daneben dein Kopf. Ein Klick darauf rastet den Regler dort ein.
+        Integer mine = myHeight();
+        int line = mine == null ? 0 : knobAt(mine, range);
+        if (mine != null) g.fill(DROP_X + 1, line, HEAD_X, line + 1, GuiStyle.ACCENT);
         g.fill(mid - 6, knob - 2, mid + 6, knob + 2, GuiStyle.WHITE);
-        GuiStyle.tooltip(g, font, heightLabel(y), DROP_X + ICON + 4, knob - 6, width, height);
+        boolean onHead = false;
+        if (mine != null) {
+            onHead = inside(mx, my, HEAD_X, line - HEAD / 2, HEAD, HEAD);
+            if (following() || onHead) g.fill(HEAD_X - 1, line - HEAD / 2 - 1, HEAD_X + HEAD + 1, line + HEAD / 2 + 1, following() ? GuiStyle.ACCENT : GuiStyle.WHITE);
+            head(g, HEAD_X, line - HEAD / 2);
+        }
+        String note = onHead ? text(following() ? "milos_map.screen.follow_on" : "milos_map.screen.follow") : heightLabel(y);
+        GuiStyle.tooltip(g, font, note, HEAD_X + HEAD + 4, onHead ? line - 6 : knob - 6, width, height);
+    }
+
+    private static final int HEAD_X = DROP_X + ICON + 2, HEAD = 10;
+
+    private void head(GuiGraphicsExtractor g, int x, int y) {
+        MapBridge.head(g, Minecraft.getInstance().getUser().getName(), x, y, HEAD);
+    }
+
+    private int knobAt(int y, int[] range) {
+        int clamped = Math.max(range[0], Math.min(range[1], y));
+        return TRACK_TOP + 20 + (range[1] - clamped) * (TRACK - 26) / Math.max(1, range[1] - range[0]);
+    }
+
+    /** Die Höhe, auf der du gerade stehst, in der gezeigten Dimension; {@code null}: Du bist woanders. */
+    private Integer myHeight() {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player == null || !viewedDimension().equals(Names.dimensionOf(MilosMapClient.currentLayer()))) return null;
+        Integer cut = cutting() ? HeightFollow.height(mc) : null;
+        return cut != null ? cut : mc.player.getBlockY() + SharedMap.ABOVE_FEET;
+    }
+
+    private boolean following() { return Settings.followHeight() && cutting() && myHeight() != null; }
+
+    /** Eingerastet: Der Schnitt geht mit dir mit. */
+    private void follow() {
+        if (draggingHeight || !following()) return;
+        int y = myHeight();
+        if (!Names.isCut(MilosMapClient.viewedLayer()) || MapStore.cutY() != y) cutAt(y);
     }
 
     private void dragHeight(double mouseY) {
         int[] range = heightRange();
         if (range == null) return;
+        Settings.followHeight(false);
         if (mouseY < TRACK_TOP + 15) dragY = null;
         else {
             double part = Math.max(0, Math.min(1, (mouseY - TRACK_TOP - 20) / (TRACK - 26)));
@@ -1898,6 +1905,7 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
     private boolean scrollHeight(double x, double y, double by) {
         int[] range = heightRange();
         if (range == null || !cutting() || !(inside(x, y, DROP_X, HEIGHT_TOP, heightWidth(shownY()), ICON) || heightOpen && inside(x, y, DROP_X, TRACK_TOP, ICON, TRACK))) return false;
+        Settings.followHeight(false);
         Integer now = shownY();
         int next = (now == null ? range[1] + 1 : now) + (by > 0 ? 1 : -1);
         if (next > range[1]) { if (now != null) applyHeight(null); }
@@ -1910,6 +1918,7 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
         String dimension = viewedDimension();
         boolean ceiling = level != null && level.dimensionType().hasCeiling() && dimension.equals(Names.dimensionOf(MilosMapClient.currentLayer()));
         if (y == null) {
+            Settings.followHeight(false);
             if (ceiling) showLayer(Names.roofLayer(level.dimension().identifier().toString()));
             else {
                 if (Settings.slice) {
@@ -1948,6 +1957,15 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
             return true;
         }
         if (!heightOpen) return false;
+        Integer mine = myHeight();
+        if (mine != null && inside(x, y, HEAD_X, knobAt(mine, heightRange()) - HEAD / 2, HEAD, HEAD)) {
+            GuiStyle.clickSound();
+            // In Nether und End wird je Höhe aufgezeichnet: Dort springt der Regler einmal hin, ohne mitzugehen.
+            if (cutting()) Settings.followHeight(!Settings.followHeight());
+            else applyHeight(Math.max(heightRange()[0], Math.min(heightRange()[1], mine)));
+            follow();
+            return true;
+        }
         if (inside(x, y, DROP_X, TRACK_TOP, ICON, TRACK)) {
             draggingHeight = true;
             dragY = shownY();
@@ -2157,7 +2175,6 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
             setFocused(null);
             return true;
         }
-        if (clickOffer(e.x(), e.y())) return true;
         if (search.contains(e.x(), e.y())) {
             if (e.button() != LEFT) return true;
             if (!search.click(e.x(), e.y())) setFocused(search.field());

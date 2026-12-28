@@ -98,7 +98,7 @@ public final class SelfTest {
         Outbox outbox = new Outbox();
         outbox.offer(new Outbox.Item("overworld", 1, 1, Column.empty(), 1, true));
         outbox.offer(new Outbox.Item(Caves.dimension(3), 1, 1, Column.empty(), 1, true));
-        check(outbox.size() == 1, "nothing below ground is ever queued for sending");
+        check(outbox.size() == 1, "the old cave floors are not sent any more, pillars carry them");
         List<Outbox.Item> many = new java.util.ArrayList<>();
         for (String dimension : new String[] {"overworld", "nether", "end", Caves.dimension(0), Caves.dimension(1)}) many.add(new Outbox.Item(dimension, 1, 1, Column.empty(), 1));
         check(Part.fits(many, java.util.Map.of()) == 4, "a part carries at most four dimensions");

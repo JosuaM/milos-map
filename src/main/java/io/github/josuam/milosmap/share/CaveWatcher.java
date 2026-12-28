@@ -8,8 +8,8 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.LightLayer;
 
 /**
- * Höhlen: Die Mod sendet nichts, was unter der Erde liegt. Selbst Gesehenes hält {@link PillarWatcher} nur auf diesem Rechner fest;
- * vom Kartenserver werden höchstens die früher gemeinsam erfassten Höhlen noch angezeigt.
+ * Höhlen: Was du unter der Erde und in Räumen siehst, erfasst und sendet {@link PillarWatcher} als echte Blöcke. Die flachen Höhlenböden von
+ * früher ({@code overworld_h…}) werden nur noch angezeigt, wo es keine Blöcke gibt; gesendet werden sie nicht mehr.
  */
 public final class CaveWatcher {
     private CaveWatcher() {}

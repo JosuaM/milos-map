@@ -19,6 +19,7 @@ import io.github.josuam.milosmap.feature.Requests;
 import io.github.josuam.milosmap.share.Members;
 import io.github.josuam.milosmap.share.ShareClient;
 import io.github.josuam.milosmap.feature.Text;
+import io.github.josuam.milosmap.waypoints.SymbolPicker;
 import io.github.josuam.milosmap.waypoints.Waypoints;
 import java.util.ArrayList;
 import java.util.List;
@@ -41,6 +42,7 @@ public final class TaskPanel extends PanelTab {
     /** Was im offenen Formular steht. */
     private TaskDraft draft = new TaskDraft();
     private int page, seen;
+    private final SymbolPicker symbols = new SymbolPicker();
     private Component status;
 
     public TaskPanel() {
@@ -63,8 +65,7 @@ public final class TaskPanel extends PanelTab {
             return;
         }
         keep();
-        form = false;
-        editing = null;
+        // Ein offenes Formular bleibt offen, bis du speicherst oder zurückgehst, auch wenn die Verbindung kurz wegbricht.
         status = null;
         TaskFeature.selected = "";
         TaskFeature.newPlace = null;
@@ -110,11 +111,11 @@ public final class TaskPanel extends PanelTab {
             open = true;
             page = Math.max(0, listed().indexOf(chosen)) / PAGE;
         }
-        if (editing != null && TaskFeature.helper()) {
+        if (editing != null) {
             edit(panel);
             return;
         }
-        if (form && TaskFeature.helper()) {
+        if (form) {
             form(panel);
             return;
         }
@@ -229,7 +230,9 @@ public final class TaskPanel extends PanelTab {
     private void details(SidePanel panel, Tasks.Task t) {
         // Die Koordinaten oben; ein Klick kopiert sie.
         if (t.place() != null) {
-            String words = t.place()[0] + " " + t.place()[1];
+            JsonObject at3 = t.object().getAsJsonObject("ort");
+            String height = at3.has("y") && !at3.get("y").isJsonNull() ? at3.get("y").getAsInt() + " " : "";
+            String words = t.place()[0] + " " + height + t.place()[1];
             panel.row("task_coords", PAD, INNER, 14, (g, left, top, w, hovered) -> {
                 g.text(panel.font(), words, left + 4, top + 3, hovered ? 0xFFFFD060 : GuiStyle.ACCENT);
                 Icons.draw(g, "copy", left + 8 + panel.font().width(words), top + 1);
@@ -265,18 +268,27 @@ public final class TaskPanel extends PanelTab {
             }, null);
             panel.gap(14);
         }
+        if (TaskFeature.isPrivate(t)) {
+            panel.note(SidePanel.text(T + "form.private"));
+            panel.confirmed("task_check_" + t.id(), "check", T + (t.status().equals(Tasks.DONE) ? "reopen" : "check"),
+                    () -> TaskFeature.check(t, panel::rebuild, p -> failed(panel, p)));
+            panel.button("task_edit", "edit", T + "edit", () -> startEdit(t));
+            panel.confirmed("task_delete_" + t.id(), "delete", T + "delete", () -> {
+                TaskFeature.keepPrivate(t.id(), null);
+                panel.rebuild();
+            });
+            return;
+        }
         if (!Members.member()) return;
         boolean mine = t.mine(TaskFeature.me());
         boolean release = mine || !t.free();
         boolean claimable = !t.status().equals(Tasks.DONE) && (!release || mine || Members.team());
         if (claimable) {
-            panel.halfButton("task_claim", release ? "clear" : "account", T + (release ? "release" : "claim"), () -> {
-                TaskFeature.claim(t, panel::rebuild, p -> failed(panel, p));
-            }, null, false);
+            panel.button("task_claim", release ? "clear" : "account", T + (release ? "release" : "claim"),
+                    () -> TaskFeature.claim(t, panel::rebuild, p -> failed(panel, p)));
         }
-        panel.halfButton("task_check", "check", T + (t.status().equals(Tasks.DONE) ? "reopen" : "check"),
-                () -> TaskFeature.check(t, panel::rebuild, p -> failed(panel, p)), null, claimable);
-        panel.gap(ROW + GAP);
+        panel.confirmed("task_check_" + t.id(), "check", T + (t.status().equals(Tasks.DONE) ? "reopen" : "check"),
+                () -> TaskFeature.check(t, panel::rebuild, p -> failed(panel, p)));
         if (TaskFeature.helper()) panel.button("task_edit", "edit", T + "edit", () -> startEdit(t));
         if (Members.team()) {
             panel.confirmed("task_delete_" + t.id(), "delete", T + "delete", () -> Requests.send(Requests.request("loeschen", "task", t.object()),
@@ -289,6 +301,13 @@ public final class TaskPanel extends PanelTab {
     }
 
     private void toggle(SidePanel panel, Tasks.Task t, int index) {
+        if (TaskFeature.isPrivate(t)) {
+            JsonObject changed = t.object().deepCopy();
+            changed.getAsJsonObject("daten").add("material", Tasks.toggled(t, index));
+            TaskFeature.keepPrivate(t.id(), changed);
+            panel.rebuild();
+            return;
+        }
         JsonObject request = Requests.request("aendern", "task", t.object());
         JsonObject data = new JsonObject();
         data.add("material", Tasks.toggled(t, index));
@@ -296,72 +315,75 @@ public final class TaskPanel extends PanelTab {
         Requests.send(request, answer -> panel.rebuild(), p -> failed(panel, p));
     }
 
-    /** Kategorie, Bauart, Vorlage, Notiz und (wenn der Server das kann) die Personen. */
-    private void fields(SidePanel panel) {
-        TaskDraft d = draft;
-        panel.button("task_category", null, SidePanel.text(T + "form.category",
-                SidePanel.text(T + "category." + (d.category.isEmpty() ? "none" : d.category))), () -> {
-            d.category = Tasks.CATEGORIES.get((Tasks.CATEGORIES.indexOf(d.category) + 1) % Tasks.CATEGORIES.size());
-            panel.rebuild();
-        });
-        if (d.category.equals("bauen")) {
-            panel.button("task_build", null, T + "build." + d.build, () -> {
-                d.build = Tasks.BUILDS.get((Tasks.BUILDS.indexOf(d.build) + 1) % Tasks.BUILDS.size());
+    /** Oben wie beim Wegpunkt: Dimension, Name, Koordinaten, für wen, Art, Symbol. */
+    private void head(SidePanel panel, TaskFeature.Place at, boolean fresh) {
+        if (at.dimension() != null) panel.heading("milosmap_waypoints.dim." + at.dimension());
+        panel.textBox(T + "form.title", draft.title, Tasks.TITLE, v -> draft.title = v);
+        int third = (INNER - 2 * GAP) / 3;
+        panel.field(panel.box("milosmap_waypoints.x", Integer.toString(at.x()), 9, panel.x(PAD), third, v -> move(v, 0)));
+        panel.field(panel.box("milosmap_waypoints.y", draft.y != null ? draft.y : Integer.toString(at.y()), 5, panel.x(PAD + third + GAP), third,
+                v -> move(v, 1)));
+        panel.field(panel.box("milosmap_waypoints.z", Integer.toString(at.z()), 9, panel.x(PAD + 2 * (third + GAP)), third, v -> move(v, 2)));
+        panel.gap(ROW + GAP);
+        if (fresh) {
+            panel.button("task_visible", draft.privat ? "lock" : "people", SidePanel.text(T + (draft.privat ? "form.private" : "form.shared")), () -> {
+                draft.privat = !draft.privat;
                 panel.rebuild();
             });
-            if (!d.build.equals("frei")) panel.textBox(T + "form.template", d.template, Tasks.TEMPLATE, v -> d.template = v);
+        } else if (draft.privat) panel.note(SidePanel.text(T + "form.private"));
+        panel.button("task_category", null, SidePanel.text(T + "form.category",
+                SidePanel.text(T + "category." + (draft.category.isEmpty() ? "none" : draft.category))), () -> {
+            List<String> kinds = Members.has(TaskFeature.SYMBOLS) || draft.privat ? Tasks.CATEGORIES : Tasks.CATEGORIES.subList(0, 3);
+            draft.category = kinds.get((kinds.indexOf(draft.category) + 1) % kinds.size());
+            panel.rebuild();
+        });
+        symbols.build(panel, "task_symbol", draft.icon, v -> draft.icon = v);
+        panel.textBox(T + "form.description", draft.description, Tasks.DESCRIPTION, v -> draft.description = v);
+        if (draft.category.equals("bauen")) {
+            panel.button("task_build", null, T + "build." + draft.build, () -> {
+                draft.build = Tasks.BUILDS.get((Tasks.BUILDS.indexOf(draft.build) + 1) % Tasks.BUILDS.size());
+                panel.rebuild();
+            });
+            if (!draft.build.equals("frei")) panel.textBox(T + "form.template", draft.template, Tasks.TEMPLATE, v -> draft.template = v);
         }
-        panel.textBox(T + "form.notes", d.notes, Tasks.NOTES, v -> d.notes = v);
-        if (!Members.has(TaskFeature.FIELDS)) return;
+        // Zu lang zum Zusammenlegen: die alte Notiz bleibt ein eigenes Feld, damit nichts verloren geht.
+        if (!draft.notes.isEmpty()) panel.textBox(T + "form.notes", draft.notes, Tasks.NOTES, v -> draft.notes = v);
+        if (draft.privat || !Members.has(TaskFeature.FIELDS)) return;
         int most = Tasks.SLOTS;
-        panel.slider("task_slots", () -> d.slots == 0 ? SidePanel.text(T + "form.slots.any") : SidePanel.text(T + "form.slots", d.slots),
-                d.slots == 0 ? 1 : (d.slots - 1) / (double) most, at -> {
-                    int step = (int) Math.round(at * most);
-                    d.slots = step >= most ? 0 : step + 1;
+        panel.slider("task_slots", () -> draft.slots == 0 ? SidePanel.text(T + "form.slots.any") : SidePanel.text(T + "form.slots", draft.slots),
+                draft.slots == 0 ? 1 : (draft.slots - 1) / (double) most, at2 -> {
+                    int step = (int) Math.round(at2 * most);
+                    draft.slots = step >= most ? 0 : step + 1;
                 });
     }
 
     private void form(SidePanel panel) {
         note(panel);
-        panel.heading(T + "new");
-        panel.textBox(T + "form.title", draft.title, Tasks.TITLE, v -> draft.title = v);
-        panel.textBox(T + "form.description", draft.description, Tasks.DESCRIPTION, v -> draft.description = v);
-        fields(panel);
-        position(panel);
-        panel.halfButton("task_save", "check", T + "form.save", () -> save(panel), () -> !sending && !draft.title.isBlank(), false);
-        panel.halfButton("task_cancel", "clear", T + "form.cancel", () -> {
+        head(panel, place(), true);
+        if (draft.place != null) {
+            panel.button("task_here_me", "account", T + "form.place.mine", () -> {
+                draft.place = null;
+                draft.y = null;
+                TaskFeature.newPlace = null;
+                panel.rebuild();
+            });
+        }
+        panel.saveRow("task_cancel", () -> {
             Keep.put(NEW, "");
             form = false;
             status = null;
             TaskFeature.newPlace = null;
             panel.rebuild();
-        }, null, true);
-        panel.gap(ROW + GAP);
+        }, "task_save", T + "form.save", () -> save(panel), () -> !sending && !draft.title.isBlank());
     }
 
-    /** Die Stelle der neuen Aufgabe: beschriftet, mit eigenen Feldern zum Ändern. */
-    private void position(SidePanel panel) {
-        TaskFeature.Place place = place();
-        panel.heading(T + "form.place");
-        panel.note(SidePanel.text(T + (draft.place == null ? "form.place.here" : "form.place.chosen")));
-        int half = INNER / 2 - 2;
-        panel.field(panel.box(T + "form.x", Integer.toString(place.x()), 9, panel.x(PAD), half, v -> move(v, true)));
-        panel.field(panel.box(T + "form.z", Integer.toString(place.z()), 9, panel.x(PAD + INNER / 2 + 2), half, v -> move(v, false)));
-        panel.gap(ROW + GAP);
-        if (draft.place != null) {
-            panel.button("task_here_me", "account", T + "form.place.mine", () -> {
-                draft.place = null;
-                TaskFeature.newPlace = null;
-                panel.rebuild();
-            });
-        }
-    }
-
-    private void move(String value, boolean east) {
-        TaskFeature.Place old = place();
+    /** {@code axis}: 0 = X, 1 = Y, 2 = Z. */
+    private void move(String value, int axis) {
+        TaskFeature.Place old = editing != null ? editedPlace() : place();
+        if (axis == 1) draft.y = value;
         try {
             int n = Integer.parseInt(value.strip());
-            draft.place = new TaskFeature.Place(old.dimension(), east ? n : old.x(), old.y(), east ? old.z() : n);
+            draft.place = new TaskFeature.Place(old.dimension(), axis == 0 ? n : old.x(), axis == 1 ? n : old.y(), axis == 2 ? n : old.z());
         } catch (NumberFormatException e) {
             // Noch beim Tippen ("-" oder leer): die alte Zahl bleibt.
         }
@@ -369,18 +391,10 @@ public final class TaskPanel extends PanelTab {
 
     private TaskFeature.Place editedPlace() {
         if (draft.place != null) return draft.place;
+        if (editing.place() == null) return place();
         JsonObject at = editing.object().getAsJsonObject("ort");
-        return new TaskFeature.Place(editing.dimension(), editing.place()[0], at.has("y") ? at.get("y").getAsInt() : 64, editing.place()[1]);
-    }
-
-    private void moveEdited(String value, boolean east) {
-        TaskFeature.Place old = editedPlace();
-        try {
-            int n = Integer.parseInt(value.strip());
-            draft.place = new TaskFeature.Place(old.dimension(), east ? n : old.x(), old.y(), east ? old.z() : n);
-        } catch (NumberFormatException e) {
-            // Noch beim Tippen: die alte Zahl bleibt.
-        }
+        int y = at.has("y") && !at.get("y").isJsonNull() ? at.get("y").getAsInt() : 64;
+        return new TaskFeature.Place(editing.dimension(), editing.place()[0], y, editing.place()[1]);
     }
 
     private void startEdit(Tasks.Task t) {
@@ -402,6 +416,14 @@ public final class TaskPanel extends PanelTab {
         if (!extra.build().isEmpty()) draft.build = extra.build();
         draft.template = extra.template();
         draft.notes = extra.notes().length() > Tasks.NOTES ? extra.notes().substring(0, Tasks.NOTES) : extra.notes();
+        // Ein Textfeld statt zweien.
+        String both = (draft.description + (draft.description.isEmpty() || draft.notes.isEmpty() ? "" : " · ") + draft.notes);
+        if (both.length() <= Tasks.DESCRIPTION) {
+            draft.description = both;
+            draft.notes = "";
+        }
+        draft.icon = TaskFeature.icon(t);
+        draft.privat = TaskFeature.isPrivate(t);
         draft.slots = Math.min(t.slots(), Tasks.SLOTS);
         draft.place = null;
         for (Tasks.Item item : t.material()) draft.material.add(new Tasks.Draft(item.amount(), item.text(), item.done()));
@@ -410,18 +432,7 @@ public final class TaskPanel extends PanelTab {
 
     private void edit(SidePanel panel) {
         note(panel);
-        panel.heading(T + "edit");
-        panel.textBox(T + "form.title", draft.title, Tasks.TITLE, v -> draft.title = v);
-        panel.textBox(T + "form.description", draft.description, Tasks.DESCRIPTION, v -> draft.description = v);
-        fields(panel);
-        if (editing.place() != null) {
-            TaskFeature.Place at = editedPlace();
-            panel.heading(T + "form.place");
-            int half = INNER / 2 - 2;
-            panel.field(panel.box(T + "form.x", Integer.toString(at.x()), 9, panel.x(PAD), half, v -> moveEdited(v, true)));
-            panel.field(panel.box(T + "form.z", Integer.toString(at.z()), 9, panel.x(PAD + INNER / 2 + 2), half, v -> moveEdited(v, false)));
-            panel.gap(ROW + GAP);
-        }
+        head(panel, editedPlace(), false);
         panel.heading(T + "form.material");
         int amount = 46;
         for (Tasks.Draft d : draft.material) {
@@ -432,13 +443,12 @@ public final class TaskPanel extends PanelTab {
         if (draft.material.size() < Tasks.MATERIALS) {
             panel.button("task_more_material", "add", T + "form.more_material", () -> draft.material.add(new Tasks.Draft("", "", false)));
         }
-        panel.halfButton("task_save", "check", T + "form.apply", () -> apply(panel), () -> !sending && !draft.title.isBlank(), false);
-        panel.halfButton("task_cancel", "clear", T + "form.cancel", () -> {
+        panel.saveRow("task_cancel", () -> {
             Keep.put("task.edit." + editing.id(), "");
             editing = null;
             status = null;
-        }, null, true);
-        panel.gap(ROW + GAP);
+            panel.rebuild();
+        }, "task_save", T + "form.apply", () -> apply(panel), () -> !sending && !draft.title.isBlank());
     }
 
     /** Ohne die Felder auf dem Server bleiben sie hier liegen, mit ihnen braucht es die eigene Ablage nicht mehr. */
@@ -454,24 +464,34 @@ public final class TaskPanel extends PanelTab {
         data.add("material", Tasks.material(draft.material));
         Tasks.Extra extra = draft.extra();
         boolean server = Members.has(TaskFeature.FIELDS);
+        if (TaskFeature.isPrivate(editing)) {
+            JsonObject changed = editing.object().deepCopy();
+            changed.add("ort", at(editedPlace()));
+            changed.add("daten", privateData(editing.status(), Tasks.material(draft.material)));
+            TaskFeature.keepPrivate(editing.id(), changed);
+            Keep.put("task.edit." + editing.id(), "");
+            editing = null;
+            panel.rebuild();
+            return;
+        }
+        boolean symbols = Members.has(TaskFeature.SYMBOLS);
+        if (symbols) {
+            if (draft.icon.isEmpty()) data.add("icon", com.google.gson.JsonNull.INSTANCE);
+            else data.addProperty("icon", draft.icon);
+        }
         if (server) {
             Tasks.putExtra(data, extra, true);
             // Mehr als der Regler zeigt, lässt sich nur auf der Webseite einstellen: nicht überschreiben.
             if (draft.slots != Math.min(editing.slots(), Tasks.SLOTS)) data.addProperty("plaetze", draft.slots);
         }
-        if (draft.place != null) {
-            JsonObject at = new JsonObject();
-            at.addProperty("x", draft.place.x());
-            at.addProperty("y", draft.place.y());
-            at.addProperty("z", draft.place.z());
-            data.add("ort", at);
-        }
+        if (draft.place != null) data.add("ort", at(draft.place));
         request.add("daten", data);
         sending = true;
-        String id = editing.id();
+        String id = editing.id(), icon = draft.icon;
         Requests.send(request, answer -> {
             sending = false;
             keepExtra(id, extra, server);
+            Keep.put("task.icon." + id, symbols ? "" : icon);
             Keep.put("task.edit." + id, "");
             editing = null;
             status = null;
@@ -502,17 +522,30 @@ public final class TaskPanel extends PanelTab {
             failed(panel, Component.translatable(T + "event.no_world").withStyle(ChatFormatting.RED));
             return;
         }
+        if (draft.privat) {
+            JsonObject task = new JsonObject();
+            String id = TaskFeature.newPrivateId();
+            task.addProperty("id", id);
+            task.addProperty("welt", world);
+            task.addProperty("dimension", place.dimension());
+            task.add("ort", at(place));
+            task.addProperty("erstelltAm", java.time.Instant.now().toString());
+            task.add("daten", privateData(Tasks.OPEN, new com.google.gson.JsonArray()));
+            TaskFeature.keepPrivate(id, task);
+            done(panel);
+            return;
+        }
         JsonObject request = Requests.request("anlegen", "task");
-        JsonObject data = new JsonObject(), at = new JsonObject();
+        JsonObject data = new JsonObject();
         data.addProperty("titel", draft.title.strip());
         data.addProperty("beschreibung", draft.description.strip());
         data.addProperty("welt", world);
         data.addProperty("dimension", place.dimension());
-        at.addProperty("x", place.x());
-        at.addProperty("y", place.y());
-        at.addProperty("z", place.z());
-        data.add("ort", at);
+        data.add("ort", at(place));
         Tasks.Extra extra = draft.extra();
+        boolean symbols = Members.has(TaskFeature.SYMBOLS);
+        String icon = draft.icon;
+        if (symbols && !icon.isEmpty()) data.addProperty("icon", icon);
         boolean server = Members.has(TaskFeature.FIELDS);
         if (server) {
             Tasks.putExtra(data, extra, false);
@@ -528,17 +561,42 @@ public final class TaskPanel extends PanelTab {
         Requests.send(request, answer -> {
             sending = false;
             if (answer.has("objekt") && answer.get("objekt").isJsonObject() && answer.getAsJsonObject("objekt").has("id")) {
-                keepExtra(answer.getAsJsonObject("objekt").get("id").getAsString(), extra, server);
+                String id = answer.getAsJsonObject("objekt").get("id").getAsString();
+                keepExtra(id, extra, server);
+                if (!symbols) Keep.put("task.icon." + id, icon);
             }
-            Keep.put(NEW, "");
-            form = false;
-            status = null;
-            TaskFeature.newPlace = null;
-            panel.rebuild();
+            done(panel);
         }, p -> {
             sending = false;
             failed(panel, p);
         });
+    }
+
+    private void done(SidePanel panel) {
+        Keep.put(NEW, "");
+        form = false;
+        status = null;
+        TaskFeature.newPlace = null;
+        panel.rebuild();
+    }
+
+    private static JsonObject at(TaskFeature.Place place) {
+        JsonObject at = new JsonObject();
+        at.addProperty("x", place.x());
+        at.addProperty("y", place.y());
+        at.addProperty("z", place.z());
+        return at;
+    }
+
+    private JsonObject privateData(String state, com.google.gson.JsonArray material) {
+        JsonObject data = new JsonObject();
+        data.addProperty("titel", draft.title.strip());
+        data.addProperty("beschreibung", draft.description.strip());
+        data.addProperty("status", state);
+        data.add("material", material);
+        Tasks.putExtra(data, draft.extra(), false);
+        data.addProperty("icon", draft.icon);
+        return data;
     }
 
     private void failed(SidePanel panel, Component problem) {

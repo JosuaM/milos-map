@@ -24,7 +24,7 @@ import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContex
 
 /**
  * -Pe2e -Phoehlen with -PmapShareLine (and {@code <file>.owner}): caves against a map server on this computer.
- * A cave is dug at height 0, the mod records it on this computer only while the player stands inside, and it shows on the cut map and the minimap.
+ * A cave is dug at height 0, the mod records and sends it while the player stands inside, and it shows on the cut map and the minimap.
  */
 final class CaveScene {
     private static final int X = 8512, Y = 0, Z = -18240;
