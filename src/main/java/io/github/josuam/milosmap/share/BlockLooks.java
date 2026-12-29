@@ -43,10 +43,17 @@ import net.minecraft.world.level.block.BaseTorchBlock;
 import net.minecraft.world.level.block.CampfireBlock;
 import net.minecraft.world.level.block.FlowerBedBlock;
 import net.minecraft.world.level.block.LeafLitterBlock;
+import net.minecraft.world.level.block.VineBlock;
+import net.minecraft.world.level.block.MultifaceBlock;
 import net.minecraft.world.level.block.SugarCaneBlock;
 import net.minecraft.world.level.block.VegetationBlock;
 import net.minecraft.world.level.block.AbstractSkullBlock;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.BaseCoralPlantTypeBlock;
+import net.minecraft.world.level.block.SporeBlossomBlock;
+import net.minecraft.world.level.block.HangingRootsBlock;
+import net.minecraft.world.level.block.BambooSaplingBlock;
+import net.minecraft.world.level.block.GrowingPlantBlock;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.BubbleColumnBlock;
 import net.minecraft.world.level.block.ConduitBlock;
@@ -56,6 +63,7 @@ import net.minecraft.world.level.block.EndGatewayBlock;
 import net.minecraft.world.level.block.EndPortalBlock;
 import net.minecraft.world.level.block.ShulkerBoxBlock;
 import net.minecraft.world.level.block.LiquidBlock;
+import net.minecraft.world.level.block.RedstoneWireBlock;
 import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.material.Fluids;
@@ -151,7 +159,8 @@ public final class BlockLooks {
         Identifier name = stand(mc, state);
         Pictures.Square picture = picture(mc, name);
         if (picture == MISSING) return null;
-        boolean opaque = !hideable(state);
+        // Statuen und Aquisator sind klein: Als deckend warfen sie den Schatten eines ganzen Blocks auf den Boden.
+        boolean opaque = !hideable(state) && !(state.getBlock() instanceof CopperGolemStatueBlock || state.getBlock() instanceof ConduitBlock);
         return new Look(texture(mc, state, opaque ? Tex.OPAQUE : 0, picture), null, opaque);
     }
 
@@ -169,18 +178,22 @@ public final class BlockLooks {
     static boolean shaped(BlockState state) {
         Block block = state.getBlock();
         return block instanceof SignBlock || block instanceof AbstractBannerBlock || block instanceof ButtonBlock || block instanceof LeverBlock
-                || block instanceof TripWireHookBlock;
+                || block instanceof TripWireHookBlock
+                || block instanceof RedstoneWireBlock
+                // Liegt oder klebt flach, hat aber eine eigene Form: Sculk-Adern, Leuchtflechten, Ranken, Blüten und Laub am Boden.
+                || block instanceof MultifaceBlock || block instanceof VineBlock || block instanceof FlowerBedBlock || block instanceof LeafLitterBlock;
     }
 
     /**
      * Kleinzeug, das auf der räumlichen Karte als gekreuzte Flächen steht ({@link io.github.josuam.milosmap.core.Pillars#CROSS}), auch Gräser
-     * und Farne. Blütenteppiche und Laubstreu liegen wirklich flach und bleiben im flachen Bild.
+     * und Farne, auch unter Wasser. Blütenteppiche und Laubstreu haben ihre eigene Form ({@link #shaped}).
      */
     static boolean crossed(BlockState state) {
         Block block = state.getBlock();
-        if (block instanceof FlowerBedBlock || block instanceof LeafLitterBlock || !state.getFluidState().isEmpty()) return false;
+        if (block instanceof FlowerBedBlock || block instanceof LeafLitterBlock) return false;
         return (block instanceof VegetationBlock || block instanceof SugarCaneBlock || block instanceof BaseTorchBlock || block instanceof BaseFireBlock
-                || block instanceof WebBlock) && state.getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO).isEmpty();
+                || block instanceof WebBlock || block instanceof GrowingPlantBlock || block instanceof BambooSaplingBlock
+                || block instanceof HangingRootsBlock || block instanceof SporeBlossomBlock || block instanceof BaseCoralPlantTypeBlock) && state.getCollisionShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO).isEmpty();
     }
 
     /** Über den Quadern steht noch etwas als gekreuzte Flächen: die Flamme eines Lagerfeuers oder die Pflanze im Blumentopf. */
@@ -322,7 +335,7 @@ public final class BlockLooks {
     }
 
     /** Ausblendbare Blöcke decken nie, damit der Boden darunter mitgeschickt wird. */
-    private static boolean hideable(BlockState state) {
+    static boolean hideable(BlockState state) {
         return Hidden.Group.of(BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString()) != null;
     }
 

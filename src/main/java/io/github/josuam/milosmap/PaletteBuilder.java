@@ -12,7 +12,9 @@ import com.mojang.blaze3d.platform.NativeImage;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.awt.image.BufferedImage;
 import java.io.InputStream;
+import javax.imageio.ImageIO;
 import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -362,6 +364,53 @@ final class PaletteBuilder {
         } catch (IOException | RuntimeException ignored) {
             // Eine nicht kopierbare Textur ist unten grau; sie darf den Scan nicht stoppen.
         }
+    }
+
+    private final Map<String, BufferedImage> sheets = new HashMap<>();
+
+    /** Ein Ausschnitt einer Wesentextur in Anteilen (0 bis 1), wie die Spielmodelle ihn angeben. */
+    String region(Minecraft mc, String path, float u0, float v0, float u1, float v1) {
+        BufferedImage sheet = sheet(mc, path);
+        if (sheet == null) return null;
+        int size = 64;
+        int[] argb = new int[size * size];
+        for (int y = 0; y < size; y++) {
+            int sy = (int) ((v0 + (y + 0.5f) / size * (v1 - v0)) * sheet.getHeight());
+            for (int x = 0; x < size; x++) {
+                int sx = (int) ((u0 + (x + 0.5f) / size * (u1 - u0)) * sheet.getWidth());
+                argb[y * size + x] = sheet.getRGB(Math.clamp(sx, 0, sheet.getWidth() - 1), Math.clamp(sy, 0, sheet.getHeight() - 1));
+            }
+        }
+        return saveGenerated(argb, size);
+    }
+
+    private BufferedImage sheet(Minecraft mc, String path) {
+        return sheets.computeIfAbsent(path, p -> {
+            Optional<Resource> resource = mc.getResourceManager().getResource(Identifier.withDefaultNamespace("textures/entity/" + p + ".png"));
+            if (resource.isEmpty()) return null;
+            try (InputStream in = resource.get().open()) {
+                return ImageIO.read(in);
+            } catch (IOException | RuntimeException e) {
+                return null;
+            }
+        });
+    }
+
+    /** Ein Ausschnitt einer Kreaturen- oder Truhentextur als eigenes Bild (in 1/64 ihrer Breite), {@code null}: nicht lesbar. */
+    String crop(Minecraft mc, String path, int u, int v, int w, int h, boolean upsideDown, int colour) {
+        BufferedImage sheet = sheet(mc, path);
+        if (sheet == null) return null;
+        int size = 64, unit = Math.max(1, sheet.getWidth() / 64);
+        int[] argb = new int[size * size];
+        for (int y = 0; y < size; y++) {
+            int sy = v * unit + (upsideDown ? size - 1 - y : y) * h * unit / size;
+            for (int x = 0; x < size; x++) {
+                int c = sheet.getRGB(Math.min(sheet.getWidth() - 1, u * unit + x * w * unit / size), Math.min(sheet.getHeight() - 1, sy));
+                argb[y * size + x] = c & 0xFF000000 | (c >> 16 & 255) * (colour >> 16 & 255) / 255 << 16 | (c >> 8 & 255) * (colour >> 8 & 255) / 255 << 8
+                        | (c & 255) * (colour & 255) / 255;
+            }
+        }
+        return saveGenerated(argb, size);
     }
 
     /** Saves a generated picture below {@code textures/generated/}, named after its content. */

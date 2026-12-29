@@ -35,6 +35,7 @@ public class ShareClientTest implements FabricClientGameTest {
             ctx.waitTicks(20);
             int count = ctx.computeOnClient(mc -> {
                 try {
+                    io.github.josuam.milosmap.ModelExport.run(mc, file.resolveSibling(file.getFileName() + ".modelle"));
                     return PictureExport.run(mc, file);
                 } catch (IOException e) {
                     throw new AssertionError("Cannot write the pictures: " + e);

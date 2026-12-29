@@ -70,7 +70,17 @@ final class AlleScene {
             }
             ctx.waitTicks(200);
             double scale = ctx.computeOnClient(mc -> (double) mc.getWindow().getGuiScale());
-            // Aus 10 Blöcken Höhe zeigen die 1080 Zeilen etwa 14 Blöcke: rund 77 Bildpunkte je Block.
+            // Aus 10 Blöcken Höhe zeigt die Bildhöhe beim Fliegen etwa 17 Blöcke: derselbe Ausschnitt auf der Karte.
+            double nah = ctx.computeOnClient(mc -> (double) mc.getWindow().getHeight()) / 17;
+            // Einmal alles ansehen: Die Bilder der Blöcke liest die Karte erst, wenn sie sie braucht.
+            for (int z = 0; z < zeilen; z += FELD_Z) {
+                for (int x = 0; x < SPALTEN; x += FELD_X) {
+                    double vx = x0 + (x + FELD_X / 2) * ABSTAND, vz = z0 + (z + FELD_Z / 2) * ABSTAND;
+                    ctx.setScreen(MapScreen::new);
+                    ctx.runOnClient(mc -> MapScreen.lookAt(vx, vz, nah / scale));
+                    ctx.waitTicks(30);
+                }
+            }
             int n = 0;
             for (int z = 0; z < zeilen; z += FELD_Z) {
                 for (int x = 0; x < SPALTEN; x += FELD_X, n++) {
@@ -83,7 +93,7 @@ final class AlleScene {
                     ctx.getInput().pressKey(InputConstants.KEY_F1);
                     ctx.setScreen(MapScreen::new);
                     ctx.waitTicks(5);
-                    ctx.runOnClient(mc -> MapScreen.lookAt(mx, mz, 77 / scale));
+                    ctx.runOnClient(mc -> MapScreen.lookAt(mx, mz, nah / scale));
                     ctx.waitTicks(60);
                     ctx.takeScreenshot(String.format("alle-%02d-karte", n));
                 }
@@ -128,6 +138,11 @@ final class AlleScene {
             if (stufe == null) out.add(state);
             else for (int value : stufe.getPossibleValues()) out.add(state.setValue(stufe, value));
         }
+        // Hinten angehängt (die Plätze davor bleiben): Blöcke voll Wasser.
+        for (Block block : new Block[] {Blocks.OAK_STAIRS, Blocks.OAK_SLAB, Blocks.OAK_FENCE, Blocks.CHEST, Blocks.LADDER, Blocks.GLASS_PANE, Blocks.IRON_BARS,
+                Blocks.OAK_LEAVES, Blocks.LANTERN, Blocks.OAK_TRAPDOOR, Blocks.OAK_SIGN, Blocks.COBBLESTONE_WALL}) {
+            out.add(block.defaultBlockState().setValue(BlockStateProperties.WATERLOGGED, true));
+        }
         return out;
     }
 
@@ -136,7 +151,10 @@ final class AlleScene {
         for (int i = 0; i < states.size(); i++) {
             BlockPos pos = new BlockPos(x0 + i % SPALTEN * ABSTAND, y, z0 + i / SPALTEN * ABSTAND);
             BlockState state = states.get(i);
-            if (state.getBlock() instanceof CropBlock || state.getBlock() instanceof StemBlock) level.setBlock(pos.below(), Blocks.FARMLAND.defaultBlockState(), flags);
+            if (state.getBlock() instanceof CropBlock || state.getBlock() instanceof StemBlock) { // Karotten und Rote Bete auf feuchtem Boden, der Rest auf trockenem.
+                boolean wet = state.getBlock() == Blocks.CARROTS || state.getBlock() == Blocks.BEETROOTS;
+                level.setBlock(pos.below(), Blocks.FARMLAND.defaultBlockState().setValue(BlockStateProperties.MOISTURE, wet ? 7 : 0), flags);
+            }
             level.setBlock(pos, state, flags);
             if (state.getBlock() instanceof DoublePlantBlock) level.setBlock(pos.above(), state.setValue(BlockStateProperties.DOUBLE_BLOCK_HALF, DoubleBlockHalf.UPPER), flags);
         }

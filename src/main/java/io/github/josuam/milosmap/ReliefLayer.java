@@ -24,13 +24,16 @@ final class ReliefLayer {
     /** Wände, die auf dem Bildschirm schmaler sind, fallen weg (Bildpunkte). */
     private static final float THINNEST = 0.3f;
 
-    /** Je Fläche: acht Orte, vier Bildkanten, zwei Helligkeiten (0 bis 255). */
-    private static final int CORNERS = 14;
+    /**
+     * Je Fläche entweder acht Orte, vier Bildkanten, zwei Helligkeiten (0 bis 255), oder viermal Ort und Bildstelle (x, y, u, v) und eine
+     * Helligkeit; an Stelle 17 dann 1.
+     */
+    private static final int CORNERS = 18;
     /** Die Flächen des Stücks, das gerade gerechnet wird; nur der Spielthread zeichnet. */
     private static float[] sheet = new float[CORNERS * 1024];
     private static int used;
     /** Steht die Karte still, bleiben die gerechneten Flächen stehen: Sie je Bild neu zu rechnen kostet schwache PCs viel. */
-    private static final Map<Mesh, Still> STILL = new WeakHashMap<>();
+    private static final Map<Mesh, Still> STILL = new WeakHashMap<>(), STANDING = new WeakHashMap<>();
 
     private static final class Still {
         private View view;
@@ -41,24 +44,29 @@ final class ReliefLayer {
     private ReliefLayer() {}
 
     /** Die Karte ist zu. */
-    static void forget() { STILL.clear(); }
+    static void forget() { STILL.clear(); STANDING.clear(); }
 
     /** {@code left} …: der sichtbare Ausschnitt; alles in Blöcken ab dem Anker der Karte, {@code tilt} aus {@link Relief3d#tilt}. */
     record View(float middleX, float middleZ, float tilt, float pixels, float left, float top, float right, float bottom) {}
 
     /** Legt ein Stück an seine Stelle (in Blöcken ab dem Anker; die Lage in {@code g.pose()}). */
     static void draw(GuiGraphicsExtractor g, MapTextures.Tex tex, int x, int z, View view) {
-        draw(g, tex, x, z, view, null, null);
+        draw(g, tex, x, z, view, null, null, false);
+    }
+
+    /** Was steht und über allem liegt, erst nach allen Stücken: Es ragt nach Norden in die Zeile, die nach ihm gezeichnet wurde. */
+    static void drawStanding(GuiGraphicsExtractor g, MapTextures.Tex tex, int x, int z, View view) {
+        draw(g, tex, x, z, view, null, null, true);
     }
 
     /** {@code clip}: nur, was in dieser konvexen Fläche liegt (in Blöcken ab dem Anker), sichtbar in {@code within}; für die Minimap. */
-    static void draw(GuiGraphicsExtractor g, MapTextures.Tex tex, int x, int z, View view, float[] clip, ScreenRectangle within) {
+    static void draw(GuiGraphicsExtractor g, MapTextures.Tex tex, int x, int z, View view, float[] clip, ScreenRectangle within, boolean standing) {
         Mesh mesh = tex.mesh();
         float n = mesh.blocks(), left = Float.MAX_VALUE, top = Float.MAX_VALUE, right = -Float.MAX_VALUE, bottom = -Float.MAX_VALUE;
         for (float over : new float[] {mesh.lowest(), mesh.highest()}) {
             float k = Relief3d.lift(over, view.tilt);
             left = Math.min(left, x + (x - view.middleX) * k);
-            top = Math.min(top, z + (z - view.middleZ) * k);
+            top = Math.min(top, z + (z - view.middleZ) * k - 3); // Geneigtes ragt nach Norden hinaus
             right = Math.max(right, x + n + (x + n - view.middleX) * k);
             bottom = Math.max(bottom, z + n + (z + n - view.middleZ) * k);
         }
@@ -70,15 +78,15 @@ final class ReliefLayer {
         var texture = Minecraft.getInstance().getTextureManager().getTexture(tex.id());
         ((GuiGraphicsAccessor) g).milosmap$renderState().addGuiElement(new Piece(mesh, x, z, tex.size(), tex.height(), view,
                 TextureSetup.singleTexture(texture.textureView(), texture.sampler()), pose,
-                within != null ? within : new ScreenRectangle(x0, y0, x1 - x0, y1 - y0), clip));
+                within != null ? within : new ScreenRectangle(x0, y0, x1 - x0, y1 - y0), clip, standing));
     }
 
     /** {@code wide}, {@code high}: Größe des Bildes in Bildpunkten. */
     private record Piece(Mesh mesh, int x, int z, int wide, int high, View view, TextureSetup textureSetup, Matrix3x2f pose, ScreenRectangle bounds,
-            float[] clip) implements GuiElementRenderState {
+            float[] clip, boolean standing) implements GuiElementRenderState {
         @Override
         public void buildVertices(VertexConsumer out) {
-            Still still = STILL.computeIfAbsent(mesh, m -> new Still());
+            Still still = (standing ? STANDING : STILL).computeIfAbsent(mesh, m -> new Still());
             boolean same = view.equals(still.view) && x == still.x && z == still.z;
             if (same && still.corners != null) {
                 emit(out, still.corners, still.corners.length);
@@ -100,6 +108,11 @@ final class ReliefLayer {
                     clipped(out, c, i);
                     continue;
                 }
+                if (c[i + 17] > 0) {
+                    int color = 0xFF000000 | (int) c[i + 16] * 0x010101;
+                    for (int k = 0; k < 4; k++) out.addVertexWith2DPose(pose, c[i + 4 * k], c[i + 4 * k + 1]).setUv(c[i + 4 * k + 2], c[i + 4 * k + 3]).setColor(color);
+                    continue;
+                }
                 float u0 = c[i + 8], v0 = c[i + 9], u1 = c[i + 10], v1 = c[i + 11];
                 int color = 0xFF000000 | (int) c[i + 12] * 0x010101, below = 0xFF000000 | (int) c[i + 13] * 0x010101;
                 out.addVertexWith2DPose(pose, c[i], c[i + 1]).setUv(u0, v0).setColor(color);
@@ -111,9 +124,19 @@ final class ReliefLayer {
 
         /** Ein Viereck auf die Fläche geschnitten, als Fächer. Je Ecke: x, y, u, v, Helligkeit. */
         private void clipped(VertexConsumer out, float[] c, int i) {
+            if (c[i + 17] > 0) {
+                float[] free = new float[20];
+                for (int k = 0; k < 4; k++) { System.arraycopy(c, i + 4 * k, free, 5 * k, 4); free[5 * k + 4] = c[i + 16]; }
+                fan(out, free);
+                return;
+            }
             float u0 = c[i + 8], v0 = c[i + 9], u1 = c[i + 10], v1 = c[i + 11], top = c[i + 12], below = c[i + 13];
             float[] shape = {c[i], c[i + 1], u0, v0, top, c[i + 2], c[i + 3], u0, v1, below,
                     c[i + 4], c[i + 5], u1, v1, below, c[i + 6], c[i + 7], u1, v0, top};
+            fan(out, shape);
+        }
+
+        private void fan(VertexConsumer out, float[] shape) {
             float area = 0;
             for (int a = 0, n = clip.length / 2; a < n; a++) {
                 int b = (a + 1) % n;
@@ -161,6 +184,10 @@ final class ReliefLayer {
         private void compute() {
             int[] units = mesh.units();
             float mx = view.middleX - x, mz = view.middleZ - z;
+            if (standing) { // von Norden nach Süden: Das Südlichere lehnt sich über das Nördlichere
+                for (int a = 0; a < mesh.unitCount(); a++) unit(a, mx, mz);
+                return;
+            }
             // Die Zeilen von beiden Rändern zur Mitte hin; in jeder ebenso die Oberseiten.
             int from = 0, to = mesh.unitCount();
             while (from < to) {
@@ -182,13 +209,20 @@ final class ReliefLayer {
             int blocks = mesh.blocks(), px = wide / blocks;
             float tilt = view.tilt, inset = 0.01f;
             for (int i = mesh.units()[unit * 4] * Mesh.NUMBERS, end = mesh.units()[unit * 4 + 4] * Mesh.NUMBERS; i < end; i += Mesh.NUMBERS) {
+                if (q[i + 10] > 1.5f) {
+                    if (standing == q[i + 15] > 0) model(q, i, mx, mz, px, blocks);
+                    continue;
+                }
                 float x0 = q[i], z0 = q[i + 1], x1 = q[i + 2], z1 = q[i + 3];
-                boolean flat = q[i + 10] > 0;
+                boolean flat = q[i + 10] > 0, leans = q[i + 13] != 0 || q[i + 14] != 0;
+                if (standing != q[i + 15] > 0) continue;
+                // Die Neigung wirkt wie eine Kamera weit im Süden: Davon hängt ab, welche Seite zu sehen ist.
+                float eye = leans ? mz + Relief3d.LEAN / Math.max(tilt, 1e-6f) : mz;
                 // Oben links, unten links, unten rechts, oben rechts; eine Wand hat unten dieselben Orte wie oben.
                 float ax = x0, az = z0, bx = x0, bz = flat ? z1 : z0, cx = x1, cz = z1, dx = x1, dz = flat ? z0 : z1;
                 if (!flat) {
                     // Nur Wände, die zur Mitte zeigen, und nicht hauchdünne.
-                    float away = (x0 - mx) * (z1 - z0) - (z0 - mz) * (x1 - x0);
+                    float away = (x0 - mx) * (z1 - z0) - (z0 - eye) * (x1 - x0);
                     if (away <= 0 || away * (q[i + 4] - q[i + 6]) * tilt * view.pixels < THINNEST) continue;
                 }
                 float ka = Relief3d.lift(q[i + 4], tilt), kd = Relief3d.lift(q[i + 5], tilt), kb = Relief3d.lift(q[i + 6], tilt), kc = Relief3d.lift(q[i + 7], tilt);
@@ -200,6 +234,10 @@ final class ReliefLayer {
                 cz += (cz - mz) * kc;
                 dx += (dx - mx) * kd;
                 dz += (dz - mz) * kd;
+                az += q[i + 13];
+                dz += q[i + 13];
+                bz += q[i + 14];
+                cz += q[i + 14];
                 if (Math.max(Math.max(ax, bx), Math.max(cx, dx)) + x < view.left || Math.min(Math.min(ax, bx), Math.min(cx, dx)) + x > view.right
                         || Math.max(Math.max(az, bz), Math.max(cz, dz)) + z < view.top || Math.min(Math.min(az, bz), Math.min(cz, dz)) + z > view.bottom) continue;
                 int tile = (int) q[i + 8];
@@ -236,10 +274,44 @@ final class ReliefLayer {
                 c[at + 9] = v0;
                 c[at + 10] = u1;
                 c[at + 11] = v1;
+                c[at + 17] = 0;
                 c[at + 12] = Math.round(q[i + 9] * 255);
                 c[at + 13] = Math.round(q[i + 12] * 255);
                 used = at + CORNERS;
             }
+        }
+
+        /** Eine Fläche eines Blockmodells: vier freie Ecken, jede mit ihrer Stelle im Bild; abgewandte fallen weg. */
+        private void model(float[] q, int i, float mx, float mz, int px, int blocks) {
+            int tile = (int) q[i + 8];
+            float tu = tile % blocks * px, tv = (blocks + 1 + tile / blocks) * px;
+            if (used + CORNERS > sheet.length) sheet = Arrays.copyOf(sheet, sheet.length * 2);
+            float[] c = sheet;
+            int at = used;
+            float minX = Float.MAX_VALUE, maxX = -Float.MAX_VALUE, minZ = Float.MAX_VALUE, maxZ = -Float.MAX_VALUE;
+            for (int k = 0; k < 4; k++) {
+                float lift = Relief3d.lift(q[i + 4 + k], view.tilt), wx = q[i + k], wz = q[i + 16 + k];
+                float px0 = wx + (wx - mx) * lift, pz0 = wz + (wz - mz) * lift;
+                c[at + 4 * k] = px0 + x;
+                c[at + 4 * k + 1] = pz0 + z;
+                // Knapp innerhalb der Kachel, sonst blutet die Nachbarkachel an den Rand.
+                c[at + 4 * k + 2] = (tu + Math.max(0.01f, Math.min(px - 0.01f, q[i + 20 + k] * px))) / wide;
+                c[at + 4 * k + 3] = (tv + Math.max(0.01f, Math.min(px - 0.01f, q[i + 24 + k] * px))) / high;
+                minX = Math.min(minX, px0 + x);
+                maxX = Math.max(maxX, px0 + x);
+                minZ = Math.min(minZ, pz0 + z);
+                maxZ = Math.max(maxZ, pz0 + z);
+            }
+            float area = 0;
+            for (int k = 0; k < 4; k++) {
+                int n = (k + 1) % 4;
+                area += c[at + 4 * k] * c[at + 4 * n + 1] - c[at + 4 * n] * c[at + 4 * k + 1];
+            }
+            // Von vorn gesehen laufen die Ecken auf dem Schirm gegen den Uhrzeigersinn (y nach unten): Fläche negativ.
+            if (area > -THINNEST / view.pixels / view.pixels || maxX < view.left || minX > view.right || maxZ < view.top || minZ > view.bottom) return;
+            c[at + 16] = Math.round(q[i + 9] * 255);
+            c[at + 17] = 1; // Kennzeichen: freie Ecken
+            used = at + CORNERS;
         }
 
         @Override public GuiPipeline pipeline() { return GuiPipeline.TEXTURED; }

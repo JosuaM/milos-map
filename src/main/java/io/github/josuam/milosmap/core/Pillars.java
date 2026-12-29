@@ -31,6 +31,8 @@ public final class Pillars {
      * gezeichnet als gekreuzte Flächen mit seinem Bild; sein Quader nennt nur Platz und Höhe. {@code FLAME}: Über den Quadern brennt ein Feuer.
      */
     public static final int CROSS = 8, FLAME = 16;
+    /** Der Block steht voll Wasser (Korallen, Seegras, nasse Treppen): Um ihn wird das Wasser gezeichnet. */
+    public static final int WET = 32;
 
     private Pillars() {}
 
@@ -67,7 +69,18 @@ public final class Pillars {
      * Womit ein Block gezeichnet wird. {@code id}: sein Paletteneintrag (von oben, und seine Seite); {@code face}: für Zäune, Stufen, Türen
      * die Textur, aus der sie bestehen (bei {@link #CROSS} das Bild der Flächen), sonst {@code null}; {@code flame}: die Flamme bei {@link #FLAME}.
      */
-    public record Skin(int id, String face, String flame) {}
+    public record Skin(int id, String face, String flame, Model model) {
+        public Skin(int id, String face, String flame) { this(id, face, flame, null); }
+    }
+
+    /**
+     * Eine Fläche des Blockmodells aus dem Spiel: vier Ecken ({@code at}: je x, y, z in Blöcken ab der Nordwestecke unten) in der Reihenfolge
+     * oben links, unten links, unten rechts, oben rechts von vorn, das Bild ({@code uv}: je u, v von 0 bis 1) und die Helligkeit ihrer Richtung.
+     */
+    public record Face(float[] at, float[] uv, String sprite, boolean tinted, float light) {}
+
+    /** Das Modell eines Blocks. {@code offset}: Er steht wie im Spiel je Stelle etwas versetzt ({@code sink}: auch in der Höhe). */
+    public record Model(Face[] faces, boolean offset, boolean sink) {}
 
     /** Kennt das Aussehen der Blöcke; im Spiel aus dessen Modellen. {@code null}: unbekannt, dann gilt die mittlere Farbe. */
     public interface Skins {
@@ -423,6 +436,8 @@ public final class Pillars {
                         if ((beside.closed & BACK[f]) != 0) continue;
                         // Zwischen gleichen durchsichtigen Blöcken (Wasser, Glas) ist keine Seite zu sehen.
                         if (!cell.solid() && beside.kind != null && beside.kind.name.equals(cell.kind.name) && cell.kind.boxes.length == 0) continue;
+                        // Neben einem Block voll Wasser hat Wasser keine Seite: Der zeichnet sein Wasser selbst.
+                        if (beside.kind != null && (beside.kind.flags & WET) != 0 && cell.kind.name.equals("minecraft:water")) continue;
                         // Eine ganz geschlossene Seite sieht man von nebenan, die eines Zauns oder einer Stufe auch von der Stelle selbst.
                         byte place = (cell.closed & bit) != 0 ? seen[j] : seen[i];
                         if (place == want || place == 0 && (old & bit) != 0) free |= bit;

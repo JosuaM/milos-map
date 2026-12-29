@@ -1036,6 +1036,10 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
             for (int i = pieces.size() - 1; i >= 0; i--) {
                 if (images.get(i) != null) ReliefLayer.draw(g, images.get(i), pieces.get(i)[0] * side - anchorX, pieces.get(i)[1] * side - anchorZ, view);
             }
+            List<Integer> north = new ArrayList<>();
+            for (int i = 0; i < pieces.size(); i++) if (images.get(i) != null) north.add(i);
+            north.sort((a, b) -> Integer.compare(pieces.get(a)[1], pieces.get(b)[1]));
+            for (int i : north) ReliefLayer.drawStanding(g, images.get(i), pieces.get(i)[0] * side - anchorX, pieces.get(i)[1] * side - anchorZ, view);
             return missing;
         }
         for (int[] piece : pieces) {

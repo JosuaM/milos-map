@@ -241,6 +241,12 @@ public final class Textures {
             argb = side.argb;
             tinted = side.tinted;
         }
+        // Dünnes (Kerzen, Stäbe): Sein Bild ist fast nur durchsichtig, und der Ausschnitt an der Seite träfe oft nichts. Dann die mittlere Farbe.
+        if (parts && !crossed && !flame && !covers && argb != null && (kind.flags() & 2) == 0 && !kind.name().contains("glass") && !kind.name().contains("ice")) {
+            int full = 0;
+            for (int c : argb) if (c >>> 24 >= 128) full++;
+            if (full < 0.4 * argb.length) { argb = null; tinted = null; }
+        }
         int[] out = new int[s * s];
         // Ohne Bild bleibt Kleinzeug unsichtbar statt ein bunter Klotz; Scheiben bekommen einen Hauch Glas, sonst sind sie nur Striche.
         if ((crossed || flame) && argb == null) return out;
@@ -261,6 +267,28 @@ public final class Textures {
             }
             out[i] = alpha << 24 | (int) (((c >> 16) & 255) * (1 - share * r) + 0.5f) << 16 | (int) (((c >> 8) & 255) * (1 - share * g) + 0.5f) << 8
                     | (int) ((c & 255) * (1 - share * b) + 0.5f);
+        }
+        return out;
+    }
+
+    /** Ein Bild eines Blockmodells als Kachel, mit seinen Löchern, in der Biomfarbe {@code tint}; {@code null}: nicht lesbar. */
+    int[] sprite(String own, int s, int tint) {
+        Image image;
+        try {
+            image = raw(own);
+        } catch (IOException e) {
+            return null;
+        }
+        if (image == null) return null;
+        int[] out = new int[s * s];
+        if (image.size > s) shrink(image, s, out);
+        else for (int i = 0; i < out.length; i++) out[i] = image.argb[i / s * image.size / s * image.size + i % s * image.size / s];
+        if (tint != 0xFFFFFF) {
+            int r = tint >> 16 & 255, g = tint >> 8 & 255, b = tint & 255;
+            for (int i = 0; i < out.length; i++) {
+                int c = out[i];
+                out[i] = c & 0xFF000000 | (c >> 16 & 255) * r / 255 << 16 | (c >> 8 & 255) * g / 255 << 8 | (c & 255) * b / 255;
+            }
         }
         return out;
     }

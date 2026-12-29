@@ -117,7 +117,12 @@ public final class MapBridge {
         for (int[] piece : pieces) {
             MapTextures.Tex tex = MapTextures.raised(store, layer, piece[0], piece[1], px);
             if (tex == null) all = false;
-            else ReliefLayer.draw(g, tex, piece[0] * side - anchorX, piece[1] * side - anchorZ, view, clip, within);
+            else ReliefLayer.draw(g, tex, piece[0] * side - anchorX, piece[1] * side - anchorZ, view, clip, within, false);
+        }
+        pieces.sort((a, b) -> Integer.compare(a[1], b[1]));
+        for (int[] piece : pieces) {
+            MapTextures.Tex tex = MapTextures.raised(store, layer, piece[0], piece[1], px);
+            if (tex != null) ReliefLayer.draw(g, tex, piece[0] * side - anchorX, piece[1] * side - anchorZ, view, clip, within, true);
         }
         g.pose().popMatrix();
         return all;

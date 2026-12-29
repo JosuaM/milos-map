@@ -398,6 +398,29 @@ public final class ImageRenderer {
             @Override
             public Pillars.Run[] column(int x, int z) { return stand[z * blocks + x]; }
 
+            @Override public int originX() { return x0; }
+
+            @Override public int originZ() { return z0; }
+
+            private final Map<String, Integer> sprites = new HashMap<>();
+
+            @Override
+            public Pillars.Model model(Pillars.Kind kind) {
+                Pillars.Skin skin = store.skins == null ? null : store.skins.of(kind);
+                if (skin == null && store.skins != null) unsure = true;
+                return skin == null ? null : skin.model();
+            }
+
+            @Override
+            public int sprite(String sprite, int tint) {
+                return sprites.computeIfAbsent(sprite + " " + tint, key -> {
+                    int[] tile = textures.sprite(sprite, px, tint == Pillars.UNTINTED ? 0xFFFFFF : tint);
+                    if (tile == null) return -1;
+                    tiles.add(tile);
+                    return tiles.size() - 1;
+                });
+            }
+
             @Override
             public int tile(Pillars.Kind kind, int tint, int face) {
                 boolean parts = kind.boxes().length > 0, both = (kind.flags() & Pillars.CROSS) != 0;

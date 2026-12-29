@@ -14,6 +14,7 @@ import io.github.josuam.milosmap.core.Pillars.Eye;
 import io.github.josuam.milosmap.core.Pillars.Kind;
 import io.github.josuam.milosmap.core.Pillars.Volume;
 import io.github.josuam.milosmap.share.core.Sender;
+import io.github.josuam.milosmap.share.core.Tex;
 import io.github.josuam.milosmap.share.core.Worlds;
 import java.io.IOException;
 import java.util.ArrayDeque;
@@ -33,6 +34,11 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientChunkEvents;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.block.dispatch.BlockStateModelPart;
+import net.minecraft.client.resources.model.geometry.BakedQuad;
+import net.minecraft.util.RandomSource;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
+import net.minecraft.client.color.block.BlockTintSource;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.commands.arguments.blocks.BlockStateParser;
 import net.minecraft.core.BlockPos;
@@ -45,7 +51,10 @@ import net.minecraft.world.level.block.BasePressurePlateBlock;
 import net.minecraft.world.level.block.BaseRailBlock;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.MultifaceBlock;
+import net.minecraft.world.level.block.RenderShape;
 import net.minecraft.world.level.block.CampfireBlock;
+import net.minecraft.world.level.block.CandleBlock;
 import net.minecraft.world.level.block.FenceBlock;
 import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.level.block.SnowLayerBlock;
@@ -341,7 +350,8 @@ public final class PillarWatcher {
                 && !(state.getBlock() instanceof BaseRailBlock || state.getBlock() instanceof BasePressurePlateBlock || state.getBlock() instanceof SnowLayerBlock)) {
             if (BlockLooks.crossed(state)) return crossCell(mc, state);
             if (BlockLooks.shaped(state)) return solid(mc, state, false, false);
-            // Was wirklich flach ist, steht nur im flachen Bild. Seegras und Tang sind Wasser.
+            // Alles andere mit eigenem Bild und Umriss steht ebenso da (Pulverschnee, Hängemoos, Redstone). Bloße Blasensäulen sind Wasser.
+            if (state.getRenderShape() == RenderShape.MODEL && !state.getShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO).isEmpty()) return solid(mc, state, false, false);
             if (!state.getFluidState().is(Fluids.WATER)) return Cell.AIR;
             state = Blocks.WATER.defaultBlockState();
             liquid = true;
@@ -353,18 +363,19 @@ public final class PillarWatcher {
         BlockLooks.Look look = looks.of(mc, state);
         if (look == null) return Cell.AIR;
         byte[] boxes = leaves ? new byte[0] : liquid ? pool(state) : boxes(state);
-        int flags = look.texture().flags() | (BlockLooks.flames(state) ? Pillars.FLAME : 0);
+        boolean wet = !liquid && !leaves && state.getFluidState().is(Fluids.WATER) && look.texture().flags() != Tex.WATER;
+        int flags = look.texture().flags() | (BlockLooks.flames(state) ? Pillars.FLAME : 0) | (wet ? Pillars.WET : 0);
         Kind kind = new Kind(look.texture().name(), flags, look.texture().color(), boxes);
         int closed = 0;
         // Durch Laub sieht man: So gehören Stamm und Boden unter der Krone dazu.
         if (liquid && !state.getFluidState().is(Fluids.WATER)) closed = Cell.ALL;
-        else if (!liquid && !leaves && state.canOcclude()) {
+        // Was ausgeblendet werden kann (Fässer), verdeckt nichts: Sonst fehlte darunter der Boden und der Block stünde nur flach im Bild.
+        else if (!liquid && !leaves && state.canOcclude() && !BlockLooks.hideable(state)) {
             Direction[] order = {Direction.UP, Direction.DOWN, Direction.NORTH, Direction.EAST, Direction.SOUTH, Direction.WEST};
             for (int f = 0; f < 6; f++) if (Block.isShapeFullBlock(state.getFaceOcclusionShape(order[f]))) closed |= 1 << f;
         }
         examples.putIfAbsent(kind.name(), state);
-        if (look.tint() != null) known.tinters.putIfAbsent(kind, new Tinter(state, look.tint()));
-        return new Cell(kind, closed, look.tint() != null);
+        return new Cell(kind, closed, tinted(mc, state, kind, look.tint()));
     }
 
     /** Kleinzeug ohne feste Form: schließt nichts, sein Quader nennt nur Platz und Höhe. */
@@ -373,10 +384,18 @@ public final class PillarWatcher {
         var shape = state.getShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO);
         if (look == null || shape.isEmpty()) return Cell.AIR;
         byte[] box = sixteenths(List.of(shape.bounds()));
-        Kind kind = new Kind(look.texture().name(), Pillars.CROSS, look.texture().color(), box);
+        int flags = Pillars.CROSS | (state.getFluidState().is(Fluids.WATER) ? Pillars.WET : 0);
+        Kind kind = new Kind(look.texture().name(), flags, look.texture().color(), box);
         examples.putIfAbsent(kind.name(), state);
-        if (look.tint() != null) known.tinters.putIfAbsent(kind, new Tinter(state, look.tint()));
-        return new Cell(kind, 0, look.tint() != null);
+        return new Cell(kind, 0, tinted(mc, state, kind, look.tint()));
+    }
+
+    /** Merkt die Biomfarbe vor; ein Block voll Wasser ohne eigene Farbe trägt die seines Wassers. */
+    private static boolean tinted(Minecraft mc, BlockState state, Kind kind, BlockTintSource tint) {
+        if (tint == null && (kind.flags() & Pillars.WET) != 0) tint = mc.getModelManager().getFluidStateModelSet().get(state.getFluidState()).tintSource();
+        if (tint == null) return false;
+        known.tinters.putIfAbsent(kind, new Tinter(state, tint));
+        return true;
     }
 
     /** Fließendes Wasser und Lava stehen so hoch wie im Spiel; Quellen und Fallendes füllen den Block. */
@@ -386,6 +405,15 @@ public final class PillarWatcher {
         return new byte[] {0, 0, 0, 16, (byte) Math.max(1, Math.round(height * 16)), 16};
     }
 
+    /** Die Quader, die für diesen Zustand erfasst werden: Damit findet die Karte zu ihnen das passende Modell. */
+    public static byte[] shapeOf(BlockState state) {
+        if (BlockLooks.crossed(state)) {
+            var shape = state.getShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO);
+            return shape.isEmpty() ? new byte[0] : sixteenths(List.of(shape.bounds()));
+        }
+        return state.getBlock() instanceof LiquidBlock || state.is(net.minecraft.tags.BlockTags.LEAVES) ? new byte[0] : boxes(state);
+    }
+
     /** Die Form in Sechzehnteln, höchstens acht Quader; leer: ein ganzer Block. */
     private static byte[] boxes(BlockState state) {
         // Die Umrisse des Spiels machen aus Zaun und Lagerfeuer einen Klotz: Sie bekommen Pfosten mit Riegeln und vier Scheite.
@@ -393,12 +421,98 @@ public final class PillarWatcher {
         if (state.getBlock() instanceof CampfireBlock) return LOGS;
         // Banner: Stange und Tuch statt eines Wollklotzes.
         if (state.getBlock() instanceof BannerBlock) return BANNER;
+        // Der Umriss fasst mehrere Kerzen zu einem Klotz zusammen.
+        if (state.getBlock() instanceof CandleBlock) return CANDLES[state.getValue(CandleBlock.CANDLES) - 1];
+        // Ohne eine einzige Seite (nur per Befehl) zeigt das Spiel alle sechs.
+        if (state.getBlock() instanceof MultifaceBlock && Block.isShapeFullBlock(state.getShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO))) return ALL_SIDES;
         var shape = state.getShape(EmptyBlockGetter.INSTANCE, BlockPos.ZERO);
-        if (shape.isEmpty() || Block.isShapeFullBlock(shape)) return new byte[0];
+        if (shape.isEmpty()) return new byte[0];
+        if (Block.isShapeFullBlock(shape)) return detailed(state);
         List<AABB> parts = shape.toAabbs();
         if (parts.size() > 8) parts = List.of(shape.bounds());
         return sixteenths(parts);
     }
+
+    private static final Map<BlockState, byte[]> DETAILED = new ConcurrentHashMap<>();
+    /** Gewöhnlicher Boden: Sein Einheitsbild genügt, und es gibt zu viel davon für eigene Flächen. */
+    private static final Set<Block> GROUND = Set.of(Blocks.GRASS_BLOCK, Blocks.PODZOL, Blocks.MYCELIUM, Blocks.CRIMSON_NYLIUM, Blocks.WARPED_NYLIUM);
+
+    /**
+     * Ganze Blöcke, die nicht rundum gleich aussehen (Ofen, Fass, Bücherregal, liegende Stämme) oder innen etwas haben (Leuchtfeuer), bekommen
+     * die Flächen ihres Modells. Dafür steht hinter dem ganzen Quader ein winziger zweiter, unsichtbar im Inneren: Er unterscheidet die
+     * Aussehen eines Blocks. Alle anderen: leer (ganzer Block). Spielthread.
+     */
+    private static byte[] detailed(BlockState state) {
+        byte[] known = DETAILED.get(state);
+        if (known != null) return known;
+        Block block = state.getBlock();
+        byte[] out = new byte[0];
+        if (!GROUND.contains(block) && state.getRenderShape() == RenderShape.MODEL) {
+            List<BakedQuad> quads = quads(state);
+            if (!quads.isEmpty() && (state.hasProperty(BlockStateProperties.LAYERS) || !uniform(quads))) {
+                // Die Nummer des ersten Zustands mit demselben Aussehen.
+                String mine = signature(quads);
+                int number = 0;
+                for (BlockState other : block.getStateDefinition().getPossibleStates()) {
+                    if (signature(quads(other)).equals(mine)) break;
+                    number++;
+                }
+                int x = number % 14 + 1, y = number / 14 % 14 + 1, z = number / 196 % 14 + 1;
+                out = new byte[] {0, 0, 0, 16, 16, 16, (byte) x, (byte) y, (byte) z, (byte) (x + 1), (byte) (y + 1), (byte) (z + 1)};
+            }
+        }
+        DETAILED.put(state, out);
+        return out;
+    }
+
+    private static List<BakedQuad> quads(BlockState state) {
+        List<BlockStateModelPart> parts = new ArrayList<>();
+        Minecraft.getInstance().getModelManager().getBlockStateModelSet().get(state).collectParts(RandomSource.create(42L), parts);
+        List<BakedQuad> quads = new ArrayList<>();
+        for (BlockStateModelPart part : parts) {
+            quads.addAll(part.getQuads(null));
+            for (Direction direction : Direction.values()) quads.addAll(part.getQuads(direction));
+        }
+        return quads;
+    }
+
+    /** Alle Flächen außen am Würfel, mit demselben Bild in derselben Lage. */
+    private static boolean uniform(List<BakedQuad> quads) {
+        String first = null;
+        for (BakedQuad quad : quads) {
+            Direction face = quad.direction();
+            int axis = face.getAxis() == Direction.Axis.X ? 0 : face.getAxis() == Direction.Axis.Y ? 1 : 2;
+            float at = face.getAxisDirection() == Direction.AxisDirection.POSITIVE ? 1 : 0;
+            StringBuilder look = new StringBuilder(quad.materialInfo().sprite().contents().name().toString());
+            for (int i = 0; i < 4; i++) {
+                var p = quad.position(i);
+                if (Math.abs((axis == 0 ? p.x() : axis == 1 ? p.y() : p.z()) - at) > 0.001f) return false;
+                look.append(' ').append(quad.packedUV(i));
+            }
+            if (first == null) first = look.toString();
+            else if (!first.equals(look.toString())) return false;
+        }
+        return true;
+    }
+
+    private static String signature(List<BakedQuad> quads) {
+        StringBuilder out = new StringBuilder();
+        for (BakedQuad quad : quads) {
+            out.append(quad.materialInfo().sprite().contents().name());
+            for (int i = 0; i < 4; i++) out.append(quad.position(i)).append(quad.packedUV(i));
+        }
+        return out.toString();
+    }
+
+    /** Ein bis vier Kerzen, wie das Spiel sie stellt. */
+    private static final byte[][] CANDLES = {
+            {7, 0, 7, 9, 6, 9},
+            {5, 0, 7, 7, 5, 9, 9, 0, 6, 11, 6, 8},
+            {7, 0, 9, 9, 3, 11, 5, 0, 7, 7, 5, 9, 8, 0, 6, 10, 6, 8},
+            {6, 0, 8, 8, 3, 10, 9, 0, 8, 11, 5, 10, 5, 0, 5, 7, 5, 7, 8, 0, 5, 10, 6, 7}};
+
+    private static final byte[] ALL_SIDES = {0, 0, 0, 16, 1, 16, 0, 15, 0, 16, 16, 16, 0, 0, 0, 16, 16, 1, 0, 0, 15, 16, 16, 16,
+            0, 0, 0, 1, 16, 16, 15, 0, 0, 16, 16, 16};
 
     private static final byte[] BANNER = {7, 0, 7, 9, 16, 9, 1, 4, 9, 15, 16, 10};
 

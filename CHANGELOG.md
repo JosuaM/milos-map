@@ -1,5 +1,14 @@
 # Änderungen
 
+## 0.57.0
+**Großes Update**
+
+- Ganz nah herangezoomt sieht die Karte aus wie beim Fliegen: Jeder Block hat seine echte Form aus dem Spiel, auch Stufen, Hebel, Seerosen, Köpfe und Golems.
+- Öfen, Fässer, Bücherregale und Leuchtfeuer zeigen ihre richtigen Seiten.
+- Blöcke voll Wasser stehen sichtbar im Wasser, fließendes Wasser und Lava sind schräg wie im Spiel.
+- Redstone, Pulverschnee und Hängemoos fehlen nicht mehr. Ackerboden ist so hell oder dunkel wie im Spiel.
+- Die neuen Formen erscheinen auf gemeinsamen Karten, sobald jemand die Stelle wieder besucht.
+
 ## 0.56.0
 **Großes Update**
 

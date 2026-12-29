@@ -4,6 +4,7 @@ import io.github.josuam.milosmap.core.MapStore;
 import io.github.josuam.milosmap.core.Pillars;
 import io.github.josuam.milosmap.share.PillarWatcher;
 import io.github.josuam.milosmap.share.core.Tex;
+import java.util.Arrays;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
@@ -18,8 +19,6 @@ import net.minecraft.world.level.block.state.BlockState;
  */
 public final class PillarLooks implements Pillars.Skins {
     private static final long BUDGET = 700_000;
-    /** Mehr Zustände eines Blocks werden nicht durchprobiert (Zäune, Mauern): Da entscheidet die Form, nicht das Bild. */
-    private static final int MOST_STATES = 32;
     /** Steigt, wenn neue Bilder da sind. */
     private static volatile int revision;
 
@@ -36,8 +35,11 @@ public final class PillarLooks implements Pillars.Skins {
 
     static int revision() { return revision; }
 
-    /** Ein ganzer Block und einer aus Quadern können gleich heißen; ein Bild braucht nur der zweite. */
-    private static String key(Pillars.Kind kind) { return kind.boxes().length == 0 ? kind.name() : kind.name() + "+" + (kind.flags() & (Pillars.CROSS | Pillars.FLAME)); }
+    /** Ein ganzer Block und einer aus Quadern können gleich heißen; jede Form hat ihr eigenes Modell (Schneehöhen, Zaun mit und ohne Arm). */
+    private static String key(Pillars.Kind kind) {
+        return kind.boxes().length == 0 ? kind.name()
+                : kind.name() + "+" + (kind.flags() & (Pillars.CROSS | Pillars.FLAME)) + Arrays.toString(kind.boxes());
+    }
 
     @Override
     public Pillars.Skin of(Pillars.Kind kind) {
@@ -69,19 +71,26 @@ public final class PillarLooks implements Pillars.Skins {
 
     private Pillars.Skin find(Minecraft mc, Pillars.Kind kind) {
         BlockState state = PillarWatcher.example(kind.name());
+        if (state != null && kind.boxes().length > 0 && !Arrays.equals(PillarWatcher.shapeOf(state), kind.boxes())) state = null;
         if (state == null) {
             String plain = Tex.plain(kind.name());
             var block = BuiltInRegistries.BLOCK.getOptional(Identifier.parse(plain));
             if (block.isEmpty()) return new Pillars.Skin(0, null, null); // aus einer Mod, die hier fehlt
             state = block.get().defaultBlockState();
             var states = block.get().getStateDefinition().getPossibleStates();
-            if (!plain.equals(kind.name()) && states.size() <= MOST_STATES) {
-                for (BlockState other : states) if (PillarWatcher.name(mc, other).equals(kind.name())) { state = other; break; }
+            boolean named = !plain.equals(kind.name());
+            // Bei Formen zählt auch, dass die Quader stimmen (Zaun mit Ecke, Treppe nach Norden); sonst der erste passende Name.
+            for (BlockState other : states) {
+                if (kind.boxes().length > 0 && !Arrays.equals(PillarWatcher.shapeOf(other), kind.boxes())) continue;
+                if (kind.boxes().length == 0 && !named) break;
+                state = other;
+                if (!named || PillarWatcher.name(mc, other).equals(kind.name())) break;
             }
         }
         PaletteBuilder.Info info = palette.info(mc, state);
         String flame = (kind.flags() & Pillars.FLAME) == 0 ? null
                 : palette.texture(mc, io.github.josuam.milosmap.share.BlockLooks.crossTexture(mc, state));
-        return new Pillars.Skin(info == null ? 0 : info.paletteId(), kind.boxes().length == 0 ? null : palette.particle(mc, state), flame);
+        return new Pillars.Skin(info == null ? 0 : info.paletteId(), kind.boxes().length == 0 ? null : palette.particle(mc, state), flame,
+                kind.boxes().length == 0 ? null : BlockModels.of(mc, state, palette));
     }
 }
