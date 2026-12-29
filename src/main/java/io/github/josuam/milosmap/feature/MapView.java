@@ -1,6 +1,7 @@
 package io.github.josuam.milosmap.feature;
 
 import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 
 /** Der Kartenschirm, wie ihn die Funktionen sehen: Blöcke und Bildpunkte umrechnen, hinspringen, ein Seitenfeld öffnen. */
 public interface MapView {
@@ -18,6 +19,21 @@ public interface MapView {
     double blockX(double screenX);
 
     double blockZ(double screenZ);
+
+    /**
+     * Wo etwas, das an dieser Stelle auf dem Boden steht, im Bild zu sehen ist: Ist die Karte räumlich, rückt Hohes von der Bildmitte weg.
+     * Marker und Linien gehören hierhin; {@link #screenX} ist der Platz auf der flachen Karte.
+     */
+    double[] place(double blockX, double blockZ);
+
+    /** Dasselbe für etwas in der Höhe {@code y}. */
+    double[] place(double blockX, double y, double blockZ);
+
+    /** Die Stelle der Karte, die hier zu sehen ist; das Gegenstück zu {@link #place}. */
+    double[] pointed(double screenX, double screenY);
+
+    /** Ein Rahmen um die Blöcke von der einen bis zur anderen Ecke (einschließlich). */
+    void frame(GuiGraphicsExtractor g, int x1, int z1, int x2, int z2, int color);
 
     /** Die gezeigte Ebene der eigenen Karte, etwa {@code minecraft_overworld}. */
     String layer();

@@ -8,7 +8,6 @@ import io.github.josuam.milosmap.core.MapStore;
 import io.github.josuam.milosmap.core.Names;
 import io.github.josuam.milosmap.core.Overview;
 import io.github.josuam.milosmap.core.Region;
-import io.github.josuam.milosmap.core.Relief3d;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
@@ -92,9 +91,7 @@ final class MapTextures {
     }
 
     /** A texture that can be drawn: its id and its real side length in pixels (for the texture coordinates). */
-    record Tex(Identifier id, int size, int height, Relief3d.Mesh mesh) {
-        Tex(Identifier id, int size) { this(id, size, size, null); }
-    }
+    record Tex(Identifier id, int size) {}
 
     private static final class Entry {
         Identifier id;
@@ -113,9 +110,9 @@ final class MapTextures {
         boolean stale;
         /** Wann das Zeichnen zuletzt begann. */
         long computedAt;
-        int size, height;
-        /** Nur bei räumlichen Stücken. */
-        Relief3d.Mesh mesh;
+        int size;
+        /** Statt eines Bildes, bei räumlichen Stücken. */
+        ReliefPainter.Piece piece;
         /** Einem Block fehlte noch das Bild: der Stand von {@link PillarLooks#revision}, sonst -1. */
         int unsure = -1;
         /** Womit das Bild gezeichnet ist: {@link Settings#look}. */
@@ -131,6 +128,27 @@ final class MapTextures {
         long lastUsed;
         /** When this entry was asked for and the computing started (for the measure of how long a visible piece takes). */
         long requestedAt;
+
+        /** Ob es etwas zu zeigen gibt. */
+        boolean there() { return id != null || piece != null; }
+
+        long pixels() { return piece != null ? piece.pixels : (long) size * size; }
+    }
+
+    /** Ein fertiges räumliches Stück auf dem Weg zur Grafikkarte; sein Speicher muss auch frei werden, wenn es verworfen wird. */
+    private record Delivery(ReliefPainter.Packed packed, Runnable work) implements Runnable {
+        @Override
+        public void run() {
+            try {
+                work.run();
+            } finally {
+                packed.close();
+            }
+        }
+    }
+
+    private static void drop(ConcurrentLinkedQueue<Runnable> uploads) {
+        for (Runnable waiting; (waiting = uploads.poll()) != null; ) if (waiting instanceof Delivery d) d.packed.close();
     }
 
     private static final Map<Key, Entry> ENTRIES = new HashMap<>();
@@ -243,7 +261,7 @@ final class MapTextures {
             after = lit ? Light.margin(Settings.shadowLength) : 0; // die Morgensonne wirft von Osten
         }
         long sum = store.changes(key.dimension(), x - before, z - before, x + side - 1 + after, z + side - 1 + after);
-        if (key.raised()) sum += store.pillarChanges(key.dimension(), x, z, x + side - 1, z + side - 1);
+        if (key.raised()) sum += store.pillarChanges(key.dimension(), x - 1, z - 1, x + side, z + side); // samt den Nachbarn an der Kante
         return sum;
     }
 
@@ -290,8 +308,8 @@ final class MapTextures {
             for (Entry e : ENTRIES.values()) release(mc, e);
             ENTRIES.clear();
             resized = true;
-            UPLOADS.clear();
-            UPLOADS_WARM.clear();
+            drop(UPLOADS);
+            drop(UPLOADS_WARM);
             NightVeil.clear();
             textureStore = null;
             textureCache = null;
@@ -309,9 +327,10 @@ final class MapTextures {
 
     private static void release(Minecraft mc, Entry e) {
         if (e.texture != null) e.texture.close();
+        if (e.piece != null) e.piece.close();
         e.id = null;
         e.texture = null;
-        e.mesh = null;
+        e.piece = null;
     }
 
     /**
@@ -350,7 +369,6 @@ final class MapTextures {
         miniShown = Long.MAX_VALUE;
         VISIBLE.clear();
         ImageRenderer.Piece.forgetSpare();
-        ReliefLayer.forget();
     }
 
     /** Das laufende oder gerade erst vergangene Bild zählt noch als sichtbar; so kostet ein Bildwechsel keine gültigen Aufträge. */
@@ -494,7 +512,7 @@ final class MapTextures {
 
     /** Die Karte braucht es jetzt, es wartet aber noch beim langsamen Vorwärmen: gleich selbst rechnen. */
     private static void takeOver(Entry e) {
-        if (!e.queued || e.id != null) return;
+        if (!e.queued || e.there()) return;
         e.queued = false;
         e.loading = false;
     }
@@ -787,18 +805,18 @@ final class MapTextures {
     }
 
     /**
-     * Dasselbe Stück mit Netz ({@link ReliefLayer}). Solange es in dieser Auflösung noch fehlt, das gleiche Stück in einer anderen: Es soll
+     * Dasselbe Stück mit Netz ({@link ReliefPainter}). Solange es in dieser Auflösung noch fehlt, das gleiche Stück in einer anderen: Es soll
      * beim Zoomen nicht erst flach werden.
      */
-    static Tex raised(MapStore store, String dimension, int bx, int bz, int px) {
+    static ReliefPainter.Piece raised(MapStore store, String dimension, int bx, int bz, int px) {
         Entry e = detail(store, new Key(dimension, bx, bz, 1, px, true));
-        for (int other = 8; e.id == null && other <= 128; other *= 2) {
+        for (int other = 8; e.piece == null && other <= 128; other *= 2) {
             Entry held = pieceBlocks(other) == pieceBlocks(px) ? ENTRIES.get(new Key(dimension, bx, bz, 1, other, true)) : null;
-            if (held == null || held.id == null) continue;
+            if (held == null || held.piece == null) continue;
             held.lastUsed = ++clock;
             e = held;
         }
-        return e.id == null ? null : new Tex(e.id, e.size, e.height, e.mesh);
+        return e.piece;
     }
 
     private static Entry detail(MapStore store, Key key) {
@@ -824,7 +842,7 @@ final class MapTextures {
         Key key = new Key(dimension, bx, bz, 1, px, raised);
         Entry e = ENTRIES.computeIfAbsent(key, k -> new Entry());
         e.lastUsed = ++clock;
-        if (e.id == null) piece(store, key, e, true);
+        if (!e.there()) piece(store, key, e, true);
     }
 
     /** Stößt das Zeichnen eines Stücks an, wenn es fehlt oder veraltet ist. */
@@ -837,8 +855,8 @@ final class MapTextures {
         long now = System.nanoTime();
         wake(store, key, e, now);
         boolean outdated = !e.loading && !e.empty && now - e.computedAt > REDRAW_PAUSE && outOfDate(store, key, e)
-                || e.id != null && (e.look != look || e.cut != cut(dimension) || e.unsure >= 0 && e.unsure != skins);
-        if (e.loading || !(e.stale || !e.empty && (e.id == null || outdated))) return;
+                || e.there() && (e.look != look || e.cut != cut(dimension) || e.unsure >= 0 && e.unsure != skins);
+        if (e.loading || !(e.stale || !e.empty && (!e.there() || outdated))) return;
         e.loading = true;
         e.stale = false;
         e.look = look;
@@ -872,24 +890,36 @@ final class MapTextures {
                     return;
                 }
                 String layer = Names.fixed(dimension); // der Regler darf beim Zeichnen weiterwandern
-                ImageRenderer.Piece.Raised image;
                 if (key.raised()) {
-                    image = holder.piece.raised(layer, bx * side, bz * side, side, px, shadow, shadowLength, lit, gone);
-                } else {
-                    int[] flat = holder.piece.draw(layer, bx * side, bz * side, side, px, shadow, shadowLength, lit, gone);
-                    image = flat == null ? null : new ImageRenderer.Piece.Raised(flat, side * px, side * px, null, false);
+                    ImageRenderer.Piece.Raised image = holder.piece.raised(layer, bx * side, bz * side, side, px, shadow, shadowLength, lit, gone);
+                    if (image == null) {
+                        cancelCompute(mc, e);
+                        return;
+                    }
+                    ReliefPainter.Packed packed = ReliefPainter.pack(image, px);
+                    boolean unsure = image.unsure();
+                    image.done();
+                    (warm ? UPLOADS_WARM : UPLOADS).add(new Delivery(packed, () -> {
+                        try {
+                            upload(mc, key, e, packed, state, gen, warm);
+                            e.cut = cut(layer);
+                            e.unsure = unsure ? skins : -1;
+                        } finally {
+                            e.loading = false;
+                        }
+                    }));
+                    return;
                 }
-                if (image == null) {
+                int[] flat = holder.piece.draw(layer, bx * side, bz * side, side, px, shadow, shadowLength, lit, gone);
+                if (flat == null) {
                     cancelCompute(mc, e);
                     return;
                 }
                 (warm ? UPLOADS_WARM : UPLOADS).add(() -> {
                     try {
-                        upload(mc, key, e, image, state, gen, warm);
+                        upload(mc, key, e, flat, side * px, state, gen, warm);
                         e.cut = cut(layer);
-                        e.unsure = image.unsure() ? skins : -1;
                     } finally {
-                        image.done();
                         e.loading = false;
                     }
                 });
@@ -899,7 +929,7 @@ final class MapTextures {
             }
         };
         if (!warm) {
-            queue(e.id == null ? DRAW : REFRESH, draw);
+            queue(e.there() ? REFRESH : DRAW, draw);
             return;
         }
         e.queued = true;
@@ -910,37 +940,49 @@ final class MapTextures {
         });
     }
 
-    private static void upload(Minecraft mc, Key key, Entry e, int[] argb, int size, long state, int gen, boolean warm) {
-        upload(mc, key, e, new ImageRenderer.Piece.Raised(argb, size, size, null, false), state, gen, warm);
-    }
-
-    private static void upload(Minecraft mc, Key key, Entry e, ImageRenderer.Piece.Raised image, long state, int gen, boolean warm) {
+    /** {@code false}: Das Bild wird nicht mehr gebraucht. */
+    private static boolean wanted(Key key, Entry e, int gen, boolean warm) {
         if (gen != generation || !warm && !visible(key)) {
             e.stale = true; // verworfen: die nächste Anforderung rechnet es neu
             e.requestedAt = 0;
             Messung.verworfen();
-            return;
+            return false;
         }
         Messung.upload();
         if (e.requestedAt != 0) {
             Messung.stueck(key.px() == 0 ? Messung.KACHEL : Messung.DETAIL, System.nanoTime() - e.requestedAt);
             e.requestedAt = 0;
         }
-        // Kommen Wandkacheln dazu, wird das Bild höher.
-        if (e.texture != null && (e.size != image.width() || e.height != image.height())) release(mc, e);
+        return true;
+    }
+
+    private static void upload(Minecraft mc, Key key, Entry e, int[] argb, int size, long state, int gen, boolean warm) {
+        if (!wanted(key, e, gen, warm)) return;
+        if (e.texture != null && e.size != size) release(mc, e);
         if (e.texture != null) {
-            e.texture.update(image.argb());
+            e.texture.update(argb);
         } else {
-            String name = (key.px() == 0 ? "region/" : (key.raised() ? "raised" : "piece") + key.px() + "/")
+            String name = (key.px() == 0 ? "region/" : "piece" + key.px() + "/")
                     + MapStore.folderName(key.dimension()).toLowerCase(Locale.ROOT) + "_" + key.rx() + "_" + key.rz() + "_" + key.lod();
             Identifier id = Identifier.fromNamespaceAndPath(MilosMapClient.MOD_ID, name);
-            e.texture = new GpuImage(id, MilosMapClient.MOD_ID + " " + name, image.width(), image.height(), image.argb());
+            e.texture = new GpuImage(id, MilosMapClient.MOD_ID + " " + name, size, size, argb);
             e.id = id;
-            e.size = image.width();
-            e.height = image.height();
+            e.size = size;
             resized = true;
         }
-        e.mesh = image.mesh();
+        uploaded(key, e, state, warm);
+    }
+
+    private static void upload(Minecraft mc, Key key, Entry e, ReliefPainter.Packed packed, long state, int gen, boolean warm) {
+        if (!wanted(key, e, gen, warm)) return;
+        ReliefPainter.Piece fresh = new ReliefPainter.Piece(packed);
+        release(mc, e);
+        e.piece = fresh;
+        resized = true;
+        uploaded(key, e, state, warm);
+    }
+
+    private static void uploaded(Key key, Entry e, long state, boolean warm) {
         e.state = state;
         e.failedReads = 0;
         e.early = warm && key.px() != 0;
@@ -954,7 +996,7 @@ final class MapTextures {
         if (resized) { // läuft mehrmals je Bild, Größen ändern sich nur beim Hochladen
             resized = false;
             pixelsHeld = 0;
-            for (Entry e : ENTRIES.values()) pixelsHeld += (long) e.size * Math.max(e.size, e.height);
+            for (Entry e : ENTRIES.values()) pixelsHeld += e.pixels();
         }
         long pixels = pixelsHeld;
         Messung.texturen(pixels, ENTRIES.size());
@@ -968,7 +1010,7 @@ final class MapTextures {
         for (var entry : list) {
             if (pixels <= most * 3 / 4 && ENTRIES.size() <= 2048) break;
             if (entry.getValue().loading || entry.getValue().lastUsed > kept) continue;
-            pixels -= (long) entry.getValue().size * Math.max(entry.getValue().size, entry.getValue().height);
+            pixels -= entry.getValue().pixels();
             release(mc, entry.getValue());
             ENTRIES.remove(entry.getKey());
             resized = true;

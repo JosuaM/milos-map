@@ -50,6 +50,8 @@ public final class LightSheet {
         for (int t = 0; t < 24; t++) out.append(t == 0 ? "" : ",").append(Light.sunStep(t * 1000 + 500));
         out.append("],\"mesh\":");
         mesh(out, random);
+        out.append(",\"pillars\":");
+        pillars(out, random);
         out.append(",\"veil\":[");
         for (int l = 0; l <= Glow.MOST; l++) out.append(l == 0 ? "" : ",").append(0xFFFFFF - (Glow.veil(l) & 0xFFFFFF));
         out.append("],\"levels\":");
@@ -85,16 +87,111 @@ public final class LightSheet {
                 if (random.nextInt(200) == 0) heights[i] = Float.NaN;
             }
         }
-        Relief3d.Mesh mesh = Relief3d.mesh(heights, kind, blocks, (x, z, part, depth) -> part == Relief3d.Part.TRUNK ? 1 : part == Relief3d.Part.FLOOR ? 2 : 3 + (int) depth);
+        float[] quads = new Relief3d.Fallback(heights, kind, blocks, (x, z, part, depth) -> part == Relief3d.Part.TRUNK ? 1 : part == Relief3d.Part.FLOOR ? 2 : 3 + (int) depth, null).build();
+        float[] ground = Relief3d.ground(heights, blocks);
         out.append("{\"blocks\":").append(blocks).append(",\"margin\":").append(Relief3d.MARGIN).append(",\"heights\":[");
         for (int i = 0; i < heights.length; i++) out.append(i == 0 ? "" : ",").append(Float.isNaN(heights[i]) ? "null" : String.valueOf((int) heights[i]));
-        out.append("],\"kind\":").append(java.util.Arrays.toString(kind)).append(",\"quads\":").append(java.util.Arrays.toString(mesh.quads()));
+        out.append("],\"kind\":").append(java.util.Arrays.toString(kind)).append(",\"quads\":").append(java.util.Arrays.toString(quads)).append(",\"ground\":").append(java.util.Arrays.toString(ground));
         out.append(",\"tilt\":[");
-        double[][] views = {{8, 1920, 1080}, {10, 1920, 1080}, {16, 1920, 1080}, {40, 1280, 720}, {24, 3840, 2160}};
+        // Punkte je Block, halbe Bilddiagonale und Bildhöhe in Blöcken, wie weit es hinauf und hinab geht.
+        double[][] views = {{8, 140, 135, 0, 0}, {10, 110, 108, 12, 3}, {16, 69, 67, 30, 40}, {22, 50, 49, 5, 0}, {40, 18, 18, 0, 25}, {96, 11, 11, 20, 2}};
         for (int i = 0; i < views.length; i++) {
             double[] v = views[i];
-            out.append(i == 0 ? "" : ",").append(String.format(Locale.ROOT, "[%s,%s,%s,%.8f]", v[0], v[1], v[2], Relief3d.tilt(v[0], v[1], v[2])));
+            double tilt = Camera3d.tilt(v[0], v[1], v[2], v[3], v[4]);
+            out.append(i == 0 ? "" : ",").append(String.format(Locale.ROOT, "[%s,%s,%s,%s,%s,%.10f", v[0], v[1], v[2], v[3], v[4], tilt));
+            for (int h : new int[] {-60, -5, 0, 7, 30, 120}) out.append(String.format(Locale.ROOT, ",%.8f", Camera3d.distance(h, tilt)));
+            out.append(']');
         }
+        out.append("]}");
+    }
+
+    /** Das Netz erfundener Blocksäulen: Mauern, Stufen, Pflanzen, Acker, Fackeln, Wasser mit Grund, Lava, Glas und unbekannte Säulen. */
+    private static void pillars(StringBuilder out, Random random) {
+        int n = 16, wide = n + 2;
+        Object[][] made = {{"minecraft:stone", 1}, {"minecraft:grass_block", 1}, {"minecraft:oak_slab", 1, 0, 0, 0, 16, 8, 16}, {"minecraft:glass", 0}, {"minecraft:oak_fence", 0, 6, 0, 6, 10, 16, 10},
+                {"minecraft:poppy", Pillars.CROSS, 5, 0, 5, 11, 10, 11}, {"minecraft:wheat/age=7", Pillars.CROSS, 0, 0, 0, 16, 16, 16}, {"minecraft:torch", Pillars.CROSS, 7, 0, 7, 9, 10, 9},
+                {"minecraft:wall_torch", Pillars.CROSS, 0, 3, 5, 5, 13, 11}, {"minecraft:campfire", Pillars.FLAME, 0, 0, 0, 16, 7, 16}, {"minecraft:farmland", 1, 0, 0, 0, 16, 15, 16},
+                {"minecraft:lily_pad", 0, 1, 0, 1, 15, 1, 15}, {"minecraft:oak_leaves", 0}, {"minecraft:oak_stairs", 1, 0, 0, 0, 16, 8, 16, 0, 8, 0, 16, 16, 8},
+                {"minecraft:water", 2}, {"minecraft:water/level=3", 2, 0, 0, 0, 16, 9, 16}, {"minecraft:lava", 0}, {"minecraft:seagrass", Pillars.CROSS | Pillars.WET, 2, 0, 2, 14, 12, 14}};
+        Pillars.Kind[] kinds = new Pillars.Kind[made.length];
+        for (int i = 0; i < made.length; i++) {
+            byte[] boxes = new byte[made[i].length - 2];
+            for (int b = 0; b < boxes.length; b++) boxes[b] = (byte) (int) (Integer) made[i][b + 2];
+            kinds[i] = new Pillars.Kind((String) made[i][0], (Integer) made[i][1], 0x808080, boxes);
+        }
+        Pillars.Run[][] columns = new Pillars.Run[wide * wide][];
+        for (int i = 0; i < columns.length; i++) {
+            if (random.nextInt(25) == 0) continue;
+            java.util.List<Pillars.Run> runs = new java.util.ArrayList<>();
+            int x = i % wide, z = i / wide, top = 66 + (int) (4 * Math.sin(x * 0.4) + 3 * Math.cos(z * 0.5)), sides = random.nextInt(64);
+            boolean lake = x > 9 && z > 7;
+            if (lake) {
+                int deep = 1 + random.nextInt(5), ground = 62 - deep;
+                if (random.nextInt(9) == 0) runs.add(new Pillars.Run(63, 1, kinds[11], 61, Pillars.UNTINTED));
+                runs.add(new Pillars.Run(62, random.nextBoolean() ? 1 : deep, kinds[14], 1 | sides & 60, 0x3F76E4));
+                if (deep > 2 && random.nextBoolean()) runs.add(new Pillars.Run(ground + 1, 1, kinds[17], 61, 0x3F76E4));
+                runs.add(new Pillars.Run(ground, 3, kinds[0], 1 | sides & 62, Pillars.UNTINTED));
+            } else {
+                int roof = random.nextInt(5);
+                if (roof == 0) runs.add(new Pillars.Run(top + 5 + random.nextInt(2), 1 + random.nextInt(2), kinds[new int[] {0, 3, 12, 13, 2}[random.nextInt(5)]], sides | 3, 0x48B518));
+                int[] small = {4, 5, 6, 7, 8, 9, 2, 13, 15, 16};
+                int what = random.nextInt(small.length * 2);
+                if (what < small.length) runs.add(new Pillars.Run(top + 1, 1, kinds[small[what]], sides | 1, random.nextBoolean() ? 0x91BD59 : Pillars.UNTINTED));
+                boolean field = what < small.length && small[what] == 6 || random.nextInt(6) == 0;
+                runs.add(new Pillars.Run(top, 1, kinds[field ? 10 : 1], (sides & 60) | 1, field ? Pillars.UNTINTED : 0x91BD59));
+                runs.add(new Pillars.Run(top - 1, 1 + random.nextInt(4), kinds[0], sides & 62, Pillars.UNTINTED));
+            }
+            columns[i] = runs.toArray(new Pillars.Run[0]);
+        }
+        // Zwei Modelle wie aus dem Spiel: eine gekreuzte, versetzte Blume und Ackerboden.
+        float[] uv = {0, 0, 0, 1, 1, 1, 1, 0};
+        float[][] flower = {{0.05f, 1, 0.05f, 0.05f, 0, 0.05f, 0.95f, 0, 0.95f, 0.95f, 1, 0.95f}, {0.95f, 1, 0.95f, 0.95f, 0, 0.95f, 0.05f, 0, 0.05f, 0.05f, 1, 0.05f}};
+        float[][] soil = {{0, 0.9375f, 0, 0, 0.9375f, 1, 1, 0.9375f, 1, 1, 0.9375f, 0}, {0, 0.9375f, 1, 0, 0, 1, 1, 0, 1, 1, 0.9375f, 1}, {1, 0.9375f, 1, 1, 0, 1, 1, 0, 0, 1, 0.9375f, 0}};
+        Pillars.Model[] models = new Pillars.Model[kinds.length];
+        float[][][] shapes = new float[kinds.length][][];
+        shapes[5] = flower;
+        shapes[10] = soil;
+        for (int k : new int[] {5, 10}) {
+            Pillars.Face[] faces = new Pillars.Face[shapes[k].length];
+            for (int f = 0; f < faces.length; f++) faces[f] = new Pillars.Face(shapes[k][f], uv, "bild" + k + "x".repeat(f), f == 0, 1 - f * 0.2f);
+            models[k] = new Pillars.Model(faces, k == 5, k == 5);
+        }
+        PillarMesh.Sink[] sinks = {new PillarMesh.Sink(), new PillarMesh.Sink(), new PillarMesh.Sink()};
+        PillarMesh.build(n, new Relief3d.Blocks() {
+            @Override public int originX() { return -1234; }
+            @Override public int originZ() { return 567; }
+            private int index(Pillars.Kind kind) { return java.util.Arrays.asList(kinds).indexOf(kind); }
+            @Override public Pillars.Model model(Pillars.Kind kind) { int i = index(kind); return i < 0 ? null : models[i]; }
+            @Override public int sprite(String sprite, int tint) { return 500 + sprite.length() * 10 + (tint == Pillars.UNTINTED ? 0 : 1); }
+            @Override public Pillars.Run[] column(int x, int z) { return columns[(z + 1) * wide + x + 1]; }
+            @Override public int tile(Pillars.Kind kind, int tint, int face) { return kind.name().length() * 100 + (tint == Pillars.UNTINTED ? 0 : tint & 7) * 10 + face; }
+            private float top(int x, int z, boolean dry) {
+                if (x < -1 || z < -1 || x > n || z > n || column(x, z) == null) return Float.NaN;
+                for (Pillars.Run r : column(x, z)) if (!dry || !r.kind().name().startsWith("minecraft:water") && (r.kind().flags() & Pillars.WET) == 0) return r.top();
+                return Float.NaN;
+            }
+            @Override public float seen(int x, int z) { return top(x, z, false); }
+            @Override public float roof(int x, int z) { return top(x, z, true); }
+            @Override public float pond(int x, int z) { return x > 8 && z > 6 && x % 5 != 0 && column(x, z) != null ? 62 : Float.NaN; }
+        }, sinks[0], sinks[1], sinks[2]);
+        out.append("{\"n\":").append(n).append(",\"kinds\":[");
+        for (int i = 0; i < kinds.length; i++) {
+            out.append(i == 0 ? "" : ",").append("[\"").append(kinds[i].name()).append("\",").append(kinds[i].flags()).append(',').append(java.util.Arrays.toString(kinds[i].boxes()))
+                    .append(',').append(Relief3d.seeThrough(kinds[i])).append(',').append(java.util.Arrays.deepToString(shapes[i])).append(']');
+        }
+        out.append("],\"columns\":[");
+        for (int i = 0; i < columns.length; i++) {
+            out.append(i == 0 ? "" : ",");
+            if (columns[i] == null) { out.append("null"); continue; }
+            out.append('[');
+            for (int k = 0; k < columns[i].length; k++) {
+                Pillars.Run r = columns[i][k];
+                out.append(k == 0 ? "" : ",").append(java.util.Arrays.toString(new int[] {r.top(), r.size(), java.util.Arrays.asList(kinds).indexOf(r.kind()), r.faces(), r.tint()}));
+            }
+            out.append(']');
+        }
+        out.append("],\"sinks\":[");
+        for (int i = 0; i < 3; i++) out.append(i == 0 ? "" : ",").append(java.util.Arrays.toString(java.util.Arrays.copyOf(sinks[i].at, sinks[i].used)));
         out.append("]}");
     }
 }

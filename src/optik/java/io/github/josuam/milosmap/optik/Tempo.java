@@ -49,7 +49,7 @@ public final class Tempo {
                     var image = piece.raised(LAYER, Math.floorDiv(p.x, blocks) * blocks, Math.floorDiv(p.z, blocks) * blocks, blocks, px, 40, 100, true, () -> false);
                     var mesh = image.mesh();
                     sum = sum * 31 + Arrays.hashCode(Arrays.copyOf(image.argb(), image.width() * image.height()));
-                    sum = sum * 31 + Arrays.hashCode(Arrays.copyOf(mesh.quads(), mesh.units()[mesh.unitCount() * 4] * io.github.josuam.milosmap.core.Relief3d.Mesh.NUMBERS));
+                    sum = sum * 31 + Arrays.hashCode(mesh.corners());
                 }
                 return sum;
             });

@@ -14,6 +14,8 @@ import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.minecraft.client.KeyMapping;
 import io.github.josuam.milosmap.MapScreen;
+import io.github.josuam.milosmap.Quads;
+import io.github.josuam.milosmap.drawing.DrawingFeature;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.network.chat.Component;
@@ -66,24 +68,26 @@ public final class MinimapFeature implements Feature {
         if (!grid && seed == null) return;
         int fromX = Math.floorDiv((int) Math.floor(view.blockX(0)), 16), toX = Math.floorDiv((int) Math.floor(view.blockX(view.width())), 16);
         int fromZ = Math.floorDiv((int) Math.floor(view.blockZ(0)), 16), toZ = Math.floorDiv((int) Math.floor(view.blockZ(view.height())), 16);
+        Quads quads = new Quads(g);
         for (int cx = fromX; cx <= toX && seed != null; cx++) {
             for (int cz = fromZ; cz <= toZ; cz++) {
                 if (Chunks.slime(seed, cx, cz)) {
-                    g.fill((int) view.screenX(cx * 16.0), (int) view.screenZ(cz * 16.0), (int) view.screenX(cx * 16.0 + 16),
-                            (int) view.screenZ(cz * 16.0 + 16), Chunks.SLIME);
+                    quads.area(view.place(cx * 16, cz * 16), view.place(cx * 16, cz * 16 + 16), view.place(cx * 16 + 16, cz * 16 + 16), view.place(cx * 16 + 16, cz * 16), Chunks.SLIME);
                 }
             }
         }
-        if (!grid) return;
-        for (int cx = fromX; cx <= toX + 1; cx++) {
-            int x = (int) view.screenX(cx * 16.0);
-            g.fill(x, 0, x + 1, view.height(), Chunks.GRID);
+        // Von Ecke zu Ecke: Auf der räumlichen Karte liegen die Linien auf dem Boden.
+        for (int cz = fromZ; cz <= toZ + 1 && grid; cz++) {
+            for (int cx = fromX; cx <= toX + 1; cx++) {
+                double[] corner = whole(view.place(cx * 16, cz * 16));
+                DrawingFeature.segment(quads, view, corner, whole(view.place(cx * 16 + 16, cz * 16)), 1, Chunks.GRID);
+                DrawingFeature.segment(quads, view, corner, whole(view.place(cx * 16, cz * 16 + 16)), 1, Chunks.GRID);
+            }
         }
-        for (int cz = fromZ; cz <= toZ + 1; cz++) {
-            int y = (int) view.screenZ(cz * 16.0);
-            g.fill(0, y, view.width(), y + 1, Chunks.GRID);
-        }
+        quads.draw(g);
     }
+
+    private static double[] whole(double[] at) { return new double[] {Math.floor(at[0]), Math.floor(at[1])}; }
 
     @Override
     public String settingsSection() { return "game"; }

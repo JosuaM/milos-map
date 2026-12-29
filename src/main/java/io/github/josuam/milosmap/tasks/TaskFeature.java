@@ -382,7 +382,8 @@ public final class TaskFeature implements Feature {
     }
 
     private static boolean near(MapView view, int x, int z, double mouseX, double mouseY) {
-        return Math.abs(view.screenX(x + 0.5) - mouseX) <= 7 && Math.abs(view.screenZ(z + 0.5) - mouseY) <= 7;
+        double[] at = view.place(x + 0.5, z + 0.5);
+        return Math.abs(at[0] - mouseX) <= 7 && Math.abs(at[1] - mouseY) <= 7;
     }
 
     private Tasks.Task taskAt(MapView view, double x, double y) {
@@ -403,7 +404,8 @@ public final class TaskFeature implements Feature {
     private static void workers(GuiGraphicsExtractor g, MapView view, Tasks.Task t) {
         int count = Math.min(3, t.claimers().size());
         if (count == 0) return;
-        int x = (int) Math.round(view.screenX(t.place()[0] + 0.5)), y = (int) Math.round(view.screenZ(t.place()[1] + 0.5));
+        double[] at = view.place(t.place()[0] + 0.5, t.place()[1] + 0.5);
+        int x = (int) Math.round(at[0]), y = (int) Math.round(at[1]);
         if (x < -10 || y < -10 || x > view.width() + 10 || y > view.height() + 10) return;
         int left = x - count * 9 / 2;
         for (int i = 0; i < count; i++) {
@@ -422,7 +424,8 @@ public final class TaskFeature implements Feature {
     }
 
     private static void marker(GuiGraphicsExtractor g, MapView view, int blockX, int blockZ, String symbol, boolean marked, int rim) {
-        int x = (int) Math.round(view.screenX(blockX + 0.5)), y = (int) Math.round(view.screenZ(blockZ + 0.5));
+        double[] at = view.place(blockX + 0.5, blockZ + 0.5);
+        int x = (int) Math.round(at[0]), y = (int) Math.round(at[1]);
         if (x < -10 || y < -10 || x > view.width() + 10 || y > view.height() + 10) return;
         g.pose().pushMatrix();
         g.pose().translate(x, y);
@@ -435,7 +438,8 @@ public final class TaskFeature implements Feature {
 
     /** Eine Aufgabe mit eigenem Symbol: der gelbe (übernommen: grüne) Kasten zeigt, dass es eine Aufgabe ist. */
     private static void symbolMarker(GuiGraphicsExtractor g, MapView view, int blockX, int blockZ, String symbol, boolean marked, int rim) {
-        int x = (int) Math.round(view.screenX(blockX + 0.5)), y = (int) Math.round(view.screenZ(blockZ + 0.5));
+        double[] at = view.place(blockX + 0.5, blockZ + 0.5);
+        int x = (int) Math.round(at[0]), y = (int) Math.round(at[1]);
         if (x < -10 || y < -10 || x > view.width() + 10 || y > view.height() + 10) return;
         g.fill(x - 8, y - 8, x + 8, y + 8, marked ? GuiStyle.WHITE : rim);
         g.fill(x - 7, y - 7, x + 7, y + 7, 0xFF202020);

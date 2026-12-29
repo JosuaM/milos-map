@@ -970,12 +970,7 @@ public final class AdminPanel extends PanelTab {
 
     private static void outline(GuiGraphicsExtractor g, MapView view, String shown, JsonObject of, String key, JsonObject c, int color) {
         if (shown != null && !shown.equals(text(of, key))) return;
-        int left = (int) view.screenX(Math.min(c.get("x1").getAsInt(), c.get("x2").getAsInt()));
-        int top = (int) view.screenZ(Math.min(c.get("z1").getAsInt(), c.get("z2").getAsInt()));
-        int right = (int) view.screenX(Math.max(c.get("x1").getAsInt(), c.get("x2").getAsInt()) + 1);
-        int bottom = (int) view.screenZ(Math.max(c.get("z1").getAsInt(), c.get("z2").getAsInt()) + 1);
-        if (right < 0 || bottom < 0 || left > view.width() || top > view.height()) return;
-        g.outline(left, top, Math.max(2, right - left), Math.max(2, bottom - top), color);
+        view.frame(g, c.get("x1").getAsInt(), c.get("z1").getAsInt(), c.get("x2").getAsInt(), c.get("z2").getAsInt(), color);
     }
 
     // ----- Lesen aus den Antworten -------------------------------------------------------------------------------------------

@@ -71,7 +71,8 @@ public final class FriendsFeature implements Feature {
             var info = mc.getConnection().getPlayerInfo(friend.id());
             String name = info == null ? null : info.getProfile().name();
             if (name != null && members.contains(name.toLowerCase(Locale.ROOT))) continue;
-            int x = (int) Math.round(view.screenX(friend.x())), z = (int) Math.round(view.screenZ(friend.z()));
+            double[] at = view.place(friend.x(), friend.z());
+            int x = (int) Math.round(at[0]), z = (int) Math.round(at[1]);
             if (x < -8 || z < -8 || x > view.width() + 8 || z > view.height() + 8) continue;
             g.fill(x - 5, z - 5, x + 5, z + 5, 0xFF000000);
             g.fill(x - 4, z - 4, x + 4, z + 4, FRAME);

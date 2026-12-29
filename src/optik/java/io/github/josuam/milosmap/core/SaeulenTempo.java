@@ -138,7 +138,7 @@ public final class SaeulenTempo {
                         var image = piece.raised(whole ? LAYER : cut, 128 + i % 4 * 32, 128 + i / 4 * 32, 32, px, 40, 100, true, () -> false);
                         var mesh = image.mesh();
                         sum = sum * 31 + Arrays.hashCode(Arrays.copyOf(image.argb(), image.width() * image.height()));
-                        sum = sum * 31 + Arrays.hashCode(Arrays.copyOf(mesh.quads(), mesh.units()[mesh.unitCount() * 4] * Relief3d.Mesh.NUMBERS));
+                        sum = sum * 31 + Arrays.hashCode(mesh.corners());
                         image.done();
                     }
                     return sum;

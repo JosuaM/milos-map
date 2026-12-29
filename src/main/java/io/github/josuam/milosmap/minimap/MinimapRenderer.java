@@ -7,8 +7,6 @@ import java.util.List;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.util.Util;
-import org.joml.Matrix3x2f;
-import org.joml.Vector2f;
 import net.minecraft.world.level.LightLayer;
 import io.github.josuam.milosmap.MilosMapClient;
 import io.github.josuam.milosmap.Icons;
@@ -128,7 +126,7 @@ public final class MinimapRenderer {
         Geometry.turn(turn, view.middleX(), view.middleY());
         float reach = rotate ? size * 1.42f : size;
         try {
-            tiles(g, store, layer, view, shape, bounds, reach, zoom * guiScale);
+            tiles(g, store, layer, view, shape, bounds, size, reach, zoom * guiScale);
             chunks(g, view, layer, shape, bounds, reach, (float) (1 / guiScale));
         } finally {
             Geometry.straight();
@@ -137,7 +135,7 @@ public final class MinimapRenderer {
         marks(g, view, layer, x, y, size, radius);
         creatures(g, view, layer, x, y, size, radius);
         players(g, view, layer, x, y, size, radius);
-        arrow(g, view, mc.player.getViewYRot(partial), here.x, here.z, bounds);
+        arrow(g, view, mc.player.getViewYRot(partial), here.x, mc.player.level().dimensionType().hasCeiling() ? Double.NaN : here.y, here.z, bounds);
         if (rotate) north(g, mc.font, view, x, y, size, radius);
         lines(g, mc, x, y, size);
     }
@@ -184,11 +182,17 @@ public final class MinimapRenderer {
             float cos = (float) Math.cos(turn), sin = (float) Math.sin(turn);
             return new float[] {middleX + dx * cos - dy * sin, middleY + dx * sin + dy * cos};
         }
+
+        /** Dasselbe für etwas in der Höhe {@code y} (NaN: auf dem Boden), wenn die Karte räumlich ist. */
+        float[] at(double blockX, double y, double blockZ) {
+            double[] placed = MapBridge.placed(blockX, blockZ, y);
+            return at(placed[0], placed[1]);
+        }
     }
 
     private static void tiles(GuiGraphicsExtractor g, MapStore store, String layer, View view, float[] shape, ScreenRectangle bounds,
-            float size, double pixels) {
-        double half = size / 2 / view.zoom();
+            float size, float reach, double pixels) {
+        double half = reach / 2 / view.zoom();
         double left = view.centerX() - half, right = view.centerX() + half, top = view.centerZ() - half, bottom = view.centerZ() + half;
         int lod = MapBridge.tileLod(pixels);
         float side = (float) (Region.SIZE * view.zoom());
@@ -203,21 +207,13 @@ public final class MinimapRenderer {
                 if (over != null && lod < 4 && tile.size() < MapBridge.overviewSize()) Geometry.image(g, over, tx, ty, side, side, shape, bounds);
             }
         }
+        boolean raised = MapBridge.raised(pixels);
+        if (!raised) MapBridge.flat();
         if (pixels < 1.5) return;
         // Nah genug herangezoomt: räumlich wie die große Karte. Darunter bleibt das flache Bild, bis die Stücke da sind.
-        if (MapBridge.raised(pixels)) {
-            int anchorX = (int) Math.floor(view.centerX()), anchorZ = (int) Math.floor(view.centerZ());
-            Matrix3x2f place = new Matrix3x2f().translate(view.middleX(), view.middleY()).rotate(view.turn()).scale((float) view.zoom())
-                    .translate((float) (anchorX - view.centerX()), (float) (anchorZ - view.centerZ()));
-            float[] clip = new float[shape.length];
-            Matrix3x2f back = place.invert(new Matrix3x2f());
-            Vector2f point = new Vector2f();
-            for (int i = 0; i < shape.length; i += 2) {
-                back.transformPosition(shape[i], shape[i + 1], point);
-                clip[i] = point.x;
-                clip[i + 1] = point.y;
-            }
-            MapBridge.relief(g, store, layer, view.centerX(), view.centerZ(), half, pixels, anchorX, anchorZ, place, clip, bounds);
+        if (raised) {
+            MapBridge.relief(g, store, layer, view.centerX(), view.centerZ(), half, pixels, view.turn(), shape, view.middleX() - size / 2,
+                    view.middleY() - size / 2, size, bounds);
             return;
         }
         int px = MapBridge.detailPx(pixels), blocks = MapBridge.pieceBlocks(px);
@@ -268,7 +264,7 @@ public final class MinimapRenderer {
         var mode = MinimapSettings.points();
         if (mode == MinimapSettings.Marks.OFF) return;
         for (Marks.Mark mark : Marks.in(Points.dimensionOf(layer))) {
-            float[] spot = spot(view.at(mark.x() + 0.5, mark.z() + 0.5), mode, x, y, size, radius);
+            float[] spot = spot(view.at(mark.x() + 0.5, Double.NaN, mark.z() + 0.5), mode, x, y, size, radius);
             if (spot == null) continue;
             at(g, spot, () -> {
                 if (mark.death()) {
@@ -287,7 +283,7 @@ public final class MinimapRenderer {
         if (!RadarSettings.onMinimap()) return;
         int head = RadarSettings.size();
         for (Radar.Spot creature : Radar.around()) {
-            float[] spot = spot(view.at(creature.x(), creature.z()), MinimapSettings.Marks.INSIDE, x, y, size, radius);
+            float[] spot = spot(view.at(creature.x(), creature.entity().getY(), creature.z()), MinimapSettings.Marks.INSIDE, x, y, size, radius);
             if (spot != null) at(g, spot, () -> MobIcons.draw(g, creature, head));
         }
     }
@@ -296,7 +292,7 @@ public final class MinimapRenderer {
         var mode = MinimapSettings.players();
         if (mode == MinimapSettings.Marks.OFF) return;
         for (MapBridge.Other other : MapBridge.others(layer)) {
-            float[] spot = spot(view.at(other.x(), other.z()), mode, x, y, size, radius);
+            float[] spot = spot(view.at(other.x(), other.y(), other.z()), mode, x, y, size, radius);
             if (spot == null) continue;
             at(g, spot, () -> {
                 g.fill(-5, -5, 5, 5, 0xFF000000);
@@ -307,11 +303,11 @@ public final class MinimapRenderer {
     }
 
     /** Du selbst: ein Pfeil in Blickrichtung (Norden ist oben). */
-    private static void arrow(GuiGraphicsExtractor g, View view, float yaw, double blockX, double blockZ, ScreenRectangle bounds) {
+    private static void arrow(GuiGraphicsExtractor g, View view, float yaw, double blockX, double y0, double blockZ, ScreenRectangle bounds) {
         // Dreht sich die Karte, zeigt der Pfeil immer nach oben.
         double angle = view.turn() == 0 ? Math.toRadians(yaw) : Math.PI;
         float dx = (float) -Math.sin(angle), dy = (float) Math.cos(angle);
-        float[] here = view.at(blockX, blockZ);
+        float[] here = view.at(blockX, y0, blockZ);
         float x = here[0], y = here[1];
         triangle(g, x, y, dx, dy, 4.5f, 3.2f, 0xFF101010, bounds);
         triangle(g, x, y, dx, dy, 3.4f, 2.1f, 0xFFFFFFFF, bounds);

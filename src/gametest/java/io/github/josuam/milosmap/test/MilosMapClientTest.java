@@ -48,6 +48,10 @@ public class MilosMapClientTest implements FabricClientGameTest {
             SaeulenScene.run(ctx);
             return;
         }
+        if (System.getProperty("milosmap.insel") != null) {
+            InselScene.run(ctx);
+            return;
+        }
         if (System.getProperty("milosmap.alle") != null) {
             AlleScene.run(ctx);
             return;

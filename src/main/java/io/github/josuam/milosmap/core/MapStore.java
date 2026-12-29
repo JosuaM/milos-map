@@ -274,6 +274,7 @@ public final class MapStore {
                         if (k.unseen[a] || k.unseen[b] || k.unseen[room] || !wall(k, a, y) || !wall(k, b, y) || k.id[l][room] == 0 || k.height[l][room] >= y) continue;
                         k.id[l][i] = k.id[l][a];
                         k.tint[l][i] = k.tint[l][a];
+                        k.height[l][i] = (short) y;
                         break;
                     }
                 }

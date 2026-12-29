@@ -2,7 +2,7 @@ package io.github.josuam.milosmap;
 
 import io.github.josuam.milosmap.core.Hidden;
 import io.github.josuam.milosmap.core.Light;
-import io.github.josuam.milosmap.core.Relief3d;
+import io.github.josuam.milosmap.core.Camera3d;
 import io.github.josuam.milosmap.core.MapStore;
 import io.github.josuam.milosmap.core.Names;
 import io.github.josuam.milosmap.core.Worlds;
@@ -87,7 +87,7 @@ public final class Settings {
 
     /** Ob die Karte bei so vielen Bildschirmpunkten je Block räumlich ist. */
     static boolean reliefShown(double pixels, double screen) {
-        return relief() && !ServerRules.blocked(ServerRules.Block.RELIEF) && Relief3d.shown(pixels, screen);
+        return relief() && ReliefPainter.works() && !ServerRules.blocked(ServerRules.Block.RELIEF) && Camera3d.shown(pixels, screen);
     }
     /** Below a ceiling (Nether): the ground is recorded from this height downwards. */
     public static volatile int netherY = DEFAULT_NETHER_Y;

@@ -57,7 +57,7 @@ public class ShareClientTest implements FabricClientGameTest {
             return;
         }
         // Die einzelnen Szenen laufen statt des normalen Tests (MilosMapClientTest), nicht davor.
-        for (String scene : new String[] {"optik", "bedienung", "funktionen", "notizen", "zoom", "tempo", "welt", "vergleich", "etappen", "radar", "extras"}) {
+        for (String scene : new String[] {"optik", "bedienung", "funktionen", "notizen", "zoom", "tempo", "welt", "vergleich", "insel", "etappen", "radar", "extras"}) {
             if (System.getProperty("milosmap." + scene) != null) return;
         }
         // -Psaeulen läuft mit -Pe2e auch gegen den Testserver (unten), sonst allein.

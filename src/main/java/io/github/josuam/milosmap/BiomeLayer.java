@@ -1,6 +1,7 @@
 package io.github.josuam.milosmap;
 
 import io.github.josuam.milosmap.biome.Biomes;
+import io.github.josuam.milosmap.feature.MapView;
 import io.github.josuam.milosmap.core.Region;
 import io.github.josuam.milosmap.share.Members;
 import io.github.josuam.milosmap.share.ShareClient;
@@ -82,9 +83,11 @@ public final class BiomeLayer {
     private static final double FINE = 1.5;
 
     /** Die Grenzen nah herangezoomt, in Bildschirmkoordinaten: immer gleich fein, nur für das Sichtbare. */
-    static void drawFineBorders(GuiGraphicsExtractor g, String layer, double left, double right, double top, double bottom, double zoom) {
+    static void drawFineBorders(GuiGraphicsExtractor g, MapView view, String layer, double left, double right, double top, double bottom, boolean raised) {
+        double zoom = view.zoom();
         String dim = dimensionOf(layer);
         if (dim == null || !borders() || zoom < FINE) return;
+        Quads quads = new Quads(g);
         for (int[] r : regions(left, right, top, bottom)) {
             Biomes.Grid grid = Biomes.grid(dim, r[0], r[1]);
             if (grid == null) continue;
@@ -96,19 +99,33 @@ public final class BiomeLayer {
                     String here = grid.at(x, z);
                     if (here == null) continue;
                     String west = x > 0 ? grid.at(x - 1, z) : null, north = z > 0 ? grid.at(x, z - 1) : null;
-                    int x0 = (int) ((baseX + x * 4 - left) * zoom), z0 = (int) ((baseZ + z * 4 - top) * zoom);
-                    int x1 = (int) ((baseX + x * 4 + 4 - left) * zoom), z1 = (int) ((baseZ + z * 4 + 4 - top) * zoom);
-                    if (west != null && !west.equals(here)) {
+                    boolean toWest = west != null && !west.equals(here), toNorth = north != null && !north.equals(here);
+                    if (!toWest && !toNorth) continue;
+                    int bx = baseX + x * 4, bz = baseZ + z * 4;
+                    if (raised) { // die Linie liegt auf dem Boden
+                        double[] corner = view.place(bx, bz);
+                        if (toWest) line(quads, corner, view.place(bx, bz + 4));
+                        if (toNorth) line(quads, corner, view.place(bx + 4, bz));
+                        continue;
+                    }
+                    int x0 = (int) view.screenX(bx), z0 = (int) view.screenZ(bz), x1 = (int) view.screenX(bx + 4), z1 = (int) view.screenZ(bz + 4);
+                    if (toWest) {
                         g.fill(x0 - 1, z0, x0, z1, LINE);
                         g.fill(x0, z0, x0 + 1, z1, INNER);
                     }
-                    if (north != null && !north.equals(here)) {
+                    if (toNorth) {
                         g.fill(x0, z0 - 1, x1, z0, LINE);
                         g.fill(x0, z0, x1, z0 + 1, INNER);
                     }
                 }
             }
         }
+        quads.draw(g);
+    }
+
+    private static void line(Quads quads, double[] a, double[] b) {
+        quads.line(a[0], a[1], b[0], b[1], 2, LINE);
+        quads.line(a[0], a[1], b[0], b[1], 1, INNER);
     }
 
     /** Die Grenzen weiter draußen, in Weltkoordinaten (zwischen {@code beginWorld} und dem Zurücksetzen). */
@@ -155,7 +172,9 @@ public final class BiomeLayer {
     }
 
     /** Die Namen, in Bildschirmkoordinaten; die großen Flächen zuerst, nichts überdeckt sich. */
-    static void drawNames(GuiGraphicsExtractor g, Font font, String layer, double left, double right, double top, double bottom, double zoom) {
+    static void drawNames(GuiGraphicsExtractor g, MapView view, String layer, double left, double right, double top, double bottom) {
+        double zoom = view.zoom();
+        Font font = view.font();
         String dim = dimensionOf(layer);
         if (dim == null || !names()) return;
         List<Label> labels = new ArrayList<>();
@@ -178,7 +197,8 @@ public final class BiomeLayer {
         for (Label label : labels) {
             // Zu kleine Flächen: ihr Name sagt mehr, als man sieht.
             if (Math.sqrt(label.size()) * 4 * zoom < 24) continue;
-            int x = (int) ((label.x() - left) * zoom), y = (int) ((label.z() - top) * zoom);
+            double[] at = view.place(label.x(), label.z());
+            int x = (int) at[0], y = (int) at[1];
             String words = name(label.biome());
             int w = font.width(words) / 2 + 3;
             int[] box = {x - w, y - 6, x + w, y + 6};

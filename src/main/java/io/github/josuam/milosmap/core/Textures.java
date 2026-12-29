@@ -259,7 +259,7 @@ public final class Textures {
                 c = kind.color();
             }
             float share = (tinted == null ? 1 : tinted[i]) / 255f;
-            if ((kind.flags() & 2) != 0) alpha = WATER;
+            if (argb == null && (kind.flags() & 2) != 0) alpha = WATER;
             else if (argb == null) alpha = covers || parts ? 255 : GLASS;
             else if (covers) {
                 if (tinted == null && alpha < 40) c = kind.color();
@@ -293,7 +293,7 @@ public final class Textures {
         return out;
     }
 
-    /** Deckkraft einer Wasserwand und eines unbekannten durchsichtigen Blocks. */
+    /** Deckkraft von Wasser ohne Bild, eines unbekannten durchsichtigen Blocks und einer Glasscheibe. */
     private static final int WATER = 0xC8, GLASS = 0x60, PANE = 0x50;
 
     /** Welcher Palettenblock unter diesem liegt ({@link Relief3d#below}), je Block und Tiefe gemerkt, solange die Palette nicht wächst. */

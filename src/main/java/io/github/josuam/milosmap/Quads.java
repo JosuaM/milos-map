@@ -53,6 +53,11 @@ public final class Quads {
                 x + cos * end - sin * up, y + sin * end + cos * up, color);
     }
 
+    /** Ein beliebiges Viereck, die Ecken gegen den Uhrzeigersinn ab oben links. */
+    public void area(double[] a, double[] b, double[] c, double[] d, int color) {
+        corners((float) a[0], (float) a[1], (float) b[0], (float) b[1], (float) c[0], (float) c[1], (float) d[0], (float) d[1], color);
+    }
+
     private void corners(float x0, float y0, float x1, float y1, float x2, float y2, float x3, float y3, int color) {
         if (count == colors.length) {
             corners = Arrays.copyOf(corners, corners.length * 2);

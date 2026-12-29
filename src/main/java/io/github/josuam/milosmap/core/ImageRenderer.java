@@ -282,10 +282,11 @@ public final class ImageRenderer {
         }
 
         /**
-         * Ein Stück mit Netz ({@link Relief3d}). Das Bild ist {@code blocks * px} breit: oben die flache Karte, nach einer Reihe Abstand die
-         * Kacheln für Wände, Böden und Stämme, {@code blocks} je Reihe. {@code argb} kann länger sein als das Bild.
+         * Ein Stück mit Netz ({@link Relief3d}). Das Bild ist {@code blocks * px} breit: oben die flache Karte, darunter die Kacheln für Wände,
+         * Böden und Pflanzen, {@code blocks} je Reihe. {@code argb} kann länger sein als das Bild. {@code glow}: wie hell es nachts je Block
+         * ist (0 bis 255), mit einem Block Rand; {@code null}: hier leuchtet nichts.
          */
-        public record Raised(int[] argb, int width, int height, Relief3d.Mesh mesh, boolean unsure) {
+        public record Raised(int[] argb, int width, int height, Relief3d.Mesh mesh, boolean unsure, byte[] glow) {
             /** Das Bild ist hochgeladen oder wird nicht mehr gebraucht: Sein Speicher dient dem nächsten. */
             public void done() {
                 synchronized (SPARE) { if (mesh != null && SPARE.size() < SPARE_MOST) SPARE.addLast(argb); }
@@ -351,27 +352,61 @@ public final class ImageRenderer {
                 }
             }
             PillarStore.View view = store.pillars.view(layer);
-            Pillars.Run[][] stand = new Pillars.Run[blocks * blocks][];
+            // Mit den Nachbarn ringsum: Was an der Kante des Stücks liegt, richtet sich nach ihnen (Ackerboden, Wasser).
+            int around = blocks + 2;
+            Pillars.Run[][] stand = new Pillars.Run[around * around][];
+            float[] ponds = new float[around * around], roofs = heights.clone();
+            Arrays.fill(ponds, Float.NaN);
+            for (int i = 0; i < roofs.length; i++) {
+                if (kind[i] != Relief3d.WATER) continue; // Wasser wirft keinen Schatten auf seinen Grund
+                int bx = x0 - margin + i % wide, bz = z0 - margin + i / wide, j = Region.index(bx, bz);
+                Region region = ground.full(bx, bz);
+                int last = Region.LAYERS - 1;
+                roofs[i] = region.paletteId[last][j] == 0 || region.waterLayer(j, store.palette) == last ? Float.NEGATIVE_INFINITY : region.height[last][j];
+            }
             if (view != null) {
                 for (int i = 0; i < stand.length; i++) {
-                    float here = heights[(i / blocks + margin) * wide + i % blocks + margin];
-                    if (here == here) stand[i] = Hidden.shown(view.standing(x0 + i % blocks, z0 + i / blocks, (int) here, cut ? cutY : null));
+                    int x = i % around - 1, z = i / around - 1;
+                    float here = heights[(z + margin) * wide + x + margin];
+                    if (here != here) continue;
+                    stand[i] = Hidden.shown(view.standing(x0 + x, z0 + z, (int) here, cut ? cutY : null));
+                    if (stand[i] != null) ponds[i] = pond(ground.full(x0 + x, z0 + z), Region.index(x0 + x, z0 + z), stand[i]);
                 }
             }
             if (cancelled.getAsBoolean()) return null;
-            int[] flat = draw(kept, layer, x0, z0, blocks, px, shadow, shadowLength, lit, stand, cancelled);
+            int[] flat = draw(kept, layer, x0, z0, blocks, px, shadow, shadowLength, lit, stand, ponds, cancelled);
             if (flat == null) return null;
-            Sheet sheet = new Sheet(ground, x0, z0, px, stand, blocks);
+            Sheet sheet = new Sheet(ground, x0, z0, px, stand, ponds, heights, roofs, blocks);
             Relief3d.Mesh mesh = Relief3d.mesh(heights, kind, blocks, sheet, view == null ? null : sheet, terrain, cut ? cutY : Float.MAX_VALUE);
+            float[] levels = lit ? Glow.levels(Glow.of(store, layer), x0 - 1, z0 - 1, around, around, 1) : null;
+            byte[] glow = levels == null ? null : new byte[levels.length];
+            if (glow != null) for (int i = 0; i < glow.length; i++) glow[i] = (byte) Math.round(255 * Glow.brightness(levels[i]));
             int side = blocks * px, rows = (sheet.tiles.size() + blocks - 1) / blocks;
-            int[] all = sheet(flat, side * (side + (rows + 1) * px));
-            for (int row = 0; row < px; row++) System.arraycopy(all, (side - 1) * side, all, (side + row) * side, side); // Abstand wie der Rand
+            int[] all = sheet(flat, side * (side + rows * px));
             for (int t = 0; t < sheet.tiles.size(); t++) {
                 int[] tile = sheet.tiles.get(t);
-                int at = (side + px + t / blocks * px) * side + t % blocks * px;
+                int at = (side + t / blocks * px) * side + t % blocks * px;
                 for (int row = 0; row < px; row++) System.arraycopy(tile, row * px, all, at + row * side, px);
             }
-            return new Raised(all, side, side + (rows + 1) * px, mesh, sheet.unsure);
+            return new Raised(all, side, side + rows * px, mesh, sheet.unsure, glow);
+        }
+
+        /**
+         * Höhe des Wassers, wenn Säule und Kachel dasselbe Wasser kennen und die Säule auch den Grund: Dann zeigt das flache Bild dort nur das
+         * Wasser, durchscheinend über den echten Blöcken. Sonst NaN.
+         */
+        private float pond(Region region, int i, Pillars.Run[] s) {
+            PillarMesh.Water[] waters = PillarMesh.waters(s);
+            if (waters.length == 0) return Float.NaN;
+            boolean bed = false;
+            for (int n = waters[0].at() + 1; n < s.length; n++) bed |= (s[n].kind().flags() & 1) != 0 && (s[n].faces() & Pillars.UP) != 0;
+            if (!bed) return Float.NaN;
+            int top = s[waters[0].at()].top();
+            for (int layer = 0; layer < Region.LAYERS - 1; layer++) {
+                Palette.Entry entry = region.paletteId[layer][i] == 0 ? null : store.palette.get(region.paletteId[layer][i]);
+                if (entry != null && entry.isWater()) return region.height[layer][i] == top ? top : Float.NaN;
+            }
+            return Float.NaN;
         }
 
         /** Sammelt die Kacheln eines Stücks, jede nur einmal. */
@@ -381,13 +416,17 @@ public final class ImageRenderer {
             private final Ground ground;
             private final int x0, z0, px, blocks;
             private final Pillars.Run[][] stand;
+            private final float[] ponds, heights, roofs;
             private record Real(Pillars.Kind kind, int tint, int face) {}
             private final Map<Real, Integer> real = new HashMap<>();
             /** Das Aussehen eines Blocks war noch nicht bekannt: Das Stück wird neu gezeichnet, sobald es da ist. */
             boolean unsure;
 
-            Sheet(Ground ground, int x0, int z0, int px, Pillars.Run[][] stand, int blocks) {
+            Sheet(Ground ground, int x0, int z0, int px, Pillars.Run[][] stand, float[] ponds, float[] heights, float[] roofs, int blocks) {
                 this.stand = stand;
+                this.ponds = ponds;
+                this.heights = heights;
+                this.roofs = roofs;
                 this.blocks = blocks;
                 this.ground = ground;
                 this.x0 = x0;
@@ -396,7 +435,18 @@ public final class ImageRenderer {
             }
 
             @Override
-            public Pillars.Run[] column(int x, int z) { return stand[z * blocks + x]; }
+            public Pillars.Run[] column(int x, int z) { return stand[(z + 1) * (blocks + 2) + x + 1]; }
+
+            @Override
+            public float pond(int x, int z) { return ponds[(z + 1) * (blocks + 2) + x + 1]; }
+
+            private int at(int x, int z) { return (z + Relief3d.MARGIN) * (blocks + 2 * Relief3d.MARGIN) + x + Relief3d.MARGIN; }
+
+            @Override
+            public float seen(int x, int z) { return heights[at(x, z)]; }
+
+            @Override
+            public float roof(int x, int z) { return roofs[at(x, z)]; }
 
             @Override public int originX() { return x0; }
 
@@ -466,23 +516,32 @@ public final class ImageRenderer {
 
         /** Wie oben; {@code cancelled} wird zwischen den Blöcken gefragt und beendet das Stück dann ohne Bild ({@code null}). */
         public int[] draw(String layer, int x0, int z0, int blocks, int px, int shadow, int shadowLength, boolean lit, BooleanSupplier cancelled) {
-            return draw(new int[blocks * px * blocks * px], layer, x0, z0, blocks, px, shadow, shadowLength, lit, null, cancelled);
+            return draw(new int[blocks * px * blocks * px], layer, x0, z0, blocks, px, shadow, shadowLength, lit, null, null, cancelled);
         }
 
-        /** Welche durchsichtigen Schichten über dem Boden als echte Blöcke dastehen (Glasdach, Zaun): Auf den Boden gemalt stünden sie zweimal da. */
-        private int standing(Region region, int i, Pillars.Run[] s, int here) {
+        /**
+         * Welche Schichten nicht ins flache Bild gehören, weil sie als echte Blöcke dastehen (Glasdach, Zaun): Auf den Boden gemalt stünden
+         * sie zweimal da. Über einem Grund, der zu sehen ist, bleibt nur das Wasser.
+         */
+        private int standing(Region region, int i, Pillars.Run[] s, float pond, int here) {
             int skip = 0;
-            for (int layer = 0; layer < Region.LAYERS - 1; layer++) {
-                if (region.paletteId[layer][i] == 0 || region.height[layer][i] <= here) continue;
+            for (int layer = 0; layer < Region.LAYERS; layer++) {
+                Palette.Entry entry = region.paletteId[layer][i] == 0 ? null : store.palette.get(region.paletteId[layer][i]);
+                if (entry == null) continue;
+                if (pond == pond) {
+                    if (!entry.isWater()) skip |= 1 << layer;
+                    continue;
+                }
                 int y = region.height[layer][i];
-                for (Pillars.Run r : s) if (r.top() >= y && r.bottom() <= y) { skip |= 1 << layer; break; }
+                if (layer == Region.LAYERS - 1 || y == here) continue;
+                for (Pillars.Run r : s) if (r.top() >= y && r.bottom() <= y && (r.kind().flags() & 2) == 0) { skip |= 1 << layer; break; }
             }
             return skip;
         }
 
-        /** In ein leeres Bild. {@code stand}: die echten Blöcke je Stelle, oder {@code null}. */
+        /** In ein leeres Bild. {@code stand}: die echten Blöcke je Stelle mit einem Block Rand, dazu die Höhe des Wassers ({@link #pond}), oder {@code null}. */
         private int[] draw(int[] out, String layer, int x0, int z0, int blocks, int px, int shadow, int shadowLength, boolean lit, Pillars.Run[][] stand,
-                           BooleanSupplier cancelled) {
+                           float[] ponds, BooleanSupplier cancelled) {
             int past = lit ? Light.margin(shadowLength) : 0; // die Beleuchtung schaut auch nach Osten und Süden
             Ground ground = ground(layer, x0, z0, blocks, MAX_SHADOW_REACH, past);
             int side = blocks * px;
@@ -495,6 +554,12 @@ public final class ImageRenderer {
                 for (int z = 0; z < wide; z++) {
                     for (int x = 0; x < wide; x++) grid[z * wide + x] = (short) ground.height(x0 - margin + x, z0 - margin + z);
                 }
+                if (ponds != null) {
+                    for (int i = 0; i < ponds.length; i++) {
+                        int x = i % (blocks + 2) - 1 + margin, z = i / (blocks + 2) - 1 + margin;
+                        if (ponds[i] == ponds[i] && x >= 0 && z >= 0 && x < wide && z < wide) grid[z * wide + x] = (short) ponds[i];
+                    }
+                }
                 // Der Block 0/0 des Stücks liegt bei margin: die Stellen werden ab der linken oberen Ecke gezählt.
                 light = new Light(grid, wide, margin, shadow, shadowLength).detail(px);
             }
@@ -502,8 +567,9 @@ public final class ImageRenderer {
                 for (int bx = 0; bx < blocks; bx++) {
                     if ((bx & 3) == 0 && cancelled.getAsBoolean()) return null;
                     Region region = ground.full(x0 + bx, z0 + bz);
-                    Pillars.Run[] s = stand == null ? null : stand[bz * blocks + bx];
-                    int skip = s == null || region == null ? 0 : standing(region, Region.index(x0 + bx, z0 + bz), s, ground.height(x0 + bx, z0 + bz));
+                    int beside = (bz + 1) * (blocks + 2) + bx + 1;
+                    Pillars.Run[] s = stand == null ? null : stand[beside];
+                    int skip = s == null || region == null ? 0 : standing(region, Region.index(x0 + bx, z0 + bz), s, ponds[beside], ground.height(x0 + bx, z0 + bz));
                     if (!drawBlock(store.palette, textures, ground, region, x0 + bx, z0 + bz, px, 0, px, shadow, shadowLength, light, x0, z0, skip, k)) continue;
                     // Weit herausgezoomt ergäbe das wiederholte Muster auf großen gleichen Flächen ein Raster: dort eine Farbe.
                     if (px <= FLAT_UP_TO && uniform(store.palette, ground, x0 + bx, z0 + bz)) {

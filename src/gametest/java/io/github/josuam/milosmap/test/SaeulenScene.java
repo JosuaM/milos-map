@@ -6,6 +6,9 @@ import io.github.josuam.milosmap.MilosMapClient;
 import io.github.josuam.milosmap.Settings;
 import io.github.josuam.milosmap.SharedMap;
 import io.github.josuam.milosmap.core.MapStore;
+import io.github.josuam.milosmap.minimap.MinimapSettings;
+import io.github.josuam.milosmap.waypoints.OwnPoints;
+import io.github.josuam.milosmap.waypoints.OwnPointsFeature;
 import io.github.josuam.milosmap.core.Names;
 import io.github.josuam.milosmap.core.PillarsSelfTest;
 import io.github.josuam.milosmap.core.XaeroCaves;
@@ -60,6 +63,7 @@ final class SaeulenScene {
             shot(ctx, "saeulen-stufen-osten", 96 / scale, x + 2, z - 17);
             shot(ctx, "saeulen-beet-schraeg", 96 / scale, x + 6, z - 21);
             shot(ctx, "saeulen-fackeln-schraeg", 64 / scale, x - 2, z - 18);
+            marken(ctx, world, x, y, z, scale);
             for (int cut : new int[] {30, 26, 20, 8}) {
                 ctx.runOnClient(mc -> { MapStore.cutY(y + cut); MilosMapClient.pickLayer(Names.CUT); });
                 shot(ctx, "saeulen-schnitt-" + cut, 20 / scale, x, z);
@@ -79,6 +83,48 @@ final class SaeulenScene {
             ctx.runOnClient(mc -> MilosMapClient.pickLayer(null));
             wieder(ctx, world, x, y, z);
         }
+    }
+
+    /** Alles, was auf der Karte liegt, rückt mit ihr mit: Köpfe, Wegpunkte, Auswahl, Gitter. Dazu die Nacht mit Lichtern und die Minimap. */
+    private static void marken(ClientGameTestContext ctx, TestSingleplayerContext world, int x, int y, int z, double scale) {
+        world.getServer().runCommand("tp @p " + (x + 9) + " " + (y + 42) + " " + (z - 9));
+        ctx.runOnClient(mc -> {
+            try {
+                var own = OwnPointsFeature.class.getDeclaredMethod("points");
+                own.setAccessible(true);
+                OwnPoints points = (OwnPoints) own.invoke(null);
+                points.add("Turmecke", null, "overworld", x + 13, y + 42, z - 5);
+                points.add("First", null, "overworld", x - 14, y + 38, z - 5);
+                points.add("Teichrand", null, "overworld", x + 1, y + 24, z + 8);
+            } catch (IOException | ReflectiveOperationException e) {
+                throw new AssertionError(e);
+            }
+            MinimapSettings.grid(true);
+            Settings.selection = new int[] {x + 5, z - 13, x + 13, z - 5};
+        });
+        shot(ctx, "saeulen-marken", 20 / scale, x, z);
+        ctx.runOnClient(mc -> { Settings.selection = null; MinimapSettings.grid(false); });
+        world.getServer().runCommand("time set 18000");
+        shot(ctx, "saeulen-nacht", 16 / scale, x + 4, z - 12);
+        ctx.setScreen(() -> null);
+        ctx.runOnClient(mc -> {
+            MinimapSettings.reset();
+            MinimapSettings.on(true);
+            MinimapSettings.size(200);
+            MinimapSettings.roundness(100);
+            MinimapSettings.zoomStep(MinimapSettings.ZOOMS.length - 1);
+        });
+        ctx.waitTicks(120);
+        ctx.takeScreenshot("saeulen-minimap");
+        ctx.runOnClient(mc -> MinimapSettings.rotate(true));
+        world.getServer().runCommand("tp @p " + (x - 3) + " " + (y + 24) + " " + (z - 5) + " 30 0");
+        ctx.waitTicks(120);
+        ctx.takeScreenshot("saeulen-minimap-gedreht");
+        ctx.runOnClient(mc -> { MinimapSettings.reset(); MinimapSettings.on(false); });
+        world.getServer().runCommand("time set 0");
+        world.getServer().runCommand("tp @p " + (x - 60) + " " + (y + 30) + " " + (z + 40));
+        ctx.setScreen(MapScreen::new);
+        ctx.waitTicks(20);
     }
 
     /** Karte aus und wieder an, ohne dass ein Chunk neu geladen wird: Was derweil gebaut wurde, kommt trotzdem dazu, das Bekannte bleibt. */

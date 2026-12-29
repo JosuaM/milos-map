@@ -544,12 +544,13 @@ public final class SelfTest {
         for (int z = 10; z < 20; z++) for (int x = 8; x < 20; x++) heights[(z + Relief3d.MARGIN) * wide + x + Relief3d.MARGIN] = 70;
         Relief3d.Mesh house = Relief3d.mesh(heights, kind, n, (x, z, part, depth) -> 5);
         int blocks = 0, walls = 0;
-        for (int i = 0; i < house.quads().length; i += Relief3d.Mesh.NUMBERS) {
-            if (house.quads()[i + 8] < 0) blocks += Math.round((house.quads()[i + 2] - house.quads()[i]) * (house.quads()[i + 3] - house.quads()[i + 1]));
+        float[] corners = house.corners();
+        for (int i = 0, last = 3 * Relief3d.Mesh.NUMBERS; i < corners.length; i += 4 * Relief3d.Mesh.NUMBERS) {
+            if (corners[i + 5] == Relief3d.FLAT) blocks += Math.round((corners[i + last] - corners[i]) * (corners[i + last + 1] - corners[i + 1]));
             else walls++;
         }
         require(blocks == n * n && walls == 2 * (10 + 12) * 6, "house walls down to the ground");
-        require(house.lowest() == 0 && house.highest() == 6 && house.over()[12 * n + 10] == 6 && house.over()[0] == 0, "heights above the ground");
+        require(house.over()[12 * n + 10] == 70 && house.over()[0] == 64 && house.terrain()[0] == 64 && house.peaks()[3 * n / 4 + 3] == 70 && house.lows()[0] == 64, "heights of a piece");
         for (int z = 24; z < 29; z++) for (int x = 24; x < 29; x++) {
             heights[(z + Relief3d.MARGIN) * wide + x + Relief3d.MARGIN] = 70;
             kind[(z + Relief3d.MARGIN) * wide + x + Relief3d.MARGIN] = Relief3d.LEAVES;
@@ -557,14 +558,28 @@ public final class SelfTest {
         int[] seen = new int[Relief3d.Part.values().length];
         Relief3d.mesh(heights, kind, n, (x, z, part, depth) -> { seen[part.ordinal()]++; return 0; });
         require(seen[Relief3d.Part.FLOOR.ordinal()] == 25 && seen[Relief3d.Part.TRUNK.ordinal()] == 4 * 5, "floor and one trunk under a tree");
-        require(Relief3d.tilt(6, 1920, 1080) == 0 && Relief3d.tilt(9, 1920, 1080) > 0 && Relief3d.tilt(32, 3840, 2160) == Relief3d.tilt(16, 1920, 1080), "tilt by zoom");
-        // Von einer Mitte weit im Osten aus kippt das Dach nach Westen über den Boden daneben.
-        double[] at = Relief3d.pointed(7.5, 15, 60, 15, 0.01f, 0, 6, (x, z) -> x < 0 || z < 0 || x >= n || z >= n ? 0 : house.over()[z * n + x]);
-        require(at[0] >= 8 && at[0] < 20, "the pointer hits the leaning roof");
-        at = Relief3d.pointed(2, 15, 60, 15, 0.01f, 0, 6, (x, z) -> x < 0 || z < 0 || x >= n || z >= n ? 0 : house.over()[z * n + x]);
-        require(at[0] == 2, "the pointer hits the ground");
+        require(!Camera3d.shown(6, 1080) && Camera3d.shown(6.1, 1080) && !Camera3d.shown(12, 2160) && Camera3d.tilt(6, 100, 100, 0, 0) == 0 && Camera3d.tilt(9, 100, 100, 0, 0) > 0
+                && Camera3d.tilt(20, 60, 60, 80, 0) < Camera3d.tilt(20, 60, 60, 0, 0) && Camera3d.plants(12, 1080) == 1 && Camera3d.plants(24, 1080) == 0, "camera by zoom and height");
+        // Die Bildmitte liegt weit im Osten: Das Dach rückt nach Westen über den Boden daneben, der Boden bleibt an seinem Platz.
+        Camera3d camera = new Camera3d();
+        camera.fields(java.util.List.of(new Camera3d.Field(0, 0, house), new Camera3d.Field(n, 0, Relief3d.mesh(flat(wide), new byte[wide * wide], n, (x, z, part, depth) -> 0))));
+        camera.follow(40, 15, 20, 1920, 1080, 1920, 1080, 0, 0);
+        require(Math.abs(camera.level() - 64) < 1.5 && camera.tilt() > 0, "camera stands above the ground: " + camera.level());
+        double[] roof = camera.shift(8.5, 15.5), hit = camera.pointed(roof[0], roof[1]), wall = camera.pointed(roof[0] - 0.2, roof[1]);
+        require(roof[0] < 8.5 && Math.abs(hit[0] - 8.5) < 0.01 && Math.abs(hit[1] - 15.5) < 0.01 && wall[0] >= 8, "the pointer hits the leaning roof");
+        double[] ground = camera.pointed(2, 15);
+        require(Math.abs(ground[0] - 2) < 1, "the pointer hits the ground");
+        require(camera.placed(8.5, 15.5, 71)[0] == roof[0] && camera.placed(-500, 3, 90)[0] == -500, "markers stand on the roof, and stay in place where nothing is known");
+        camera.reset();
+        require(camera.shift(8.5, 15.5)[0] == 8.5 && camera.pointed(3, 4)[0] == 3, "flat again");
         require(Relief3d.below("minecraft:oak_stairs", 1).contains("minecraft:oak_planks") && Relief3d.below("minecraft:grass_block", 2).contains("minecraft:dirt")
                 && Relief3d.below("minecraft:stone", 3).isEmpty() && Relief3d.trunk("minecraft:birch_leaves").equals("minecraft:birch_log"), "what walls are made of");
+    }
+
+    private static float[] flat(int wide) {
+        float[] heights = new float[wide * wide];
+        Arrays.fill(heights, 64);
+        return heights;
     }
 
     /** Seerosen und geflutete Pflanzen haben die Höhe der Wasseroberfläche; Felder werden nicht glattgezogen und lassen keine Streifen. */

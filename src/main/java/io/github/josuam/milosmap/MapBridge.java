@@ -2,10 +2,9 @@ package io.github.josuam.milosmap;
 
 import io.github.josuam.milosmap.core.MapStore;
 import io.github.josuam.milosmap.core.PillarStore;
-import io.github.josuam.milosmap.core.Relief3d;
+import io.github.josuam.milosmap.core.Camera3d;
 import io.github.josuam.milosmap.share.PillarNet;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
-import org.joml.Matrix3x2f;
 import io.github.josuam.milosmap.core.Tracks;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -27,8 +26,8 @@ public final class MapBridge {
     /** Ein Kartenbild samt seiner echten Seitenlänge in Bildpunkten. */
     public record Tile(Identifier id, int size) {}
 
-    /** Ein anderer Spieler, der seinen Standort teilt. */
-    public record Other(String name, double x, double z, boolean afk) {}
+    /** Ein anderer Spieler, der seinen Standort teilt; {@code y} ist nur in Sichtweite bekannt, sonst NaN. */
+    public record Other(String name, double x, double y, double z, boolean afk) {}
 
     private static final Map<String, ResolvableProfile> PROFILES = new HashMap<>();
 
@@ -48,6 +47,8 @@ public final class MapBridge {
     /** Nichts davon ist mehr zu sehen. */
     public static void done() {
         MapTextures.closeView();
+        CAMERA.reset();
+        if (painter != null) painter.close();
     }
 
     /** Blöcke je Bildpunkt einer Kachel bei {@code pixels} Bildschirmpunkten je Block; wie auf der großen Karte. */
@@ -90,43 +91,43 @@ public final class MapBridge {
         return Settings.reliefShown(pixels, Minecraft.getInstance().getWindow().getHeight());
     }
 
+    private static final Camera3d CAMERA = new Camera3d();
+    private static ReliefPainter painter;
+
     /**
-     * Die räumlichen Stücke um {@code centerX, centerZ} auf der Minimap. {@code place} legt Blöcke ab dem Anker ({@code anchorX, anchorZ}) auf den
-     * Schirm, {@code clip} ist ihre Form in denselben Blöcken, {@code within} ihr Rechteck auf dem Schirm. {@code false}: Ein Stück fehlt noch.
+     * Die räumlichen Stücke um {@code centerX, centerZ} auf der Minimap, um {@code turn} gedreht, in der Form {@code shape} auf dem Schirm;
+     * {@code left, top} und {@code size} sind das Quadrat darum. Darunter bleibt das flache Bild, bis die Stücke da sind.
      */
-    public static boolean relief(GuiGraphicsExtractor g, MapStore store, String layer, double centerX, double centerZ, double half, double pixels,
-            int anchorX, int anchorZ, Matrix3x2f place, float[] clip, ScreenRectangle within) {
-        int px = detailPx(pixels), side = MapTextures.pieceBlocks(px);
+    public static void relief(GuiGraphicsExtractor g, MapStore store, String layer, double centerX, double centerZ, double half, double pixels,
+            double turn, float[] shape, float left, float top, float size, ScreenRectangle within) {
         var window = Minecraft.getInstance().getWindow();
-        double left = centerX - half, right = centerX + half, top = centerZ - half, bottom = centerZ + half;
+        int px = detailPx(pixels), side = MapTextures.pieceBlocks(px);
+        double far = half * CAMERA.reach(), x1 = centerX - far, x2 = centerX + far, z1 = centerZ - far, z2 = centerZ + far;
         String dim = PillarStore.dimensionOf(layer), web[] = SharedMap.webSources();
-        if (dim != null && layer.endsWith(MapStore.SHARED)) PillarNet.look(store, dim, web == null ? "" : web[2], left, right, top, bottom);
-        List<int[]> pieces = new ArrayList<>();
-        for (int bz = Math.floorDiv((int) Math.floor(top), side); bz <= Math.floorDiv((int) Math.floor(bottom), side); bz++) {
-            for (int bx = Math.floorDiv((int) Math.floor(left), side); bx <= Math.floorDiv((int) Math.floor(right), side); bx++) pieces.add(new int[] {bx, bz});
+        if (dim != null && layer.endsWith(MapStore.SHARED)) PillarNet.look(store, dim, web == null ? "" : web[2], x1, x2, z1, z2);
+        List<ReliefPainter.Placed> pieces = new ArrayList<>();
+        for (int bz = Math.floorDiv((int) Math.floor(z1), side); bz <= Math.floorDiv((int) Math.floor(z2), side); bz++) {
+            for (int bx = Math.floorDiv((int) Math.floor(x1), side); bx <= Math.floorDiv((int) Math.floor(x2), side); bx++) {
+                ReliefPainter.Piece piece = MapTextures.raised(store, layer, bx, bz, px);
+                if (piece != null) pieces.add(new ReliefPainter.Placed(piece, bx * side, bz * side));
+            }
         }
-        // Von außen nach innen: Was näher an der Mitte steht, deckt zu.
-        double x = centerX / side - 0.5, z = centerZ / side - 0.5;
-        pieces.sort((a, b) -> Double.compare(Math.hypot(b[0] - x, b[1] - z), Math.hypot(a[0] - x, a[1] - z)));
-        ReliefLayer.View view = new ReliefLayer.View((float) (centerX - anchorX), (float) (centerZ - anchorZ),
-                Relief3d.tilt(pixels, window.getWidth(), window.getHeight()), (float) pixels,
-                (float) (left - anchorX), (float) (top - anchorZ), (float) (right - anchorX), (float) (bottom - anchorZ));
-        boolean all = true;
-        g.pose().pushMatrix();
-        g.pose().mul(place);
-        for (int[] piece : pieces) {
-            MapTextures.Tex tex = MapTextures.raised(store, layer, piece[0], piece[1], px);
-            if (tex == null) all = false;
-            else ReliefLayer.draw(g, tex, piece[0] * side - anchorX, piece[1] * side - anchorZ, view, clip, within, false);
-        }
-        pieces.sort((a, b) -> Integer.compare(a[1], b[1]));
-        for (int[] piece : pieces) {
-            MapTextures.Tex tex = MapTextures.raised(store, layer, piece[0], piece[1], px);
-            if (tex != null) ReliefLayer.draw(g, tex, piece[0] * side - anchorX, piece[1] * side - anchorZ, view, clip, within, true);
-        }
-        g.pose().popMatrix();
-        return all;
+        List<Camera3d.Field> fields = new ArrayList<>();
+        for (ReliefPainter.Placed p : pieces) fields.add(new Camera3d.Field(p.x(), p.z(), p.piece().mesh));
+        CAMERA.fields(fields);
+        int wide = Math.max(1, (int) Math.round(size * window.getGuiScale()));
+        // Die Kamera steht so hoch wie über der großen Karte: So nah wie das kleine Bild kippte alles viel zu stark.
+        CAMERA.follow(centerX, centerZ, pixels, wide, wide, window.getWidth(), window.getHeight(), 0, System.nanoTime() / 1_000_000);
+        if (painter == null) painter = new ReliefPainter();
+        painter.draw(g, pieces, CAMERA, new ReliefPainter.View(centerX, centerZ, pixels, turn, wide, wide, wide / 2.0, wide / 2.0,
+                Camera3d.plants(pixels, window.getHeight())), shape, left, top, size, size, within);
     }
+
+    /** Wohin eine Stelle auf der Minimap rückt, wenn sie räumlich ist, in Blöcken; {@code y}: ihre Höhe, NaN: was man dort von oben sieht. */
+    public static double[] placed(double x, double z, double y) { return CAMERA.placed(x, z, y); }
+
+    /** Die Minimap ist flach. */
+    public static void flat() { CAMERA.reset(); }
 
     /** Die anderen Spieler dieser Ebene, an der Stelle, an der sie jetzt sind. */
     public static List<Other> others(String layer) {
@@ -141,7 +142,7 @@ public final class MapBridge {
             if (!player.dimension().equals(dimension) || player.name().equalsIgnoreCase(mc.getUser().getName())) continue;
             Vec3 seen = near.get(player.name().toLowerCase(Locale.ROOT));
             Tracks.Point at = seen != null ? new Tracks.Point(seen.x, seen.z) : SharedMap.position(player);
-            others.add(new Other(player.name(), at.x(), at.z(), player.afk()));
+            others.add(new Other(player.name(), at.x(), seen != null ? seen.y : Double.NaN, at.z(), player.afk()));
         }
         return others;
     }

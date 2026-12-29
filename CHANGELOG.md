@@ -1,5 +1,16 @@
 # Änderungen
 
+## 0.58.0
+**Großes Update**
+
+- Die 3D-Karte sieht jetzt aus wie auf der Webseite. Ebene Flächen, Dächer und das Meer bleiben eben und wölben sich nicht mehr.
+- Karotten und andere Pflanzen scheinen nicht mehr durch Hauswände.
+- Wasser ist durchsichtig mit echter Tiefe: Du siehst Grund, Korallen und Seetang darunter.
+- Nachts bleibt das Licht an seinem Platz, auch an Wänden und auf Dächern.
+- Felder sehen auch von weiter weg voll aus, die hellen Linien darauf sind weg.
+- Köpfe, Wegpunkte, Linien und Bereiche stehen auch auf Türmen und in Löchern an der richtigen Stelle.
+- Zimmerecken beim Aufschneiden stehen auf der richtigen Höhe.
+
 ## 0.57.0
 **Großes Update**
 

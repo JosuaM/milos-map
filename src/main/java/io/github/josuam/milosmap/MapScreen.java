@@ -22,7 +22,7 @@ import io.github.josuam.milosmap.core.MapStore;
 import io.github.josuam.milosmap.core.PillarStore;
 import io.github.josuam.milosmap.core.Names;
 import io.github.josuam.milosmap.core.Region;
-import io.github.josuam.milosmap.core.Relief3d;
+import io.github.josuam.milosmap.core.Camera3d;
 import io.github.josuam.milosmap.feature.Feature;
 import io.github.josuam.milosmap.feature.Features;
 import io.github.josuam.milosmap.feature.MapMenu;
@@ -46,6 +46,7 @@ import java.util.Set;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.PlayerFaceExtractor;
 import io.github.josuam.milosmap.radar.MobIcons;
@@ -326,6 +327,19 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
 
     @Override
     public double blockZ(double screenZ) { return screenToBlockZ(screenZ); }
+
+    @Override
+    public double[] place(double blockX, double blockZ) { return place(blockX, Double.NaN, blockZ); }
+
+    @Override
+    public double[] place(double blockX, double y, double blockZ) {
+        double[] at = CAMERA.placed(blockX, blockZ, y);
+        return new double[] {blockToScreenX(at[0]), blockToScreenZ(at[1])};
+    }
+
+    /** Auf welchen Block diese Stelle des Schirms zeigt; nah herangezoomt neigt sich, was hoch ist, über seine Nachbarn. */
+    @Override
+    public double[] pointed(double mouseX, double mouseY) { return CAMERA.pointed(screenToBlockX(mouseX), screenToBlockZ(mouseY)); }
 
     @Override
     public String layer() { return MilosMapClient.viewedLayer(); }
@@ -671,7 +685,11 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
             }
         }
 
-        coarse += drawPieces(g, store, dimension, left, right, topEdge, bottomEdge, pixels);
+        boolean raised = Settings.reliefShown(pixels, Minecraft.getInstance().getWindow().getHeight());
+        if (!raised) {
+            CAMERA.reset();
+            coarse += drawPieces(g, store, dimension, left, right, topEdge, bottomEdge, pixels);
+        }
         noteLoading(building);
         BiomeLayer.drawBorders(g, dimension, left, right, topEdge, bottomEdge, anchorX, anchorZ, zoom);
         // Nacht auf der Karte: nur die Kartenbilder werden dunkler, Marker und Köpfe kommen danach. Wo etwas leuchtet
@@ -693,12 +711,12 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
         }
         g.pose().popMatrix();
         if (shade > 0 && !lamps) Compat.darken(g, NightVeil.plain(), 0, 0, width, height, 1, 1, tone);
+        // Die räumliche Karte liegt über der flachen und dunkelt selbst: So bleibt das Licht einer Laterne an ihrem Platz.
+        if (raised) coarse += drawRaised(g, store, dimension, pixels, dark);
         BiomeLayer.fetch(dimension, left, right, topEdge, bottomEdge);
         fetchPillars(store, dimension, left, right, topEdge, bottomEdge, pixels);
-        // Beide rechnen ab dem linken Rand; im verschobenen Kartenbild liegt der um den Rest weiter rechts.
-        double fromX = left + shiftX() / zoom, fromZ = topEdge + shiftZ() / zoom;
-        BiomeLayer.drawFineBorders(g, dimension, fromX, right, fromZ, bottomEdge, zoom);
-        BiomeLayer.drawNames(g, font, dimension, fromX, right, fromZ, bottomEdge, zoom);
+        BiomeLayer.drawFineBorders(g, this, dimension, left, right, topEdge, bottomEdge, raised);
+        BiomeLayer.drawNames(g, this, dimension, left, right, topEdge, bottomEdge);
         if (Settings.ageView) drawAges(g, viewed);
         drawTarget(g, viewed);
         drawLiveAreas(g, dimension);
@@ -706,11 +724,7 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
         // Selection rectangle
         int[] sel = Settings.selection;
         if (sel != null) {
-            int minX = Math.min(sel[0], sel[2]), maxX = Math.max(sel[0], sel[2]), minZ = Math.min(sel[1], sel[3]), maxZ = Math.max(sel[1], sel[3]);
-            int sx0 = (int) Math.round(blockToScreenX(minX)), sx1 = (int) Math.round(blockToScreenX(maxX + 1));
-            int sz0 = (int) Math.round(blockToScreenZ(minZ)), sz1 = (int) Math.round(blockToScreenZ(maxZ + 1));
-            g.fill(sx0, sz0, sx1, sz1, 0x3340A0FF);
-            g.outline(sx0, sz0, Math.max(1, sx1 - sx0), Math.max(1, sz1 - sz0), 0xFF40A0FF);
+            frame(g, sel[0], sel[1], sel[2], sel[3], 0xFF40A0FF, 0x3340A0FF);
         }
 
         Features.each(feature -> feature.draw(g, this, mx, my));
@@ -724,8 +738,9 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
         Minecraft mc = Minecraft.getInstance();
         if (mc.player != null && Names.dimensionOf(dimension).equals(Names.dimensionOf(MilosMapClient.currentLayer()))) {
             Vec3 here = mc.player.getPosition(mc.getDeltaTracker().getGameTimeDeltaPartialTick(false));
-            double[] seenAt = raisedPlace(here.x, here.y, here.z);
-            double hx = blockToScreenX(seenAt[0]), hz = blockToScreenZ(seenAt[1]);
+            // Unter einem Dach oder in der Luft zählt deine Höhe, nicht die des obersten Blocks. Unter der Netherdecke sagt sie nichts.
+            double[] seenAt = mc.level != null && mc.level.dimensionType().hasCeiling() ? place(here.x, here.z) : place(here.x, here.y, here.z);
+            double hx = seenAt[0], hz = seenAt[1];
             int px = (int) Math.round(hx), pz = (int) Math.round(hz);
             g.pose().pushMatrix();
             g.pose().translate((float) (hx - px), (float) (hz - pz));
@@ -995,54 +1010,14 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
      * Liefert, wie viele sichtbare Stücke noch fehlen.
      */
     private int drawPieces(GuiGraphicsExtractor g, MapStore store, String layer, double left, double right, double topEdge, double bottomEdge, double pixels) {
-        MESHES.clear();
-        tilt = 0;
         if (pixels <= COARSEST) return 0;
-        var window = Minecraft.getInstance().getWindow();
-        boolean raised = Settings.reliefShown(pixels, window.getHeight());
         int px = MapBridge.detailPx(pixels), side = MapTextures.pieceBlocks(px);
         int x1 = Math.floorDiv((int) Math.floor(left), side), x2 = Math.floorDiv((int) Math.floor(right), side);
         int z1 = Math.floorDiv((int) Math.floor(topEdge), side), z2 = Math.floorDiv((int) Math.floor(bottomEdge), side);
-        // Aufgeschnitten rückt Tiefes zur Mitte: Am Rand sieht man in die Stücke daneben.
-        if (raised && Names.isCut(layer)) { x1--; x2++; z1--; z2++; }
         // Far out the one-pixel tiles are the right picture already; thousands of small textures would only cost the game.
         if ((long) (x2 - x1 + 1) * (z2 - z1 + 1) > 1024) return 0;
-        List<int[]> pieces = new ArrayList<>();
-        for (int bz = z1; bz <= z2; bz++) for (int bx = x1; bx <= x2; bx++) pieces.add(new int[] {bx, bz});
-        double viewX = (left + right) / 2 / side, viewZ = (topEdge + bottomEdge) / 2 / side;
-        pieces.sort((a, b) -> {
-            double da = distance(a[0] + 0.5 - viewX, a[1] + 0.5 - viewZ);
-            double db = distance(b[0] + 0.5 - viewX, b[1] + 0.5 - viewZ);
-            return Double.compare(da, db);
-        });
         int missing = 0;
-        if (raised) {
-            tilt = Relief3d.tilt(pixels, window.getWidth(), window.getHeight());
-            meshSide = side;
-            ReliefLayer.View view = new ReliefLayer.View((float) (centerX - anchorX), (float) (centerZ - anchorZ), tilt, (float) pixels,
-                    (float) (left - anchorX), (float) (topEdge - anchorZ), (float) (right - anchorX), (float) (bottomEdge - anchorZ));
-            List<MapTextures.Tex> images = new ArrayList<>();
-            for (int[] piece : pieces) { // angefordert von innen nach außen, gezeichnet umgekehrt
-                MapTextures.Tex tex = MapTextures.raised(store, layer, piece[0], piece[1], px);
-                images.add(tex);
-                if (tex == null) missing++;
-                else MESHES.put(meshKey(piece[0], piece[1]), tex.mesh());
-            }
-            // Wo niemand die Wand einer Höhle kennt, ist die Kante dunkel wie auf der Webseite, statt das flache Bild darunter zu zeigen.
-            if (Names.isCut(layer)) for (int i = 0; i < pieces.size(); i++) {
-                int x = pieces.get(i)[0] * side - anchorX, z = pieces.get(i)[1] * side - anchorZ;
-                if (images.get(i) != null) g.fill(x, z, x + side, z + side, 0xFF13161C);
-            }
-            for (int i = pieces.size() - 1; i >= 0; i--) {
-                if (images.get(i) != null) ReliefLayer.draw(g, images.get(i), pieces.get(i)[0] * side - anchorX, pieces.get(i)[1] * side - anchorZ, view);
-            }
-            List<Integer> north = new ArrayList<>();
-            for (int i = 0; i < pieces.size(); i++) if (images.get(i) != null) north.add(i);
-            north.sort((a, b) -> Integer.compare(pieces.get(a)[1], pieces.get(b)[1]));
-            for (int i : north) ReliefLayer.drawStanding(g, images.get(i), pieces.get(i)[0] * side - anchorX, pieces.get(i)[1] * side - anchorZ, view);
-            return missing;
-        }
-        for (int[] piece : pieces) {
+        for (int[] piece : inwards(x1, z1, x2, z2, (left + right) / 2 / side, (topEdge + bottomEdge) / 2 / side)) {
             int bx = piece[0], bz = piece[1];
             Identifier id = MapTextures.detail(store, layer, bx, bz, px);
             if (id == null) {
@@ -1054,52 +1029,52 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
         return missing;
     }
 
+    /** Die Stücke dieses Bereichs, das mittlere zuerst. */
+    private List<int[]> inwards(int x1, int z1, int x2, int z2, double viewX, double viewZ) {
+        List<int[]> pieces = new ArrayList<>();
+        for (int bz = z1; bz <= z2; bz++) for (int bx = x1; bx <= x2; bx++) pieces.add(new int[] {bx, bz});
+        pieces.sort((a, b) -> Double.compare(distance(a[0] + 0.5 - viewX, a[1] + 0.5 - viewZ), distance(b[0] + 0.5 - viewX, b[1] + 0.5 - viewZ)));
+        return pieces;
+    }
+
+    /** Die Kamera der räumlichen Karte; ist sie flach, liegt alles an seinem Platz. */
+    private static final Camera3d CAMERA = new Camera3d();
+    private ReliefPainter painter;
+
+    /** Noch näher: die Blöcke räumlich, wie auf der Webseite. Liefert, wie viele sichtbare Stücke noch fehlen. */
+    private int drawRaised(GuiGraphicsExtractor g, MapStore store, String layer, double pixels, float dark) {
+        var window = Minecraft.getInstance().getWindow();
+        double scale = windowScale(), midX = screenToBlockX(middleX()), midZ = screenToBlockZ(middleZ());
+        // Tieferes als die Ebene der Kamera rückt vom Rand herein: Ringsum gehört so viel mehr dazu.
+        double farX = width / 2.0 / zoom * CAMERA.reach(), farZ = height / 2.0 / zoom * CAMERA.reach();
+        int px = MapBridge.detailPx(pixels), side = MapTextures.pieceBlocks(px), missing = 0;
+        List<ReliefPainter.Placed> pieces = new ArrayList<>();
+        List<Camera3d.Field> fields = new ArrayList<>();
+        for (int[] at : inwards(Math.floorDiv((int) Math.floor(midX - farX), side), Math.floorDiv((int) Math.floor(midZ - farZ), side),
+                Math.floorDiv((int) Math.floor(midX + farX), side), Math.floorDiv((int) Math.floor(midZ + farZ), side), midX / side, midZ / side)) {
+            ReliefPainter.Piece piece = MapTextures.raised(store, layer, at[0], at[1], px);
+            if (piece == null) {
+                missing++;
+                continue;
+            }
+            pieces.add(new ReliefPainter.Placed(piece, at[0] * side, at[1] * side));
+            fields.add(new Camera3d.Field(at[0] * side, at[1] * side, piece.mesh));
+        }
+        int wide = window.getWidth(), high = window.getHeight();
+        CAMERA.fields(fields);
+        CAMERA.follow(midX, midZ, pixels, wide, high, wide, high, dark, System.nanoTime() / 1_000_000);
+        if (painter == null) painter = new ReliefPainter();
+        float right = (float) (wide / scale), bottom = (float) (high / scale);
+        painter.draw(g, pieces, CAMERA, new ReliefPainter.View(midX, midZ, pixels, 0, wide, high, middleX() * scale, middleZ() * scale, Camera3d.plants(pixels, high)),
+                new float[] {0, 0, 0, bottom, right, bottom, right, 0}, 0, 0, right, bottom, new ScreenRectangle(0, 0, width, height));
+        return missing;
+    }
+
     /** Holt nebenbei die echten Blöcke, die andere gesehen haben: wo die Karte räumlich ist, und unter einem Schnitt. */
     private static void fetchPillars(MapStore store, String layer, double left, double right, double top, double bottom, double pixels) {
         if (!layer.endsWith(MapStore.SHARED) || !Names.isCut(layer) && !Settings.reliefShown(pixels, Minecraft.getInstance().getWindow().getHeight())) return;
         String dim = PillarStore.dimensionOf(layer), web[] = SharedMap.webSources();
         if (dim != null) PillarNet.look(store, dim, web == null ? "" : web[2], left, right, top, bottom);
-    }
-
-    /** Die Stücke, die gerade räumlich zu sehen sind, und wie stark sie kippen (0: flach). */
-    private static final Map<Long, Relief3d.Mesh> MESHES = new HashMap<>();
-    private static float tilt;
-    private static int meshSide = 1;
-
-    private static long meshKey(int bx, int bz) { return (long) bx << 32 | bz & 0xFFFFFFFFL; }
-
-    /** Auf welchen Block diese Stelle des Schirms zeigt; nah herangezoomt neigt sich, was hoch ist, über seine Nachbarn. */
-    private double[] pointed(double mouseX, double mouseY) {
-        float highest = 0, lowest = 0;
-        for (Relief3d.Mesh mesh : MESHES.values()) {
-            highest = Math.max(highest, mesh.highest());
-            if (Names.isCut(MilosMapClient.viewedLayer())) lowest = Math.min(lowest, mesh.lowest());
-        }
-        return Relief3d.pointed(screenToBlockX(mouseX), screenToBlockZ(mouseY), centerX, centerZ, tilt, lowest, highest, (x, z) -> {
-            Relief3d.Mesh mesh = MESHES.get(meshKey(Math.floorDiv(x, meshSide), Math.floorDiv(z, meshSide)));
-            return mesh == null ? 0 : mesh.over()[Math.floorMod(z, meshSide) * meshSide + Math.floorMod(x, meshSide)];
-        });
-    }
-
-    /**
-     * Wo diese Stelle (mit Höhe) im räumlichen Bild steht: wie alles dort rückt sie von der Bildmitte nach außen, je höher sie über dem
-     * Grund liegt. Flach bleibt sie, wo sie ist.
-     */
-    private double[] raisedPlace(double x, double y, double z) {
-        var level = Minecraft.getInstance().level;
-        int bx = (int) Math.floor(x), bz = (int) Math.floor(z);
-        Relief3d.Mesh mesh = MESHES.get(meshKey(Math.floorDiv(bx, meshSide), Math.floorDiv(bz, meshSide)));
-        if (tilt <= 0 || mesh == null) return new double[] {x, z};
-        float over = mesh.over()[Math.floorMod(bz, meshSide) * meshSide + Math.floorMod(bx, meshSide)];
-        // Unter einem Dach oder in der Luft zählt deine Höhe, nicht die des obersten Blocks. Unter der Netherdecke sagt er nichts.
-        if (level != null && !level.dimensionType().hasCeiling()) {
-            int top = level.getHeight(Heightmap.Types.MOTION_BLOCKING, bx, bz);
-            String viewed = MilosMapClient.viewedLayer();
-            if (Names.isCut(viewed)) top = Math.min(top, Names.cutAt(viewed) + 1);
-            over += (float) (y - top);
-        }
-        float lift = Relief3d.lift(over, tilt);
-        return new double[] {x + (x - centerX) * lift, z + (z - centerZ) * lift};
     }
 
     /** Ganzer Block, auf den sich die Kacheln beim Zeichnen beziehen. */
@@ -1179,7 +1154,7 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
             int sx1 = (int) Math.round(blockToScreenX(Math.max(area.x1(), area.x2()) + 1));
             int sz0 = (int) Math.round(blockToScreenZ(Math.min(area.z1(), area.z2())));
             int sz1 = (int) Math.round(blockToScreenZ(Math.max(area.z1(), area.z2()) + 1));
-            g.outline(sx0, sz0, Math.max(1, sx1 - sx0), Math.max(1, sz1 - sz0), 0xFF40E090);
+            frame(g, area.x1(), area.z1(), area.x2(), area.z2(), 0xFF40E090);
             if (!area.name().isEmpty() && sx1 - sx0 > font.width(area.name()) + 8 && sz1 - sz0 > 14) {
                 int w = font.width(area.name()) + 6;
                 // Liegt die Ecke außerhalb des Bildes, rückt der Name an den sichtbaren Rand: eine einzelne grüne Linie erklärt sich so selbst.
@@ -1227,7 +1202,8 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
         int size = RadarSettings.size();
         String under = null;
         for (Radar.Spot spot : Radar.around()) {
-            int x = (int) Math.round(blockToScreenX(spot.x())), z = (int) Math.round(blockToScreenZ(spot.z()));
+            double[] at = place(spot.x(), spot.entity().getY(), spot.z());
+            int x = (int) Math.round(at[0]), z = (int) Math.round(at[1]);
             if (x < 0 || x > width || z < 0 || z > height) continue;
             g.pose().pushMatrix();
             g.pose().translate(x, z);
@@ -1258,7 +1234,8 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
             // In Sichtweite zählt, was der Client selbst sieht; sonst wird zwischen den Meldungen gerechnet.
             Vec3 seen = near.get(other.name().toLowerCase(Locale.ROOT));
             Tracks.Point at = seen != null ? new Tracks.Point(seen.x, seen.z) : SharedMap.position(other);
-            double bx = blockToScreenX(at.x()), bz = blockToScreenZ(at.z());
+            double[] in = seen != null ? place(at.x(), seen.y, at.z()) : place(at.x(), at.z());
+            double bx = in[0], bz = in[1];
             int x = (int) Math.round(bx), z = (int) Math.round(bz);
             if (x >= 0 && x <= width && z >= 0 && z <= height) {
                 g.pose().pushMatrix();
@@ -1420,13 +1397,35 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
         return Math.max(min, Math.min(max, value));
     }
 
-    private void outline(GuiGraphicsExtractor g, int x1, int z1, int x2, int z2, int color) {
-        int sx0 = (int) Math.round(blockToScreenX(Math.min(x1, x2))), sx1 = (int) Math.round(blockToScreenX(Math.max(x1, x2) + 1));
-        int sz0 = (int) Math.round(blockToScreenZ(Math.min(z1, z2))), sz1 = (int) Math.round(blockToScreenZ(Math.max(z1, z2) + 1));
+    @Override
+    public void frame(GuiGraphicsExtractor g, int x1, int z1, int x2, int z2, int color) { frame(g, x1, z1, x2, z2, color, 0); }
+
+    private void frame(GuiGraphicsExtractor g, int x1, int z1, int x2, int z2, int color, int inside) {
+        int left = Math.min(x1, x2), right = Math.max(x1, x2) + 1, top = Math.min(z1, z2), bottom = Math.max(z1, z2) + 1;
+        if (CAMERA.tilt() > 0) {
+            // Jede Ecke steht auf ihrem Boden; dazwischen gerade Linien, wie auf der Webseite.
+            double[] a = place(left, top), b = place(left, bottom), c = place(right, bottom), d = place(right, top);
+            Quads quads = new Quads(g);
+            if (inside != 0) quads.area(a, b, c, d, inside);
+            for (double[][] edge : new double[][][] {{a, b}, {b, c}, {c, d}, {d, a}}) DrawingFeature.segment(quads, this, edge[0], edge[1], 1, color);
+            quads.draw(g);
+            return;
+        }
+        int sx0 = (int) Math.round(blockToScreenX(left)), sx1 = (int) Math.round(blockToScreenX(right));
+        int sz0 = (int) Math.round(blockToScreenZ(top)), sz1 = (int) Math.round(blockToScreenZ(bottom));
+        if (inside != 0) g.fill(sx0, sz0, sx1, sz1, inside);
         g.outline(sx0, sz0, Math.max(1, sx1 - sx0), Math.max(1, sz1 - sz0), color);
     }
 
     private void fillChunks(GuiGraphicsExtractor g, int cx1, int cx2, int cz, int color) {
+        if (CAMERA.tilt() > 0) {
+            Quads quads = new Quads(g);
+            for (int cx = Math.max(cx1, (int) Math.floor(screenToBlockX(0)) / 16 - 2); cx <= Math.min(cx2, (int) Math.floor(screenToBlockX(width)) / 16 + 2); cx++) {
+                quads.area(place(cx * 16, cz * 16), place(cx * 16, cz * 16 + 16), place(cx * 16 + 16, cz * 16 + 16), place(cx * 16 + 16, cz * 16), color);
+            }
+            quads.draw(g);
+            return;
+        }
         int sx0 = (int) Math.round(blockToScreenX(cx1 * 16.0)), sx1 = (int) Math.round(blockToScreenX((cx2 + 1) * 16.0));
         int sz0 = (int) Math.round(blockToScreenZ(cz * 16.0)), sz1 = (int) Math.round(blockToScreenZ((cz + 1) * 16.0));
         g.fill(sx0, sz0, Math.max(sx0 + 1, sx1), Math.max(sz0 + 1, sz1), color);
@@ -1451,10 +1450,11 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
                 }
             }
         }
-        outline(g, c.area().x1(), c.area().z1(), c.area().x2(), c.area().z2(), 0xFFFFE040);
+        frame(g, c.area().x1(), c.area().z1(), c.area().x2(), c.area().z2(), 0xFFFFE040);
         if (c.nearest() != null) {
             // The next gap: a yellow frame that stays visible however far you zoom out.
-            int x = (int) Math.round(blockToScreenX(c.nearest()[0] * 16 + 8)), z = (int) Math.round(blockToScreenZ(c.nearest()[1] * 16 + 8));
+            double[] at = place(c.nearest()[0] * 16 + 8, c.nearest()[1] * 16 + 8);
+            int x = (int) Math.round(at[0]), z = (int) Math.round(at[1]);
             int half = (int) Math.max(5, zoom * 8);
             g.outline(x - half, z - half, 2 * half, 2 * half, 0xFFFFE040);
             g.outline(x - half - 1, z - half - 1, 2 * half + 2, 2 * half + 2, 0xFFFFE040);
@@ -2023,8 +2023,9 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
     private int[] selectionClose() {
         int[] sel = Settings.selection;
         if (sel == null) return null;
-        double left = blockToScreenX(Math.min(sel[0], sel[2])), right = blockToScreenX(Math.max(sel[0], sel[2]) + 1);
-        double top = blockToScreenZ(Math.min(sel[1], sel[3])), bottom = blockToScreenZ(Math.max(sel[1], sel[3]) + 1);
+        int x1 = Math.min(sel[0], sel[2]), x2 = Math.max(sel[0], sel[2]) + 1, z1 = Math.min(sel[1], sel[3]), z2 = Math.max(sel[1], sel[3]) + 1;
+        double[] corner = place(x2, z1);
+        double left = place(x1, z1)[0], right = corner[0], top = corner[1], bottom = place(x2, z2)[1];
         if (right < 0 || left > width || bottom < 0 || top > height) return null;
         return new int[] {clamp((int) Math.round(right) + 3, 2, width - SidePanel.RAIL - CLOSE - 4),
                 clamp((int) Math.round(top) - CLOSE - 3, UI_TOP + ICON + 2, height - CLOSE - 2 - MapSearch.BOX - 8)};
@@ -2047,7 +2048,8 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
     private boolean inSelection(double x, double y) {
         int[] sel = Settings.selection;
         if (sel == null) return false;
-        int blockX = (int) Math.floor(screenToBlockX(x)), blockZ = (int) Math.floor(screenToBlockZ(y));
+        double[] at = pointed(x, y);
+        int blockX = (int) Math.floor(at[0]), blockZ = (int) Math.floor(at[1]);
         return blockX >= Math.min(sel[0], sel[2]) && blockX <= Math.max(sel[0], sel[2])
                 && blockZ >= Math.min(sel[1], sel[3]) && blockZ <= Math.max(sel[1], sel[3]);
     }
@@ -2256,8 +2258,8 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
             following = null;
             if (!rightMoved && Math.abs(e.x() - rightX) < DRAG_FROM && Math.abs(e.y() - rightY) < DRAG_FROM) return true;
             rightMoved = true;
-            Settings.selection = new int[] {(int) Math.floor(screenToBlockX(rightX)), (int) Math.floor(screenToBlockZ(rightY)),
-                    (int) Math.floor(screenToBlockX(e.x())), (int) Math.floor(screenToBlockZ(e.y()))};
+            double[] from = pointed(rightX, rightY), to = pointed(e.x(), e.y());
+            Settings.selection = new int[] {(int) Math.floor(from[0]), (int) Math.floor(from[1]), (int) Math.floor(to[0]), (int) Math.floor(to[1])};
             return true;
         }
         return super.mouseDragged(e, dx, dy);
@@ -2399,6 +2401,8 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
         panel.leave();
         Settings.setOption("map.zoom", Double.toString(zoom));
         MapTextures.closeView();
+        CAMERA.reset();
+        if (painter != null) painter.close();
         super.removed();
     }
 }

@@ -138,6 +138,10 @@ if (hasProperty('voll')) {
 if (hasProperty('saeulen')) {
     tasks.matching { it.name == 'runClientGameTest' }.configureEach { systemProperty 'milosmap.saeulen', 'true' }
 }
+// -Pinsel=<Ordner>: die Vergleichsstellen der Webseite, mit einer Kopie einer Serverkarte (test/InselScene).
+if (findProperty('insel')) {
+    tasks.matching { it.name == 'runClientGameTest' }.configureEach { systemProperty 'milosmap.insel', file(findProperty('insel')).absolutePath }
+}
 // -Palle: alle Blöcke und Wuchsstufen, je Ausschnitt echt von oben und auf der Karte (test/AlleScene).
 if (hasProperty('alle')) {
     tasks.matching { it.name == 'runClientGameTest' }.configureEach { systemProperty 'milosmap.alle', 'true' }

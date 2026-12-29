@@ -327,7 +327,9 @@ public final class DrawingFeature implements Feature {
             top = Math.min(top, p[1]);
             bottom = Math.max(bottom, p[1]);
         }
-        return view.screenX(right + 1) >= 0 && view.screenX(left) <= view.width() && view.screenZ(bottom + 1) >= 0 && view.screenZ(top) <= view.height();
+        // Ringsum ein Bild mehr: Auf der räumlichen Karte rückt Tiefes vom Rand herein.
+        int w = view.width(), h = view.height();
+        return view.screenX(right + 1) >= -w && view.screenX(left) <= 2 * w && view.screenZ(bottom + 1) >= -h && view.screenZ(top) <= 2 * h;
     }
 
     /** Die Ecken in Bildpunkten, bei Rechtecken rundherum. Punkte, die weniger als zwei Bildpunkte weiter liegen, braucht niemand. */
@@ -341,7 +343,8 @@ public final class DrawingFeature implements Feature {
         double[] last = null;
         for (int i = 0; i < blocks.size(); i++) {
             int[] p = blocks.get(i);
-            double x = view.screenX(p[0] + 0.5), y = view.screenZ(p[1] + 0.5);
+            double[] at = view.place(p[0] + 0.5, p[1] + 0.5);
+            double x = at[0], y = at[1];
             if (last != null && i < blocks.size() - 1 && Math.abs(x - last[0]) < 2 && Math.abs(y - last[1]) < 2) continue;
             screen.add(last = new double[] {x, y});
         }
@@ -535,7 +538,7 @@ public final class DrawingFeature implements Feature {
             live = null;
             pressedAt = System.currentTimeMillis();
             current.clear();
-            current.add(new double[] {view.blockX(event.x()), view.blockZ(event.y())});
+            current.add(view.pointed(event.x(), event.y()));
             wip = null;
             wipAt = pressedAt;
         }
@@ -553,7 +556,7 @@ public final class DrawingFeature implements Feature {
     public void mouseDragged(MapView view, MouseButtonEvent event) {
         if (erasing) erase(view, event.x(), event.y());
         if (!drawing || current.isEmpty()) return;
-        double[] to = {view.blockX(event.x()), view.blockZ(event.y())};
+        double[] to = view.pointed(event.x(), event.y());
         double[] last = current.get(current.size() - 1);
         if (tool != Tool.PEN && current.size() > 1) current.set(current.size() - 1, to);
         else if (tool != Tool.PEN || Math.hypot(view.screenX(to[0]) - view.screenX(last[0]), view.screenZ(to[1]) - view.screenZ(last[1])) >= 2)

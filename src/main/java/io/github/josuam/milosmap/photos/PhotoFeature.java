@@ -328,7 +328,8 @@ public final class PhotoFeature implements Feature {
 
     private static Mark at(List<Mark> marks, MapView view, double x, double y) {
         for (Mark m : marks) {
-            if (Math.abs(view.screenX(m.x + 0.5) - x) <= 7 && Math.abs(view.screenZ(m.z + 0.5) - y) <= 7) return m;
+            double[] at = view.place(m.x + 0.5, m.z + 0.5);
+            if (Math.abs(at[0] - x) <= 7 && Math.abs(at[1] - y) <= 7) return m;
         }
         return null;
     }
@@ -338,7 +339,8 @@ public final class PhotoFeature implements Feature {
         List<Mark> marks = marks(view);
         Mark hovered = at(marks, view, mouseX, mouseY);
         for (Mark m : marks) {
-            int x = (int) Math.round(view.screenX(m.x + 0.5)), y = (int) Math.round(view.screenZ(m.z + 0.5));
+            double[] at = view.place(m.x + 0.5, m.z + 0.5);
+            int x = (int) Math.round(at[0]), y = (int) Math.round(at[1]);
             if (x < -20 || y < -20 || x > view.width() + 20 || y > view.height() + 20) continue;
             boolean marked = hovered != null && m.picture.equals(hovered.picture);
             int rim = marked ? GuiStyle.WHITE : m.object == null ? 0xFF9FB0C0 : GuiStyle.ACCENT;

@@ -432,7 +432,8 @@ public final class Waypoints implements Feature {
         Spot near = null;
         double best = NEAR + 0.5;
         for (Spot spot : spots) {
-            double away = Math.max(Math.abs(view.screenX(spot.x() + 0.5) - x), Math.abs(view.screenZ(spot.z() + 0.5) - y));
+            double[] at = view.place(spot.x() + 0.5, spot.z() + 0.5);
+            double away = Math.max(Math.abs(at[0] - x), Math.abs(at[1] - y));
             if (away < best) {
                 best = away;
                 near = spot;
@@ -452,7 +453,8 @@ public final class Waypoints implements Feature {
         List<Spot> spots = spots(Points.dimensionOf(view.layer()));
         Spot hovered = at(view, spots, mouseX, mouseY), top = null;
         for (Spot spot : spots) {
-            int x = (int) Math.round(view.screenX(spot.x() + 0.5)), y = (int) Math.round(view.screenZ(spot.z() + 0.5));
+            double[] at = view.place(spot.x() + 0.5, spot.z() + 0.5);
+            int x = (int) Math.round(at[0]), y = (int) Math.round(at[1]);
             if (x < -60 || y < -10 || x > view.width() + 60 || y > view.height() + 10) continue;
             if (same(spot, hovered) || same(spot, moving)) {
                 top = spot;
@@ -462,7 +464,8 @@ public final class Waypoints implements Feature {
         }
         // Der Punkt unter der Maus liegt über allen.
         if (top == null) return;
-        int x = (int) Math.round(view.screenX(top.x() + 0.5)), y = (int) Math.round(view.screenZ(top.z() + 0.5));
+        double[] at = view.place(top.x() + 0.5, top.z() + 0.5);
+        int x = (int) Math.round(at[0]), y = (int) Math.round(at[1]);
         mark(g, x, y, top, true);
         Places.Info info = top.server() == null ? null : Places.of(top.server().id());
         String below = info == null || info.members().isEmpty() ? words(top) : String.join(", ", info.members());
@@ -500,7 +503,8 @@ public final class Waypoints implements Feature {
         moving = null;
         if (dimension == null) return false;
         GuiStyle.clickSound();
-        int x = (int) Math.floor(view.blockX(event.x())), z = (int) Math.floor(view.blockZ(event.y()));
+        double[] to = view.pointed(event.x(), event.y());
+        int x = (int) Math.floor(to[0]), z = (int) Math.floor(to[1]);
         if (spot.own() != null) {
             OwnPoints.Own old = spot.own();
             try {
@@ -592,9 +596,10 @@ public final class Waypoints implements Feature {
         if (spot == null) {
             // Auf dem eigenen Kopf ist genau der Standort gemeint, dann kennt das Formular auch die Höhe.
             var player = Minecraft.getInstance().player;
-            boolean self = player != null && dimension.equals(dimension())
-                    && Math.abs(view.screenX(player.getX()) - at.screenX()) <= NEAR + 2
-                    && Math.abs(view.screenZ(player.getZ()) - at.screenY()) <= NEAR + 2;
+            double[] head = player == null ? null : player.level().dimensionType().hasCeiling() ? view.place(player.getX(), player.getZ())
+                    : view.place(player.getX(), player.getY(), player.getZ());
+            boolean self = head != null && dimension.equals(dimension())
+                    && Math.abs(head[0] - at.screenX()) <= NEAR + 2 && Math.abs(head[1] - at.screenY()) <= NEAR + 2;
             int x = self ? player.getBlockX() : at.blockX(), z = self ? player.getBlockZ() : at.blockZ();
             menu.add("wp_here", Component.translatable(self ? "milosmap_waypoints.add_here" : "milosmap_waypoints.menu.here"), () -> {
                 pending = new Edit(null, dimension, x, z);

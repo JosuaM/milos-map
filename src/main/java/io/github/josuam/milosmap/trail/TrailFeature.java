@@ -216,7 +216,7 @@ public final class TrailFeature implements Feature {
             Quads lines = new Quads(g);
             for (int i = 0; i < route.size(); i++) {
                 History.Entry e = route.get(i);
-                double[] at = {view.screenX(e.x() + 0.5), view.screenZ(e.z() + 0.5)};
+                double[] at = at(view, e);
                 // Punkte, die auf demselben Fleck liegen, braucht niemand.
                 if (last != null && i < route.size() - 1 && Math.hypot(at[0] - last[0], at[1] - last[1]) < 3) continue;
                 if (last != null) DrawingFeature.segment(lines, view, last, at, 2, ROUTE);
@@ -232,7 +232,7 @@ public final class TrailFeature implements Feature {
     }
 
     private static double[] at(MapView view, History.Entry e) {
-        return new double[] {view.screenX(e.x() + 0.5), view.screenZ(e.z() + 0.5)};
+        return view.place(e.x() + 0.5, e.z() + 0.5);
     }
 
     @Override
