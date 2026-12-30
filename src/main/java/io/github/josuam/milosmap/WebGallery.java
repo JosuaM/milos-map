@@ -1,5 +1,6 @@
 package io.github.josuam.milosmap;
 
+import io.github.josuam.milosmap.core.SafeFile;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -10,7 +11,6 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Matcher;
@@ -130,7 +130,7 @@ public final class WebGallery {
         Files.createDirectories(file.getParent());
         Path temp = Files.createTempFile(file.getParent(), "bild", ".tmp");
         ImageIO.write(image, "png", temp.toFile());
-        Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING);
+        SafeFile.replace(temp, file);
         // Die Vorschau eines früheren Stands passt nicht mehr.
         Files.deleteIfExists(Previews.file(file));
     }

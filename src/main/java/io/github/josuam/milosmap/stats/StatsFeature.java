@@ -1,5 +1,6 @@
 package io.github.josuam.milosmap.stats;
 
+import io.github.josuam.milosmap.core.SafeFile;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -17,7 +18,6 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -487,7 +487,7 @@ public final class StatsFeature implements Feature {
             Path part = file().resolveSibling("milosmap-stats.json.tmp");
             Files.createDirectories(part.getParent());
             Files.writeString(part, saved.toString());
-            Files.move(part, file(), StandardCopyOption.REPLACE_EXISTING);
+            SafeFile.replace(part, file());
         } catch (IOException e) {
             MilosMapClient.LOG.warn("Could not save the stats file", e);
         }

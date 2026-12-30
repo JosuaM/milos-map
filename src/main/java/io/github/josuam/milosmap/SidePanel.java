@@ -3,6 +3,8 @@ package io.github.josuam.milosmap;
 import io.github.josuam.milosmap.feature.Features;
 import io.github.josuam.milosmap.feature.PanelTab;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.BooleanSupplier;
@@ -61,6 +63,7 @@ public final class SidePanel {
     private Element dragged;
     /** What waits for a second click. */
     private String confirm = "";
+    private final Map<String, List<String>> wrapped = new HashMap<>();
 
     SidePanel(MapScreen screen, List<PanelTab> tabs) {
         this.screen = screen;
@@ -305,6 +308,7 @@ public final class SidePanel {
 
     /** One of two buttons next to each other, the chosen one marked; the caller advances with {@link #gap} after the pair. */
     public void choice(String id, String key, boolean chosen, Runnable action, boolean right) {
+        if (filtered(text(key))) return;
         content.add(new Element(id, x(right ? PAD + INNER / 2 + 1 : PAD), y, INNER / 2 - 1, ROW, (g, left, top, w, hovered) -> {
             GuiStyle.button(g, left, top, w, ROW, hovered || chosen, true);
             center(g, font.plainSubstrByWidth(text(key), w - 4), left, top + 6, w, chosen ? GuiStyle.ACCENT : WHITE);
@@ -379,6 +383,7 @@ public final class SidePanel {
 
     /** One half-width toggle; the caller advances with {@link #gap} after a pair. */
     public void halfToggle(String id, String key, BooleanSupplier on, Runnable action, boolean right) {
+        if (filtered(text(key))) return;
         content.add(new Element(id, x(right ? PAD + INNER / 2 + 2 : PAD), y, INNER / 2 - 2, ROW, (g, lx, top, ww, hovered) -> {
             GuiStyle.button(g, lx, top, ww, ROW, hovered, true);
             center(g, font.plainSubstrByWidth(text(key), ww - 28), lx, top + 6, ww - 24, WHITE);
@@ -391,6 +396,7 @@ public final class SidePanel {
     }
 
     public void slider(String id, Supplier<String> words, double start, DoubleConsumer change) {
+        if (filtered(words.get())) return;
         double[] value = {Math.max(0, Math.min(1, start))};
         content.add(new Element(id, x(PAD), y, INNER, ROW + 2, (g, left, top, w, hovered) -> {
             GuiStyle.inset(g, left, top, w, ROW + 2, hovered, false);
@@ -449,6 +455,12 @@ public final class SidePanel {
     }
 
     public List<String> wrap(String words, int w) {
+        // Jeder Absatz fragt in jedem Bild; gerechnet wird je Text und Breite einmal.
+        if (wrapped.size() > 200) wrapped.clear();
+        return wrapped.computeIfAbsent(w + " " + words, key -> breakUp(words, w));
+    }
+
+    private List<String> breakUp(String words, int w) {
         List<String> rows = new ArrayList<>();
         for (String line : words.split("\n")) {
             if (line.isEmpty()) continue;

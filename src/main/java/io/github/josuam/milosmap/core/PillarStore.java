@@ -11,7 +11,6 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.ArrayDeque;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -146,7 +145,7 @@ public final class PillarStore {
                 }
             }
             Files.write(temp, bytes.toByteArray());
-            Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING);
+            SafeFile.replace(temp, file);
             area.dirty = false;
             return true;
         } catch (IOException e) {

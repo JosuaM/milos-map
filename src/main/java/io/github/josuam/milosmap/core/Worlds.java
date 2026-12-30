@@ -4,7 +4,6 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
@@ -89,7 +88,7 @@ public final class Worlds {
         known.forEach((print, n) -> lines.add(print + "\t" + n.map() + "\t" + (n.pinned() ? 1 : 0)));
         Path temp = file().resolveSibling("worlds.txt.tmp");
         Files.write(temp, lines, StandardCharsets.UTF_8);
-        Files.move(temp, file(), StandardCopyOption.REPLACE_EXISTING);
+        SafeFile.replaceDurably(temp, file());
     }
 
     /** The maps of this server that exist, the main map first. */

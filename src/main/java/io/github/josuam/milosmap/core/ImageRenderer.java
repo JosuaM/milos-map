@@ -7,7 +7,6 @@ import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.time.OffsetDateTime;
 import java.util.ArrayDeque;
@@ -208,7 +207,7 @@ public final class ImageRenderer {
             try { Files.deleteIfExists(temp); } catch (IOException ignored) { /* nothing to do */ }
             throw e;
         }
-        Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING);
+        SafeFile.replace(temp, target);
         Path info = target.resolveSibling(target.getFileName().toString().replaceAll("\\.png$", "") + ".json");
         long total = (long) blocksWide * blocksHigh;
         Integer below = Names.belowY(dimension);
@@ -229,7 +228,7 @@ public final class ImageRenderer {
         // Written last and in one step: who finds this file knows that the image next to it is complete.
         Path infoTemp = info.resolveSibling(info.getFileName() + ".tmp");
         Files.writeString(infoTemp, json, StandardCharsets.UTF_8);
-        Files.move(infoTemp, info, StandardCopyOption.REPLACE_EXISTING);
+        SafeFile.replace(infoTemp, info);
         return new Result(target, info, pw, ph, Files.size(target), known.sum());
     }
 
@@ -331,13 +330,19 @@ public final class ImageRenderer {
             byte[] kind = new byte[wide * wide];
             for (int z = 0; z < wide; z++) {
                 for (int x = 0; x < wide; x++) {
-                    int bx = x0 - margin + x, bz = z0 - margin + z, h = ground.height(bx, bz), i = z * wide + x;
+                    int bx = x0 - margin + x, bz = z0 - margin + z, i = z * wide + x, j = Region.index(bx, bz);
+                    Region region = ground.full(bx, bz);
+                    // Höhe und Art mit einem Blick auf die Säule: wie Region#surfaceHeight, das Wasser nur einmal gesucht.
+                    int water = region == null ? -1 : region.waterLayer(j, store.palette);
+                    int h = region == null ? Short.MIN_VALUE : water >= 0 ? region.height[water][j] : region.topHeight(j);
                     heights[i] = h == Short.MIN_VALUE ? Float.NaN : h;
                     if (h == Short.MIN_VALUE) continue;
-                    Region region = ground.full(bx, bz);
-                    int j = Region.index(bx, bz);
+                    if (water >= 0) {
+                        kind[i] = Relief3d.WATER;
+                        continue;
+                    }
                     Palette.Entry lowest = store.palette.get(region.paletteId[Region.LAYERS - 1][j]);
-                    kind[i] = region.waterLayer(j, store.palette) >= 0 ? Relief3d.WATER : lowest != null && lowest.isLeaves() ? Relief3d.LEAVES : Relief3d.SOLID;
+                    kind[i] = lowest != null && lowest.isLeaves() ? Relief3d.LEAVES : Relief3d.SOLID;
                 }
             }
             if (cancelled.getAsBoolean()) return null;
@@ -573,6 +578,7 @@ public final class ImageRenderer {
                     int beside = (bz + 1) * (blocks + 2) + bx + 1;
                     Pillars.Run[] s = stand == null ? null : stand[beside];
                     int skip = s == null || region == null ? 0 : standing(region, Region.index(x0 + bx, z0 + bz), s, ponds[beside], ground.height(x0 + bx, z0 + bz));
+                    if (drawPlain(store.palette, textures, ground, region, x0 + bx, z0 + bz, px, light, x0, z0, skip, k, out, (bz * side + bx) * px, side)) continue;
                     if (!drawBlock(store.palette, textures, ground, region, x0 + bx, z0 + bz, px, 0, px, shadow, shadowLength, light, x0, z0, skip, k)) continue;
                     for (int py = 0; py < px; py++) {
                         for (int q = 0; q < px; q++) out[(bz * px + py) * side + bx * px + q] = argb(k, py * px + q);
@@ -592,6 +598,7 @@ public final class ImageRenderer {
     private static int argb(Scratch k, int p) {
         float alpha = k.pa[p];
         if (alpha <= 0.003f) return 0;
+        if (alpha == 1f) return 0xFF000000 | (clamp(k.pr[p]) << 16) | (clamp(k.pg[p]) << 8) | clamp(k.pb[p]); // der Regelfall, ohne Teilen
         return (Math.min(255, (int) (alpha * 255f + 0.5f)) << 24) | (clamp(k.pr[p] / alpha) << 16) | (clamp(k.pg[p] / alpha) << 8) | clamp(k.pb[p] / alpha);
     }
 
@@ -656,7 +663,12 @@ public final class ImageRenderer {
         final float[] pr, pg, pb, pa;
         /** Ein Stück der Karte am Bildschirm, kein gespeichertes Bild: mit Körnung und gedrehten Böden. */
         boolean map;
-        Scratch(int s) { pr = new float[s * s]; pg = new float[s * s]; pb = new float[s * s]; pa = new float[s * s]; }
+        /** Licht und Schatten einer Zeile ({@link Light#row}). */
+        final float[] light, shade;
+        Scratch(int s) {
+            pr = new float[s * s]; pg = new float[s * s]; pb = new float[s * s]; pa = new float[s * s];
+            light = new float[s]; shade = new float[s];
+        }
     }
 
     private static int clamp(float v) { return v < 0 ? 0 : Math.min(255, (int) (v + 0.5f)); }
@@ -733,6 +745,55 @@ public final class ImageRenderer {
         }
     }
 
+    /** Breite der Kantenstriche in Blöcken bei {@code s} Bildpunkten je Block ({@link Light#light}). */
+    private static float rim(int s) { return s > 1 ? Math.max(1f / s, 0.09f) : 0; }
+
+    /**
+     * Der häufigste Fall eines Kartenstücks: ein einziger, ganz deckender Block ohne Wasser. Dann ist nichts zu mischen, und die
+     * Bildpunkte gehen in einem Durchgang ins Bild ({@code out} ab {@code at}, {@code stride} je Zeile), mit denselben Zahlen wie bei
+     * {@link #drawBlock}. {@code false}: nicht dieser Fall; was dann schon im Bild steht, wird dort ganz überschrieben.
+     */
+    private static boolean drawPlain(Palette palette, Textures textures, Ground terrain, Region region, int bx, int bz, int s, Light light,
+                                     int fromX, int fromZ, int skip, Scratch k, int[] out, int at, int stride) {
+        if (light == null || region == null) return false;
+        int i = Region.index(bx, bz), only = -1;
+        Palette.Entry entry = null;
+        for (int layer = 0; layer < Region.LAYERS; layer++) {
+            int id = region.paletteId[layer][i];
+            if (id == 0 || (skip >> layer & 1) != 0) continue;
+            Palette.Entry here = palette.get(id);
+            if (here == null || Hidden.hides(here.blockName())) continue;
+            if (only >= 0) return false;
+            only = layer;
+            entry = here;
+        }
+        if (only < 0 || entry.isWater()) return false;
+        int h0 = terrain.height(bx, bz);
+        if (h0 == Short.MIN_VALUE) return false;
+        int id = region.paletteId[only][i];
+        int[] tex = k.map ? textures.grainy(id, s) : textures.scaled(id, s);
+        int turn = k.map && turns(entry.blockName()) ? turn(bx, bz) : 0;
+        int tint = Tints.blended(terrain, region, bx, bz, only);
+        float tr = ((tint >> 16) & 255) / 255f, tg = ((tint >> 8) & 255) / 255f, tb = (tint & 255) / 255f;
+        light.at(bx - fromX, bz - fromZ, h0, region.waterLayer(i, palette) >= 0, s > 1);
+        float rim = rim(s);
+        light.columns(s);
+        int step = turn == 0 ? 1 : turn == 1 ? -s : turn == 2 ? -1 : s;
+        for (int py = 0; py < s; py++) {
+            light.row(py, s, rim, k.light, k.shade);
+            int n = turn == 0 ? py * s : turn == 1 ? (s - 1) * s + py : turn == 2 ? (s - 1 - py) * s + s - 1 : s - 1 - py;
+            for (int q = 0, to = at + py * stride; q < s; q++, n += step) {
+                int c = tex[n];
+                if (c >>> 24 != 255) return false; // mit Löchern: der allgemeine Weg
+                float l = k.light[q], d = k.shade[q];
+                out[to + q] = 0xFF000000 | clamp(Light.lit(((c >> 16) & 255) * tr, Light.red(l, d), 255f)) << 16
+                        | clamp(Light.lit(((c >> 8) & 255) * tg, Light.green(l, d), 255f)) << 8
+                        | clamp(Light.lit((c & 255) * tb, Light.blue(l, d), 255f));
+            }
+        }
+        return true;
+    }
+
     /**
      * Computes the pixel rows {@code py0} to {@code py1 - 1} of one block (s pixels wide, premultiplied, into {@code k})
      * and returns whether anything was known there.
@@ -785,12 +846,13 @@ public final class ImageRenderer {
         int h0 = terrain.height(bx, bz);
         if (light != null && h0 != Short.MIN_VALUE) {
             light.at(bx - fromX, bz - fromZ, h0, region.waterLayer(i, palette) >= 0, s > 1);
-            float rim = s > 1 ? Math.max(1f / s, 0.09f) : 0;
+            float rim = rim(s);
+            light.columns(s);
             for (int py = py0; py < py1; py++) {
-                float v = (py + 0.5f) / s;
+                light.row(py, s, rim, k.light, k.shade);
                 for (int q = 0; q < s; q++) {
                     int p = py * s + q;
-                    float u = (q + 0.5f) / s, l = light.light(u, v, rim), d = light.shade(u, v);
+                    float l = k.light[q], d = k.shade[q];
                     float white = 255f * pa[p];
                     pr[p] = Light.lit(pr[p], Light.red(l, d), white);
                     pg[p] = Light.lit(pg[p], Light.green(l, d), white);

@@ -156,7 +156,7 @@ public final class Palette {
         Files.createDirectories(file.getParent());
         Path temp = file.resolveSibling(file.getFileName() + ".tmp");
         Files.writeString(temp, lines.toString(), StandardCharsets.UTF_8);
-        Files.move(temp, file, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        SafeFile.replaceDurably(temp, file);
         unsaved = false;
     }
 

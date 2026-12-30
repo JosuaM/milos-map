@@ -1,5 +1,6 @@
 package io.github.josuam.milosmap;
 
+import io.github.josuam.milosmap.core.SafeFile;
 import io.github.josuam.milosmap.core.Hidden;
 import io.github.josuam.milosmap.core.Light;
 import io.github.josuam.milosmap.core.Camera3d;
@@ -83,7 +84,11 @@ public final class Settings {
     /** Ob die Karte rot zeigt, wo Monster erscheinen können (kein Blocklicht). */
     public static boolean spawnLight() { return "on".equals(option("spawn_light", "off")); }
 
-    public static void spawnLight(boolean on) { if (on != spawnLight()) setOption("spawn_light", on ? "on" : null); }
+    public static void spawnLight(boolean on) {
+        if (on == spawnLight()) return;
+        setOption("spawn_light", on ? "on" : null);
+        if (!on) NightVeil.dropSpawn();
+    }
 
     /** Der Höhenregler ist an deiner Höhe eingerastet. */
     public static boolean followHeight() { return "on".equals(option("height.follow", "off")); }
@@ -283,7 +288,7 @@ public final class Settings {
             try (OutputStream out = Files.newOutputStream(temp)) {
                 p.store(out, "Milo’s Map");
             }
-            Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING);
+            SafeFile.replace(temp, file);
         } catch (IOException e) {
             MilosMapClient.LOG.warn("Could not save settings", e);
         }

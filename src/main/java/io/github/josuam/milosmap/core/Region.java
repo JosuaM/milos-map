@@ -9,7 +9,6 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.zip.Deflater;
 import java.util.zip.DeflaterOutputStream;
@@ -117,7 +116,11 @@ public final class Region {
      */
     public int surfaceHeight(int i, Palette palette) {
         int water = waterLayer(i, palette);
-        if (water >= 0) return height[water][i];
+        return water >= 0 ? height[water][i] : topHeight(i);
+    }
+
+    /** Die Höhe ohne Blick aufs Wasser: die Oberkante des untersten Blocks, {@link Short#MIN_VALUE} ohne Daten. */
+    int topHeight(int i) {
         for (int layer = LAYERS - 1; layer >= 0; layer--) if (paletteId[layer][i] != 0) return height[layer][i];
         return Short.MIN_VALUE;
     }
@@ -181,7 +184,7 @@ public final class Region {
         } finally {
             deflater.end();
         }
-        Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING);
+        SafeFile.replace(temp, target);
     }
 
     /** Schreibt das ganze Feld in einem Stück: Millionen Einzelaufrufe kosten im Spielthread sonst zig Millisekunden. */

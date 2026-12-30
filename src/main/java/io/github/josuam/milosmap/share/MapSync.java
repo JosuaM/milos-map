@@ -335,6 +335,8 @@ final class MapSync {
         stock.forEach((name, chunks) -> { if (chunks.uploading()) inOutbox.put(name, outbox.chunksWaiting(name)); });
         // Asked again: the sender may just have taken a part out of the outbox, and that one has not arrived yet.
         if (!sender.idle()) return;
+        // And a part may just have been refused; the counter is raised before the sender says it is idle.
+        if (sender.refused() + outbox.lost() != trouble) return;
         inOutbox.forEach((name, waiting) -> {
             Reconciler chunks = of(name);
             Set<Long> queued = toSend.getOrDefault(name, new LinkedHashSet<>());

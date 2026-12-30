@@ -3,7 +3,6 @@ package io.github.josuam.milosmap.core;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -125,7 +124,7 @@ public final class ChunkTimes {
                     bytes[i * 4 + 3] = (byte) v;
                 }
                 Files.write(temp, bytes);
-                Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING);
+                SafeFile.replace(temp, file);
             } catch (IOException x) {
                 tile.dirty = true;
             }

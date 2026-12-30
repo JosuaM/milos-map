@@ -414,6 +414,16 @@ public final class XaeroImport {
             Set<Long> claimed, Set<String> unknown) throws IOException {
         long time = modified(file);
         Region region = store.region(LAYER, rx, rz, true);
+        store.hold(region);
+        try {
+            fill(store, times, looks, tints, file, rx, rz, claimed, unknown, region, time);
+        } finally {
+            store.release(region);
+        }
+    }
+
+    private static void fill(MapStore store, ChunkTimes times, Map<String, Look> looks, Map<String, Integer> tints, Path file, int rx, int rz,
+            Set<Long> claimed, Set<String> unknown, Region region, long time) throws IOException {
         int before = region.version;
         Map<Long, Boolean> free = new HashMap<>();
         short[] ids = new short[Region.LAYERS];

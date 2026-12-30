@@ -53,7 +53,7 @@ public final class MapBridge {
 
     /** Blöcke je Bildpunkt einer Kachel bei {@code pixels} Bildschirmpunkten je Block; wie auf der großen Karte. */
     public static int tileLod(double pixels) {
-        return MapScreen.tileLod(pixels);
+        return MapTerrain.tileLod(pixels);
     }
 
     /** Bildpunkte je Block der scharfen Stücke: die nächste Zweierpotenz über der Bildschirmdichte, höchstens 128. */

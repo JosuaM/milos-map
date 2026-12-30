@@ -4,7 +4,6 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Stream;
@@ -64,7 +63,7 @@ public final class Migration {
             if (renamed.equals(text)) return;
             Path temp = options.resolveSibling("options.txt.milosmap");
             Files.writeString(temp, renamed, StandardCharsets.UTF_8);
-            Files.move(temp, options, StandardCopyOption.REPLACE_EXISTING);
+            SafeFile.replace(temp, options);
         } catch (IOException e) {
             failed.add(options + ": " + e);
         }

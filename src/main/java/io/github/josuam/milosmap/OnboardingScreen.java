@@ -90,12 +90,14 @@ public final class OnboardingScreen extends CompatScreen {
     @Override
     protected void drawScreen(GuiGraphicsExtractor g, int mouseX, int mouseY) {
         g.fill(0, 0, width, height, 0xC00E1216);
-        g.centeredText(font, title.getString(), width / 2, height / 2 - 90, WHITE);
-        g.centeredText(font, Component.translatable("milos_map.onboarding.minimap").getString(), width / 2, height / 2 - 28, MUTED);
-        g.centeredText(font, Component.translatable("milos_map.onboarding.keys_hint").getString(), width / 2, height / 2 - 70, MUTED);
         List<String> keys = keyLines();
-        int y = height / 2 - 60;
-        for (String line : keys.subList(0, Math.min(keys.size(), 6))) {
+        int shown = Math.min(keys.size(), 6);
+        // Mehr als drei Tastenzeilen rücken nach oben, statt in den Hinweis zur Mini-Map zu laufen.
+        int y = height / 2 - 30 - Math.max(3, shown) * 10;
+        g.centeredText(font, title.getString(), width / 2, y - 30, WHITE);
+        g.centeredText(font, Component.translatable("milos_map.onboarding.minimap").getString(), width / 2, height / 2 - 28, MUTED);
+        g.centeredText(font, Component.translatable("milos_map.onboarding.keys_hint").getString(), width / 2, y - 10, MUTED);
+        for (String line : keys.subList(0, shown)) {
             g.centeredText(font, line, width / 2, y, line.endsWith("⚠") ? BAD : MUTED);
             y += 10;
         }

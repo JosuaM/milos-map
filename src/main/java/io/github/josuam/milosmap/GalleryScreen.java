@@ -40,6 +40,7 @@ import net.minecraft.network.chat.Component;
  * angesehen wird, liegt als PNG in {@code exports/.web}. Um die Bilder herum scheint die Welt durch.
  */
 public final class GalleryScreen extends CompatScreen {
+    private final Wheel wheel = new Wheel();
     private static final int LIST_WIDTH = 130, INFO_WIDTH = 140, ROW = 34, TOP = 26;
     private static final ExecutorService LOADER = daemon("milosmap-gallery"), THUMBS = daemon("milosmap-thumbs");
 
@@ -59,6 +60,7 @@ public final class GalleryScreen extends CompatScreen {
     private final boolean single;
     private final String heading;
     private List<Path> images = new ArrayList<>();
+    private final Map<Path, Facts> facts = new HashMap<>();
     /** Welche Einträge eigene Screenshots sind (Fotos auf der Karte); alle anderen sind gerenderte Kartenbilder. */
     private final Map<Path, PhotoStore.Photo> shots = new HashMap<>();
     private final Map<Path, GuiImage> thumbs = new HashMap<>();
@@ -228,13 +230,21 @@ public final class GalleryScreen extends CompatScreen {
             // An mehreren Stellen (Marke und eigenes Foto) steht es trotzdem nur einmal; „geteilt“ gewinnt.
             if (Files.isRegularFile(file)) shots.merge(file, photo, (a, b) -> a.local() ? b : a);
         }
+        facts.clear();
         List<Path> result = list(MilosMapClient.exportFolder());
         result.addAll(shots.keySet());
-        result.sort(Comparator.comparingLong((Path p) -> p.toFile().lastModified()).reversed());
+        result.sort(Comparator.comparingLong((Path p) -> facts(p).modified()).reversed());
         return result;
     }
 
-    /** The images in the folder, newest first. */
+    /** Datum und Größe einer Datei: einmal gefragt, nicht in jedem Bild und bei jedem Vergleich. */
+    private record Facts(long modified, long size) {}
+
+    private Facts facts(Path file) {
+        return facts.computeIfAbsent(file, p -> new Facts(p.toFile().lastModified(), p.toFile().length()));
+    }
+
+    /** The images in the folder, unsorted. */
     private static List<Path> list(Path folder) {
         List<Path> result = new ArrayList<>();
         if (!Files.isDirectory(folder)) return result;
@@ -245,7 +255,6 @@ public final class GalleryScreen extends CompatScreen {
         } catch (IOException e) {
             MilosMapClient.LOG.warn("Could not list the images", e);
         }
-        result.sort(Comparator.comparingLong((Path p) -> p.toFile().lastModified()).reversed());
         return result;
     }
 
@@ -467,7 +476,7 @@ public final class GalleryScreen extends CompatScreen {
             g.text(font, Component.translatable(shot != null ? "milos_map.gallery.screenshot" : "milos_map.gallery.rendered"), 36, y + 3,
                     shot != null ? GuiStyle.ACCENT : 0xFF7FD0FF);
             g.text(font, font.plainSubstrByWidth(name, LIST_WIDTH - 40), 36, y + 13, 0xFFFFFFFF);
-            g.text(font, MilosMapClient.clock(image.toFile().lastModified() / 1000), 36, y + 23, 0xFF9FB0C0);
+            g.text(font, MilosMapClient.clock(facts(image).modified() / 1000), 36, y + 23, 0xFF9FB0C0);
         }
         g.disableScissor();
     }
@@ -511,8 +520,8 @@ public final class GalleryScreen extends CompatScreen {
         }
         if (!single && !web) {
             lines.add(Component.translatable("milos_map.gallery.size",
-                    String.format(Locale.ROOT, "%.1f", image.toFile().length() / 1_048_576.0)));
-            lines.add(Component.translatable("milos_map.gallery.created", MilosMapClient.clock(image.toFile().lastModified() / 1000)));
+                    String.format(Locale.ROOT, "%.1f", facts(image).size() / 1_048_576.0)));
+            lines.add(Component.translatable("milos_map.gallery.created", MilosMapClient.clock(facts(image).modified() / 1000)));
         }
         int y = TOP + 6;
         for (Component line : lines) {
@@ -575,7 +584,7 @@ public final class GalleryScreen extends CompatScreen {
     @Override
     public boolean mouseScrolled(double x, double y, double scrollX, double scrollY) {
         if (!full && !single && x < LIST_WIDTH) {
-            scroll = Math.max(0, Math.min(Math.max(0, rows() - 1), scroll - (int) Math.signum(scrollY)));
+            scroll = Math.max(0, Math.min(Math.max(0, rows() - 1), scroll - wheel.steps(scrollY)));
             return true;
         }
         if (picture == null || scrollY == 0) return false;

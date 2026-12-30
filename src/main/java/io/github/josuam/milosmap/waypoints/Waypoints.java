@@ -374,6 +374,19 @@ public final class Waypoints implements Feature {
         });
     }
 
+    /** Wie {@link #send}, aber {@code after} läuft am Ende in jedem Fall: für Knöpfe, die so lange nichts tun. */
+    static void send(JsonObject request, Consumer<JsonObject> done, Runnable after) {
+        error = null;
+        Requests.send(request, answer -> {
+            after.run();
+            done.accept(answer);
+        }, problem -> {
+            after.run();
+            error = problem;
+            say(problem.copy().withStyle(ChatFormatting.RED));
+        });
+    }
+
     static void startMoving(Spot spot) {
         moving = spot;
     }

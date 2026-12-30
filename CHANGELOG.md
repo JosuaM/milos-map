@@ -1,5 +1,17 @@
 # Änderungen
 
+## 0.59.1
+**Fehlerbehebung**
+
+- Nah herangezoomt baut sich die 3D-Karte etwa doppelt so schnell auf.
+- Kein Absturz mehr, wenn die Verbindung zum Server abreißt oder man beim Ziehen mit rechts Esc drückt.
+- Unter Windows kann ein Absturz beim Speichern keine Kartendateien mehr löschen.
+- Beim Teilen über eine wacklige Verbindung geht nichts mehr verloren.
+- Verbietet ein Server die Karte, bleibt sie jetzt auf jedem Weg zu.
+- Textfelder behalten den Fokus, Esc schließt zuerst das Feld, Doppelklick legt nichts mehr doppelt an.
+- Lange Stiftstriche werden nicht mehr abgeschnitten.
+- Kleine Fehler bei Minimap, Fotos, Aufgabenliste, Trackpad-Scrollen, Suche und Weltnamen mit Sonderzeichen behoben.
+
 ## 0.59.0
 **Großes Update**
 

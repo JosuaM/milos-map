@@ -1,5 +1,6 @@
 package io.github.josuam.milosmap;
 
+import io.github.josuam.milosmap.core.SafeFile;
 import io.github.josuam.milosmap.core.MapStore;
 import io.github.josuam.milosmap.core.Palette;
 import io.github.josuam.milosmap.core.XaeroImport;
@@ -10,7 +11,6 @@ import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.Iterator;
@@ -180,6 +180,6 @@ public final class XaeroTables {
     private static void replace(String file, List<String> lines) throws IOException {
         Path temp = root.resolve(file + ".tmp");
         Files.write(temp, lines, StandardCharsets.UTF_8);
-        Files.move(temp, root.resolve(file), StandardCopyOption.REPLACE_EXISTING);
+        SafeFile.replace(temp, root.resolve(file));
     }
 }

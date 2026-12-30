@@ -2,6 +2,7 @@ package io.github.josuam.milosmap;
 
 import java.util.List;
 import io.github.josuam.milosmap.feature.Features;
+import io.github.josuam.milosmap.minimap.MinimapRenderer;
 import io.github.josuam.milosmap.share.core.NetStats;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
@@ -27,6 +28,9 @@ final class Hud {
         if (Settings.network) network(g, mc.font, g.guiWidth());
         Font font = mc.font;
         int y = 4;
+        // Sitzt die Minimap oben links (von Haus aus), beginnen die Zeilen darunter statt darauf.
+        int[] map = MinimapRenderer.covered(g.guiWidth(), g.guiHeight());
+        if (map != null && map[0] < 40 && map[1] < 40) y = map[1] + map[3] + 4;
         if (!Settings.hud || MilosMapClient.store() == null) {
             if (Settings.messung) messung(g, font, y);
             return;

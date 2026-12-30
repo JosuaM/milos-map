@@ -531,16 +531,10 @@ public final class DrawingFeature implements Feature {
             erasing = true;
             erase(view, event.x(), event.y());
         } else {
-            drawing = true;
             drawnOn = view.layer();
             String board = board();
             drawnFor = board.equals(LOCAL) ? null : preview(Points.dimensionOf(drawnOn), board);
-            live = null;
-            pressedAt = System.currentTimeMillis();
-            current.clear();
-            current.add(view.pointed(event.x(), event.y()));
-            wip = null;
-            wipAt = pressedAt;
+            begin(view.pointed(event.x(), event.y()));
         }
         return true;
     }
@@ -561,7 +555,23 @@ public final class DrawingFeature implements Feature {
         if (tool != Tool.PEN && current.size() > 1) current.set(current.size() - 1, to);
         else if (tool != Tool.PEN || Math.hypot(view.screenX(to[0]) - view.screenX(last[0]), view.screenZ(to[1]) - view.screenZ(last[1])) >= 2)
             current.add(to);
+        // Mehr Punkte nimmt der Kartenserver nicht je Strich: hier schließen und am selben Punkt weiterzeichnen.
+        if (tool == Tool.PEN && drawnFor != null && current.size() >= LIVE_MOST) {
+            release();
+            begin(to);
+        }
         grow();
+    }
+
+    /** Ein neuer Strich beginnt an diesem Punkt. */
+    private void begin(double[] at) {
+        drawing = true;
+        live = null;
+        pressedAt = System.currentTimeMillis();
+        current.clear();
+        current.add(at);
+        wip = null;
+        wipAt = pressedAt;
     }
 
     @Override

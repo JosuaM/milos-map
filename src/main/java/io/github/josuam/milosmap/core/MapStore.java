@@ -662,7 +662,7 @@ public final class MapStore {
             synchronized (this) {
                 for (var it = cache.entrySet().iterator(); it.hasNext() && cache.size() > maxTiles; ) {
                     var candidate = it.next();
-                    if (candidate.getKey().equals(newest)) continue;
+                    if (candidate.getKey().equals(newest) || held.contains(candidate.getValue())) continue;
                     if (!candidate.getValue().dirty()) it.remove();
                     else if (oldest == null) oldest = Map.entry(candidate.getKey(), candidate.getValue());
                 }
@@ -672,6 +672,7 @@ public final class MapStore {
             try {
                 r.save(tileFile(dimensionOf(oldest.getKey()), r.rx, r.rz));
             } catch (IOException e) {
+                saveError = e;
                 return; // Cannot be saved: keep it in memory (otherwise the data would be lost) and exceed the limit.
             }
         }
@@ -682,6 +683,22 @@ public final class MapStore {
         int a = key.lastIndexOf('/', b - 1);
         return key.substring(0, a);
     }
+
+    private volatile IOException saveError;
+    /** Kacheln, in die gerade jemand über längere Zeit schreibt (Import): sie werden nicht verdrängt. */
+    private final Set<Region> held = new HashSet<>();
+
+    /** Der letzte Speicherfehler seit der letzten Frage, oder {@code null}. */
+    public IOException takeSaveError() {
+        IOException error = saveError;
+        saveError = null;
+        return error;
+    }
+
+    /** Bis {@link #release} bleibt diese Kachel im Speicher: Sonst läse die Aufnahme eine zweite, und eine ginge verloren. */
+    public synchronized void hold(Region region) { held.add(region); }
+
+    public synchronized void release(Region region) { held.remove(region); }
 
     /** Writes all modified tiles. Returns how many were written. */
     public int saveAll() {
@@ -698,8 +715,8 @@ public final class MapStore {
             try {
                 r.save(tileFile(dimensionOf(e.getKey()), r.rx, r.rz));
                 written++;
-            } catch (IOException ignored) {
-                // Stays dirty; the next pass tries again.
+            } catch (IOException failed) {
+                saveError = failed; // Stays dirty; the next pass tries again.
             }
         }
         return written;

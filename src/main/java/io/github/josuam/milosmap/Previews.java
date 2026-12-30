@@ -1,12 +1,12 @@
 package io.github.josuam.milosmap;
 
+import io.github.josuam.milosmap.core.SafeFile;
 import io.github.josuam.milosmap.core.ImageRenderer;
 import io.github.josuam.milosmap.core.MapStore;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.Iterator;
 import javax.imageio.ImageIO;
 import javax.imageio.ImageReadParam;
@@ -59,7 +59,7 @@ public final class Previews {
             Path temp = Files.createTempFile(preview.getParent(), "preview", ".tmp");
             try {
                 ImageIO.write(small, "png", temp.toFile());
-                Files.move(temp, preview, StandardCopyOption.REPLACE_EXISTING);
+                SafeFile.replace(temp, preview);
             } catch (IOException e) {
                 Files.deleteIfExists(temp); // the other one was faster
             }

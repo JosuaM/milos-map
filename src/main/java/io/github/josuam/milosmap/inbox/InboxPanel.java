@@ -1,21 +1,17 @@
 package io.github.josuam.milosmap.inbox;
 
-import com.google.gson.JsonParser;
-import io.github.josuam.milosmap.photos.PhotoFeature;
-import io.github.josuam.milosmap.Keep;
-import static io.github.josuam.milosmap.SidePanel.GAP;
-import static io.github.josuam.milosmap.SidePanel.PAD;
-import static io.github.josuam.milosmap.SidePanel.ROW;
-
-import net.minecraft.ChatFormatting;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import io.github.josuam.milosmap.MapBridge;
+import com.google.gson.JsonParser;
 import io.github.josuam.milosmap.GuiStyle;
+import io.github.josuam.milosmap.Keep;
+import io.github.josuam.milosmap.MapBridge;
 import io.github.josuam.milosmap.SidePanel;
+import io.github.josuam.milosmap.feature.Cached;
 import io.github.josuam.milosmap.feature.PanelTab;
 import io.github.josuam.milosmap.feature.Requests;
 import io.github.josuam.milosmap.feature.Text;
+import io.github.josuam.milosmap.photos.PhotoFeature;
 import io.github.josuam.milosmap.share.Members;
 import io.github.josuam.milosmap.share.ShareClient;
 import java.time.Instant;
@@ -24,14 +20,19 @@ import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.network.chat.Component;
+import static io.github.josuam.milosmap.SidePanel.GAP;
+import static io.github.josuam.milosmap.SidePanel.PAD;
+import static io.github.josuam.milosmap.SidePanel.ROW;
 
 /**
  * Das Postfach wie ein Mailprogramm über fast den ganzen Schirm: links die Liste, rechts die Nachricht. Eingang, Gesendet, Schreiben, fürs Team „Alle“ (jede Abfrage dort vermerkt der Server, deshalb erst
@@ -221,6 +222,9 @@ public final class InboxPanel extends PanelTab {
         panel.gap(lines * 10 + GAP);
     }
 
+    private final Map<View, Cached<List<Mail.Message>>> found = new EnumMap<>(View.class);
+    private final Cached<List<JsonObject>> matching = new Cached<>();
+
     private static List<Mail.Message> messages(boolean sent) {
         List<JsonObject> objects = Members.objects().of("inbox");
         return sent ? Mail.sent(objects, InboxFeature.me()) : Mail.received(objects, InboxFeature.me());
@@ -236,11 +240,13 @@ public final class InboxPanel extends PanelTab {
         return kind == View.ALL ? all == null ? List.of() : Mail.all(all) : messages(kind == View.SENT);
     }
 
-    /** Was zur Suche passt. */
+    /** Was zur Suche passt. Jeder Platz der Liste fragt in jedem Bild: neu gelesen wird nur nach einer Änderung. */
     private List<Mail.Message> found(View kind) {
-        List<Mail.Message> list = source(kind);
-        if (search.isBlank()) return list;
-        return list.stream().filter(m -> Mail.matches(search, name(m.from()), name(m.to()), m.text())).toList();
+        return found.computeIfAbsent(kind, k -> new Cached<>()).get(() -> {
+            List<Mail.Message> list = source(kind);
+            if (search.isBlank()) return list;
+            return list.stream().filter(m -> Mail.matches(search, name(m.from()), name(m.to()), m.text())).toList();
+        }, Members.objects().revision(), all, all == null ? -1 : all.size(), search, InboxFeature.me()); // "all" wächst beim Laden
     }
 
     private static Mail.Message at(List<Mail.Message> list, int index) {
@@ -500,8 +506,10 @@ public final class InboxPanel extends PanelTab {
     /** Die passenden Empfänger zum Getippten. */
     private List<JsonObject> matches() {
         if (people == null) return List.of();
-        String q = query.strip().toLowerCase(Locale.ROOT);
-        return people.stream().filter(p -> p.get("name").getAsString().toLowerCase(Locale.ROOT).contains(q)).toList();
+        return matching.get(() -> {
+            String q = query.strip().toLowerCase(Locale.ROOT);
+            return people.stream().filter(p -> p.get("name").getAsString().toLowerCase(Locale.ROOT).contains(q)).toList();
+        }, people, query);
     }
 
     private void person(SidePanel panel, int index) {

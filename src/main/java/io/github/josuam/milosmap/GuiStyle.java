@@ -4,6 +4,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.components.AbstractWidget;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 
 /** Minecraft-looking surfaces of the map screen: vanilla buttons and dark panels with a gray rim. */
@@ -21,6 +22,21 @@ public final class GuiStyle {
     public static final int TEAM = 0xFFE0A030;
 
     private GuiStyle() {}
+
+    /** Ob der Punkt im Rechteck liegt (linke und obere Kante dazu, rechte und untere nicht). */
+    static boolean inside(double x, double y, int left, int top, int width, int height) {
+        return x >= left && x < left + width && y >= top && y < top + height;
+    }
+
+    /** Der Wert in den Grenzen; anders als {@code Math.clamp} ohne Fehler, wenn das Fenster so klein ist, dass sie sich kreuzen. */
+    static int clamp(int value, int min, int max) {
+        return Math.max(min, Math.min(max, value));
+    }
+
+    /** Der übersetzte Text als Zeichenkette. */
+    static String text(String key) {
+        return Component.translatable(key).getString();
+    }
 
     /** Der Klickton des Spiels, für alles, was wie ein Knopf wirkt. */
     public static void clickSound() {

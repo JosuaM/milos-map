@@ -26,6 +26,7 @@ public final class ReportScreen extends CompatScreen {
     private List<String> plain = List.of();
     private final List<FormattedCharSequence> wrapped = new ArrayList<>();
     private int scroll;
+    private double wheel;
     private String note = "";
     private Component status;
     private boolean sent;
@@ -124,7 +125,11 @@ public final class ReportScreen extends CompatScreen {
 
     @Override
     public boolean mouseScrolled(double x, double y, double scrollX, double scrollY) {
-        scrollTo(scroll - (int) Math.round(scrollY * 3));
+        // Ein Trackpad meldet viele winzige Bewegungen: gesammelt statt jede auf 0 gerundet.
+        wheel += scrollY * 3;
+        int lines = (int) wheel;
+        wheel -= lines;
+        scrollTo(scroll - lines);
         return true;
     }
 

@@ -38,6 +38,13 @@ final class PackLooks {
 
     private PackLooks() {}
 
+    /** Die Welt ist verlassen: nichts von ihrer Karte festhalten. */
+    static void forget() {
+        store = null;
+        work.clear();
+        pending = null;
+    }
+
     /** Spielthread, jeden Tick. */
     static void tick(Minecraft mc, MapStore now) {
         if (now != store) {

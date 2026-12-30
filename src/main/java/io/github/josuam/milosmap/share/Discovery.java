@@ -211,7 +211,9 @@ public final class Discovery {
             ShareClient.say(Component.translatable("milos_map.discover.already").withStyle(ChatFormatting.RED));
             return 0;
         }
-        if (!authority.matches("[A-Za-z0-9.-]{1,120}(?::[0-9]{1,5})?") || !map.matches("[a-z0-9]{1,24}")) {
+        // Only what was offered here: a chat line of the Minecraft server could run this command with any address.
+        Offer offer = last;
+        if (offer == null || !offer.server().authority().equals(authority) || !offer.map().equals(map)) {
             ShareClient.say(Component.translatable("milos_map.discover.failed").withStyle(ChatFormatting.RED));
             return 0;
         }

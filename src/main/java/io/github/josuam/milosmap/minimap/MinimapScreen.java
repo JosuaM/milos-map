@@ -178,6 +178,8 @@ public final class MinimapScreen extends CompatScreen {
 
     @Override
     public boolean mouseClicked(MouseButtonEvent e, boolean doubleClick) {
+        // Erst die Knöpfe: eine große Karte liegt sonst über der Knopfspalte und schluckt deren Klicks.
+        if (super.mouseClicked(e, doubleClick)) return true;
         if (MinimapSettings.on() && over(e.x(), e.y())) {
             int[] a = area();
             dragging = true;
@@ -185,7 +187,7 @@ public final class MinimapScreen extends CompatScreen {
             grabY = e.y() - a[1];
             return true;
         }
-        return super.mouseClicked(e, doubleClick);
+        return false;
     }
 
     @Override

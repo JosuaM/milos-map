@@ -154,6 +154,10 @@ if (findProperty('insel')) {
 if (hasProperty('alle')) {
     tasks.matching { it.name == 'runClientGameTest' }.configureEach { systemProperty 'milosmap.alle', 'true' }
 }
+// -Pglas: was unter Glasdächern liegt, echt und auf der Karte (test/GlasScene).
+if (hasProperty('glas')) {
+    tasks.matching { it.name == 'runClientGameTest' }.configureEach { systemProperty 'milosmap.glas', 'true' }
+}
 // -Poptik: statt des normalen Tests die Vorher-/Nachher-Bilder der Beleuchtung (test/OptikScene).
 if (hasProperty('optik')) {
     tasks.matching { it.name == 'runClientGameTest' }.configureEach { systemProperty 'milosmap.optik', 'true' }

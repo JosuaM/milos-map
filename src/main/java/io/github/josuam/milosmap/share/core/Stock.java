@@ -1,5 +1,6 @@
 package io.github.josuam.milosmap.share.core;
 
+import io.github.josuam.milosmap.core.SafeFile;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
@@ -7,7 +8,6 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -49,7 +49,7 @@ public final class Stock {
                 }
             }
         }
-        Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING);
+        SafeFile.replace(temporary, file);
     }
 
     /** What the file holds for this world; nothing if it is for another world or damaged. */

@@ -824,6 +824,15 @@ public final class PillarWatcher {
         lastSaid.clear();
     }
 
+    /**
+     * Der Kartenserver hat Säulen fallen lassen: Was zuletzt hinausging, gilt wieder als nicht gesendet, und so lange geht
+     * nichts hinaus. Spielthread.
+     */
+    static void later(int seconds) {
+        unsure();
+        shareAt = System.currentTimeMillis() + Math.clamp(seconds, 1, 6 * 3600) * 1000L;
+    }
+
     /** Doch nicht gesendet. In einer anderen Welt gelten die Orte nicht mehr; dort sind sie weiter als ungesendet vermerkt. */
     private static void again(PillarStore pillars, List<Place> places) {
         if (store == null || store.pillars != pillars) return;
@@ -834,12 +843,15 @@ public final class PillarWatcher {
     static void share(Sender sender, Worlds.World scope) {
         long now = System.currentTimeMillis();
         int open = sender.pillars();
-        if (open == 0 || now < shareAt || store == null) return;
-        shareAt = now + SEND_MS;
+        if (open == 0 || store == null) return;
+        // Eine neue Verbindung (andere Karte, anderer Server) erbt keine Pause der alten: ihr Server sagt es selbst, wenn sie gilt.
         if (open != connection) {
             connection = open;
+            shareAt = 0;
             unsure();
         }
+        if (now < shareAt) return;
+        shareAt = now + SEND_MS;
         boolean caves = sendsInside();
         List<Place> places = new ArrayList<>();
         synchronized (waiting) {
@@ -903,6 +915,7 @@ public final class PillarWatcher {
             JsonObject body = new JsonObject(), message = new JsonObject();
             body.addProperty("d", dim);
             body.add("c", chunks);
+            body.addProperty("antwort", true); // lässt der Kartenserver etwas fallen, sagt er es
             message.add("saeulen", body);
             String text = message.toString();
             Minecraft.getInstance().execute(() -> {

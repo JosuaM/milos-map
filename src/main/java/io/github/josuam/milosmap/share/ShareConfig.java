@@ -1,5 +1,6 @@
 package io.github.josuam.milosmap.share;
 
+import io.github.josuam.milosmap.core.SafeFile;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -10,7 +11,6 @@ import java.io.Writer;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Properties;
@@ -196,7 +196,7 @@ public final class ShareConfig {
             try (Writer out = Files.newBufferedWriter(temporary, StandardCharsets.UTF_8)) {
                 p.store(out, "Milo’s Map, sharing. The line contains the key of the map server: do not pass this file on.");
             }
-            Files.move(temporary, file(), StandardCopyOption.REPLACE_EXISTING);
+            SafeFile.replace(temporary, file());
         } catch (IOException e) {
             MilosMapClient.LOG.warn("Could not save the settings", e);
         }

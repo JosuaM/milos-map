@@ -86,6 +86,9 @@ public final class Sender implements AutoCloseable {
         /** The map server answered a question about which chunks it needs ({@link Reconciler}). */
         default void sync(JsonObject answer) {}
 
+        /** The map server has let block pillars fall (too fast, or its budget for the day is used up): send again later. */
+        default void pillarsLater(int seconds) {}
+
         /** The right the map server confirmed in its welcome: "besitzer", "team" or {@code null} for none. */
         default void rights(String rights) {}
 
@@ -108,6 +111,9 @@ public final class Sender implements AutoCloseable {
 
         /** It could not be sent: it is the next one again. */
         void back(List<Outbox.Item> items);
+
+        /** The map server does not take this part: it is not sent again in this connection, and it does not count as arrived. */
+        void refused(List<Outbox.Item> items);
     }
 
     private volatile Bulk bulk;
@@ -122,6 +128,8 @@ public final class Sender implements AutoCloseable {
     /** The map server answers every ping: this long without a word from it means that the line is dead, even if nobody closed it. */
     private static final long SILENCE_MS = PING_MS + 25_000;
     private static final long FULL_PAUSE_MS = 600_000;
+    /** The map server takes only so many tiles of an old map per ten minutes: asking every two seconds is of no use. */
+    private static final long BULK_PAUSE_MS = 30_000;
     /**
      * How long the map server may stay unreachable before it is told: the way there (and the server itself) drops a line
      * now and then for a few seconds, and that is no reason to alarm anyone. Only the self test shortens it.
@@ -594,6 +602,7 @@ public final class Sender implements AutoCloseable {
         Bulk from = null; // where the flying part came from, if not from the outbox
         long heardAt = System.currentTimeMillis();
         long sentAt = 0, pingAt = System.currentTimeMillis() + PING_MS, notBefore = 0, placeAt = 0;
+        long bulkAt = 0; // an old map that was told to slow down waits by itself: what the player does goes on
         String placed = null;
         try {
             while (running) {
@@ -602,7 +611,7 @@ public final class Sender implements AutoCloseable {
                     List<Outbox.Item> ready = outbox.ready(now, Part.MAX_COLUMNS, pace.background(now));
                     Bulk source = bulk;
                     from = null;
-                    if (ready.isEmpty() && source != null && extended != 0 && pace.background(now)) {
+                    if (ready.isEmpty() && source != null && extended != 0 && now >= bulkAt && pace.background(now)) {
                         ready = source.next(known);
                         from = source;
                     }
@@ -650,6 +659,10 @@ public final class Sender implements AutoCloseable {
                     placeMs = takt;
                     continue;
                 }
+                if (answer.has("saeulenSpaeter")) {
+                    listener.pillarsLater(answer.get("saeulenSpaeter").getAsInt());
+                    continue;
+                }
                 if (answer.has("objektAntwort")) {
                     JsonObject a = answer.getAsJsonObject("objektAntwort");
                     CompletableFuture<JsonObject> waiting = a.has("id") && !a.get("id").isJsonNull() ? asked.remove(a.get("id").getAsInt()) : null;
@@ -693,13 +706,19 @@ public final class Sender implements AutoCloseable {
                     listener.sent(flying.size(), noticed == Long.MAX_VALUE ? -1 : System.currentTimeMillis() - noticed);
                     if (last != State.CONNECTED) report(State.CONNECTED, line.label());
                 } else {
+                    // Something this version does not know is no answer to the part: it stays on its way.
                     String error = text(answer, "fehler");
-                    switch (error == null ? "" : error) {
+                    if (error == null) continue;
+                    switch (error) {
                         case "zu oft" -> {
-                            if (from != null) from.back(flying);
-                            else outbox.putBack(flying);
+                            if (from != null) {
+                                from.back(flying);
+                                bulkAt = System.currentTimeMillis() + BULK_PAUSE_MS;
+                            } else {
+                                outbox.putBack(flying);
+                                notBefore = System.currentTimeMillis() + 2000;
+                            }
                             pace.refused(System.currentTimeMillis());
-                            notBefore = System.currentTimeMillis() + 2000;
                         }
                         case "voll" -> {
                             if (from != null) from.back(flying);
@@ -709,9 +728,9 @@ public final class Sender implements AutoCloseable {
                         }
                         // Sending the same again would be refused again: these columns are dropped.
                         default -> {
-                            if (from != null) from.done(flying);
+                            if (from != null) from.refused(flying);
                             else refused++;
-                            report(State.REFUSED_DATA, String.valueOf(error));
+                            report(State.REFUSED_DATA, error);
                         }
                     }
                 }

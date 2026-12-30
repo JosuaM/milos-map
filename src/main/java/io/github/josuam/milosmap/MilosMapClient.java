@@ -126,7 +126,8 @@ public final class MilosMapClient implements ClientModInitializer {
             KeyMemory.unbindOldDefaults(mc);
         });
         ClientTickEvents.END_CLIENT_TICK.register(MilosMapClient::tick);
-        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> { leaveWorld(); WorldGuard.reset(); });
+        // Das Trennen meldet sich auch vom Netzfaden: abräumen darf nur der Spielfaden, der gerade noch damit arbeiten kann.
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> client.execute(() -> { leaveWorld(); WorldGuard.reset(); }));
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
             if (store != null) store.saveAll();
             if (times != null) times.save();
@@ -405,9 +406,29 @@ public final class MilosMapClient implements ClientModInitializer {
         // Gefragt wird in jedem Tick und bei jedem geladenen Chunk.
         if (!raw.equals(rawKey)) {
             safeKey = raw.replaceAll("[^A-Za-z0-9_.-]", "_");
+            if (raw.startsWith("world_") && !safeKey.equals(raw)) safeKey = ownFolder(safeKey, raw);
             rawKey = raw;
         }
         return safeKey;
+    }
+
+    /**
+     * Welten, deren Namen sich nur in ersetzten Zeichen unterscheiden („Мир“ und „Дом“), teilten sonst einen Ordner. Der Ordner
+     * merkt sich, wem er gehört; die zweite Welt bekommt einen eigenen. Vorhandene Karten bleiben, wo sie sind.
+     */
+    private static String ownFolder(String folder, String raw) {
+        try {
+            Path mark = dataRoot().resolve(folder).resolve("welt.txt");
+            if (!Files.exists(mark)) {
+                Files.createDirectories(mark.getParent());
+                Files.writeString(mark, raw);
+                return folder;
+            }
+            return Files.readString(mark).equals(raw) ? folder : folder + "_" + Integer.toHexString(raw.hashCode());
+        } catch (IOException e) {
+            LOG.warn("Cannot tell whose map folder {} is", folder, e);
+            return folder;
+        }
     }
 
     /** Ob die Aufnahme im letzten Tick lief. Sonst sind ihr vielleicht Änderungen entgangen. */
@@ -492,7 +513,15 @@ public final class MilosMapClient implements ClientModInitializer {
         if (++ticks % SAVE_INTERVAL_TICKS == 0) {
             MapStore s = store;
             ChunkTimes t = times;
-            Thread.ofPlatform().daemon().priority(Thread.MIN_PRIORITY).name("milosmap-save").start(() -> { s.saveAll(); t.save(); });
+            Thread.ofPlatform().daemon().priority(Thread.MIN_PRIORITY).name("milosmap-save").start(() -> {
+                s.saveAll();
+                t.save();
+                IOException failed = s.takeSaveError();
+                if (failed != null) {
+                    LOG.warn("Cannot save the map: {}", failed.toString());
+                    Diagnostics.note("MAP_STORAGE");
+                }
+            });
         }
         MapTextures.pump(200_000L);
         if (ticks % 40 == 0) warmAround(mc);
@@ -513,7 +542,7 @@ public final class MilosMapClient implements ClientModInitializer {
         }
         // Nur auf der Ebene, auf der du stehst: sonst gehören deine Koordinaten nicht zur gezeigten Karte.
         if (Names.dimensionOf(layer).equals(Names.dimensionOf(currentLayer()))) {
-            MapScreen.warmPieces(store, layer, mc.player.getX(), mc.player.getZ());
+            MapTerrain.warmPieces(store, layer, mc.player.getX(), mc.player.getZ());
         }
         MapTextures.warmTextures(store);
     }
@@ -554,6 +583,7 @@ public final class MilosMapClient implements ClientModInitializer {
         if (s != null) lastSaver = Thread.ofPlatform().name("milosmap-save").start(() -> { s.saveAll(); if (t != null) t.save(); });
         times = null;
         Guide.reset();
+        PackLooks.forget();
         store = null;
         scanner = null;
         worldKey = "";

@@ -864,6 +864,40 @@ public final class SelfTest {
             check(box.size() == 10, "and the part is kept");
         }
         try (FakeServer server = new FakeServer(false)) {
+            server.onPart = "{\"etwasNeues\":1}";
+            Outbox box = new Outbox();
+            long now = System.currentTimeMillis();
+            for (int i = 0; i < 10; i++) box.offer(aged(i, now, false));
+            Sender sender = new Sender(server.line(), "test", "w", box, who, listener).start();
+            check(server.part.await(10, TimeUnit.SECONDS), "a part is on its way");
+            Thread.sleep(300);
+            check(sender.refused() == 0 && !sender.idle(), "a message it does not know is no answer to the part");
+            sender.close(2000);
+            check(box.size() == 10, "and the part is kept");
+        }
+        try (FakeServer server = new FakeServer(false)) {
+            server.onPart = "{\"saeulenSpaeter\":60}";
+            AtomicInteger later = new AtomicInteger();
+            Sender.Listener waiting = new Sender.Listener() {
+                @Override
+                public void state(Sender.State state, String detail) {}
+
+                @Override
+                public void sent(int columns, long millis) {}
+
+                @Override
+                public void pillarsLater(int seconds) {
+                    later.set(seconds);
+                }
+            };
+            Outbox box = new Outbox();
+            box.offer(aged(1, System.currentTimeMillis(), false));
+            Sender sender = new Sender(server.line(), "test", "w", box, who, waiting).start();
+            for (int i = 0; i < 200 && later.get() == 0; i++) Thread.sleep(50);
+            check(later.get() == 60 && sender.refused() == 0, "dropped block pillars are asked for again later");
+            sender.close(2000);
+        }
+        try (FakeServer server = new FakeServer(false)) {
             server.welcome = "{\"ok\":true,\"orte\":true}";
             List<Integer> numbers = new ArrayList<>();
             // Sharing switched off and on again: a new sender, and what was said on the old connection is said anew.

@@ -1,5 +1,6 @@
 package io.github.josuam.milosmap;
 
+import io.github.josuam.milosmap.core.SafeFile;
 import io.github.josuam.milosmap.core.Hidden;
 import io.github.josuam.milosmap.share.BlockLooks;
 import io.github.josuam.milosmap.core.MapStore;
@@ -232,7 +233,7 @@ final class PaletteBuilder {
             try (OutputStream out = Files.newOutputStream(temp); PngWriter png = new PngWriter(out, size, size)) {
                 for (int y = 0; y < size; y++) png.writeRow(side, y * size);
             }
-            Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING);
+            SafeFile.replace(temp, target);
             MapTextures.sideStored(store, texture);
         } catch (IOException | RuntimeException e) {
             // Ohne Seitenbild zeigt die Karte dort die Oberseite; das darf den Scan nicht stoppen.
@@ -359,7 +360,7 @@ final class PaletteBuilder {
             try (InputStream in = resource.get().open()) {
                 Path temp = target.resolveSibling(target.getFileName() + ".tmp");
                 Files.copy(in, temp, StandardCopyOption.REPLACE_EXISTING);
-                Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING);
+                SafeFile.replace(temp, target);
             }
         } catch (IOException | RuntimeException ignored) {
             // Eine nicht kopierbare Textur ist unten grau; sie darf den Scan nicht stoppen.
@@ -426,7 +427,7 @@ final class PaletteBuilder {
                 try (OutputStream out = Files.newOutputStream(temp); PngWriter png = new PngWriter(out, size, size)) {
                     for (int y = 0; y < size; y++) png.writeRow(argb, y * size);
                 }
-                Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING);
+                SafeFile.replace(temp, target);
             }
             return texture;
         } catch (IOException | RuntimeException e) {

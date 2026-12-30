@@ -1,5 +1,6 @@
 package io.github.josuam.milosmap.biome;
 
+import io.github.josuam.milosmap.core.SafeFile;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -19,7 +20,6 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.time.Duration;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -278,7 +278,7 @@ public final class Biomes {
                     for (String name : tile.names) out.writeUTF(name);
                     out.write(tile.cells);
                 }
-                Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING);
+                SafeFile.replace(temp, file);
                 tile.dirty = false;
             } catch (IOException e) {
                 MilosMapClient.LOG.warn("Could not keep the biomes: {}", e.toString());

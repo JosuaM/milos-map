@@ -17,6 +17,7 @@ public final class Counts {
     public static final long BUCKET_MS = 300_000;
     /** Ältere Eimer nimmt der Server nicht mehr. */
     private static final long KEEP = 14 * 288;
+    private static final int MOST_TEXT = 300_000;
 
     private static final class Bucket {
         final Map<String, Map<String, Integer>> things = new TreeMap<>();
@@ -68,10 +69,16 @@ public final class Counts {
         runs.forEach((id, buckets) -> {
             JsonArray list = new JsonArray();
             Map<Long, Integer> versions = new TreeMap<>();
+            int size = 0;
             for (var entry : buckets.entrySet()) {
                 if (entry.getValue().version == entry.getValue().sent || entry.getKey() * BUCKET_MS + BUCKET_MS > before
                         || list.size() >= most) continue;
-                list.add(json(entry.getKey(), entry.getValue()));
+                JsonObject bucket = json(entry.getKey(), entry.getValue());
+                // Der Statistikserver nimmt höchstens 400 KB je Anfrage; ein größeres Paket bliebe für immer liegen.
+                int length = bucket.toString().length();
+                if (most != Integer.MAX_VALUE && !list.isEmpty() && size + length > MOST_TEXT) break;
+                size += length;
+                list.add(bucket);
                 versions.put(entry.getKey(), entry.getValue().version);
             }
             if (list.isEmpty()) return;

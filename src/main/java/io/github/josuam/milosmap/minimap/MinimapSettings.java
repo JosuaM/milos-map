@@ -163,6 +163,7 @@ public final class MinimapSettings {
         biome(false);
         light(false);
         clock(false);
+        caves(true);
         size(76);
         roundness(20);
         thickness(3);

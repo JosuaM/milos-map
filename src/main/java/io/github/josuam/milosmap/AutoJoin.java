@@ -86,8 +86,23 @@ public final class AutoJoin {
         return worlds().stream().filter(w -> w.address().equals(target)).map(Server::name).findFirst().orElse(id);
     }
 
-    /** Die eigenen Welten, die zuletzt gespielte zuerst. */
+    private static List<Server> worlds = List.of();
+    private static long worldsAt;
+
+    /**
+     * Die eigenen Welten, die zuletzt gespielte zuerst. Kurz gemerkt: Die Liste liest jede Welt von der Platte, und die
+     * Befehlsvorschläge fragen bei jedem Tastendruck.
+     */
     private static List<Server> worlds() {
+        long now = System.currentTimeMillis();
+        if (now - worldsAt > 5000) {
+            worlds = readWorlds();
+            worldsAt = now;
+        }
+        return worlds;
+    }
+
+    private static List<Server> readWorlds() {
         try {
             var source = Minecraft.getInstance().getLevelSource();
             return source.loadLevelSummaries(source.findLevelCandidates()).join().stream()

@@ -972,6 +972,11 @@ public final class ShareClient {
             public void rights(String right) {
                 Minecraft.getInstance().execute(() -> { if (sender == self[0]) rememberRights(line, right); });
             }
+
+            @Override
+            public void pillarsLater(int seconds) {
+                Minecraft.getInstance().execute(() -> { if (sender == self[0]) PillarWatcher.later(seconds); });
+            }
         });
         self[0].positions(ShareConfig.position);
         sender = self[0];

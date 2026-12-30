@@ -113,7 +113,9 @@ final class ReliefPainter {
         int[] argb = image.argb();
         for (int i = 0; i < from.length; i++) {
             int c = argb[i], a = c >>> 24;
-            from[i] = a == 0 ? 0 : a << 24 | (c & 255) * a / 255 << 16 | (c >> 8 & 255) * a / 255 << 8 | (c >> 16 & 255) * a / 255;
+            // Fast alles ist deckend: dann nur Rot und Blau tauschen, ohne zu rechnen.
+            from[i] = a == 255 ? c & 0xFF00FF00 | (c & 255) << 16 | c >> 16 & 255
+                    : a == 0 ? 0 : a << 24 | (c & 255) * a / 255 << 16 | (c >> 8 & 255) * a / 255 << 8 | (c >> 16 & 255) * a / 255;
         }
         out.put(from);
         for (int l = 1; l < levels; l++) {

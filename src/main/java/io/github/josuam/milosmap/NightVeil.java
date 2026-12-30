@@ -131,6 +131,16 @@ final class NightVeil {
         }
     }
 
+    /** Die Anzeige der Spawn-Stellen ist aus: ihre Bilder (1 MB je Kachel) werden frei. */
+    static void dropSpawn() {
+        ENTRIES.entrySet().removeIf(entry -> {
+            Entry e = entry.getValue();
+            if (!entry.getKey().endsWith("/spawn")) return false;
+            if (e.image != null) e.image.close();
+            return true;
+        });
+    }
+
     static void clear() {
         generation++;
         for (Entry e : ENTRIES.values()) if (e.image != null) e.image.close();

@@ -408,8 +408,15 @@ public final class PhotoFeature implements Feature {
         if (mark.own != null) menu.danger("photo_delete", Component.translatable(T + "menu.delete"), () -> remove(mark.own));
         else if (deletable(mark.object)) {
             menu.danger("photo_delete", Component.translatable(T + "menu.delete"),
-                    () -> Requests.send(Requests.request("loeschen", "foto", mark.object), answer -> {}, PhotoFeature::problem));
+                    () -> Requests.send(Requests.request("loeschen", "foto", mark.object), answer -> removeShared(mark.object), PhotoFeature::problem));
         }
+    }
+
+    /** Auf dem Server gelöscht: die eigene Ablage des geteilten Fotos geht mit, sonst stünde es gleich wieder da. */
+    private static void removeShared(JsonObject object) {
+        if (store() == null || !object.has("id")) return;
+        String id = object.get("id").getAsString();
+        for (PhotoStore.Photo photo : List.copyOf(store().all())) if (id.equals(photo.remote())) remove(photo);
     }
 
     private static void remove(PhotoStore.Photo photo) {

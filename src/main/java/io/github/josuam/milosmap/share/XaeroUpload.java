@@ -68,6 +68,8 @@ public final class XaeroUpload implements Sender.Bulk {
     private final Map<String, BlockLooks.Look> looks = new HashMap<>();
     private final BlockLooks blockLooks = new BlockLooks();
     private volatile int sent;
+    /** Der Kartenserver hat etwas nicht genommen: Der Auftrag bleibt offen und wird in einer späteren Verbindung wiederholt. */
+    private volatile boolean incomplete;
 
     private XaeroUpload(Sender sender, MapStore store) {
         this.sender = sender;
@@ -204,7 +206,7 @@ public final class XaeroUpload implements Sender.Bulk {
             Thread.sleep(500);
         }
         try {
-            Files.deleteIfExists(store.root().resolve(WANTED));
+            if (!incomplete) Files.deleteIfExists(store.root().resolve(WANTED));
         } catch (IOException e) {
             MilosMapClient.LOG.warn("Could not clear the pending Xaero upload", e);
         }
@@ -359,18 +361,35 @@ public final class XaeroUpload implements Sender.Bulk {
 
     @Override
     public void done(List<Outbox.Item> items) {
+        chunksPerRegion(items).forEach((region, confirmed) -> {
+            sent += confirmed.size();
+            settle(region, confirmed.size());
+        });
+    }
+
+    @Override
+    public void refused(List<Outbox.Item> items) {
+        incomplete = true;
+        chunksPerRegion(items).forEach((region, lost) -> {
+            marks.remove(region); // nicht als hochgeladen merken
+            settle(region, lost.size());
+        });
+    }
+
+    private static Map<String, Set<Long>> chunksPerRegion(List<Outbox.Item> items) {
         Map<String, Set<Long>> perRegion = new HashMap<>();
         for (Outbox.Item item : items) {
             perRegion.computeIfAbsent((item.x() >> 9) + "_" + (item.z() >> 9), k -> new HashSet<>())
                     .add((long) (item.x() >> 4) << 32 | (item.z() >> 4) & 0xFFFFFFFFL);
         }
-        perRegion.forEach((region, confirmed) -> {
-            sent += confirmed.size();
-            if (open.computeIfPresent(region, (k, left) -> left - confirmed.size() > 0 ? left - confirmed.size() : null) == null) {
-                String mark = marks.remove(region);
-                if (mark != null) remember(mark);
-            }
-        });
+        return perRegion;
+    }
+
+    private void settle(String region, int answered) {
+        if (open.computeIfPresent(region, (k, left) -> left - answered > 0 ? left - answered : null) == null) {
+            String mark = marks.remove(region);
+            if (mark != null) remember(mark);
+        }
     }
 
     @Override

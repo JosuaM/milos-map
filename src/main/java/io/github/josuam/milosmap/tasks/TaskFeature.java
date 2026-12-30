@@ -37,6 +37,7 @@ import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
@@ -519,7 +520,8 @@ public final class TaskFeature implements Feature {
     public void hud(GuiGraphicsExtractor g) {
         Minecraft mc = Minecraft.getInstance();
         String side = pinned();
-        if (side.equals("off") || Members.role() == null || mc.gui.screen() != null || open().isEmpty()) return;
+        if (side.equals("off") || Members.role() == null || mc.gui.screen() != null && !(mc.gui.screen() instanceof ChatScreen)
+                || open().isEmpty()) return;
         int height = pinnedHeight();
         int screenWidth = mc.getWindow().getGuiScaledWidth(), screenHeight = mc.getWindow().getGuiScaledHeight();
         int x = switch (side) {

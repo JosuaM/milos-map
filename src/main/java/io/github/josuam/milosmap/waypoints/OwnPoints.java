@@ -1,5 +1,6 @@
 package io.github.josuam.milosmap.waypoints;
 
+import io.github.josuam.milosmap.core.SafeFile;
 import com.google.gson.Gson;
 import com.google.gson.JsonParseException;
 import java.io.IOException;
@@ -264,6 +265,6 @@ public final class OwnPoints {
         Files.createDirectories(file.getParent());
         Path temp = file.resolveSibling(FILE + ".tmp");
         Files.writeString(temp, new Gson().toJson(new Saved(points, sets, history)), StandardCharsets.UTF_8);
-        Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING);
+        SafeFile.replace(temp, file);
     }
 }

@@ -8,7 +8,6 @@ import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.zip.Deflater;
 import java.util.zip.DeflaterOutputStream;
 import java.util.zip.InflaterInputStream;
@@ -77,6 +76,6 @@ public final class ImageCache {
         } finally {
             deflater.end();
         }
-        Files.move(temp, file, StandardCopyOption.REPLACE_EXISTING);
+        SafeFile.replace(temp, file);
     }
 }

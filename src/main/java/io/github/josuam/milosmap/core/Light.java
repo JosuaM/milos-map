@@ -544,6 +544,55 @@ public final class Light {
         return (top + (bottom - top) * b) * darkest * (1 - NEAR_SHADE * near) * (water ? 0.6f : 1);
     }
 
+    /** Je Spalte eines Blocks: Grundhelligkeit, Ecken und Schatten am oberen Rand und der Unterschied zum unteren ({@link #columns}). */
+    private float[] columns = new float[0];
+
+    /** Rechnet einmal je Block vor, was in {@link #light} und {@link #shade} nur von der Spalte abhängt, für {@code s} Bildpunkte je Zeile. */
+    void columns(int s) {
+        if (window != null) return;
+        if (columns.length < 6 * s) columns = new float[6 * s];
+        float[] c = columns;
+        for (int q = 0; q < s; q++) {
+            float u = (q + 0.5f) / s, a = clamp((u - 0.25f) * 2, 0, 1);
+            float top = c00 + (c10 - c00) * u, bottom = c01 + (c11 - c01) * u;
+            c[q] = top;
+            c[s + q] = bottom - top;
+            top = a00 + (a10 - a00) * u;
+            bottom = a01 + (a11 - a01) * u;
+            c[2 * s + q] = top;
+            c[3 * s + q] = bottom - top;
+            top = s00 + (s10 - s00) * a;
+            bottom = s01 + (s11 - s01) * a;
+            c[4 * s + q] = top;
+            c[5 * s + q] = bottom - top;
+        }
+    }
+
+    /**
+     * {@link #light} und {@link #shade} für die Zeile {@code py} von {@code s} Bildpunkten, Bit für Bit dieselben Zahlen: nah herangezoomt
+     * ohne Fragen je Punkt. Vorher {@link #columns}.
+     */
+    void row(int py, int s, float rim, float[] light, float[] shade) {
+        float v = (py + 0.5f) / s;
+        if (window != null || !water && rim > 0 && near < 1) { // Kanten und Fuß hängen an jedem Punkt
+            for (int q = 0; q < s; q++) {
+                float u = (q + 0.5f) / s;
+                light[q] = light(u, v, rim);
+                shade[q] = shade(u, v);
+            }
+            return;
+        }
+        float[] c = columns;
+        if (water || rim <= 0 || even) Arrays.fill(light, 0, s, base);
+        else for (int q = 0; q < s; q++) light[q] = c[q] + c[s + q] * v;
+        if (!water && rim > 0 && corner) {
+            float strength = near * NEAR_CORNER;
+            for (int q = 0; q < s; q++) light[q] *= 1 - strength * (1 - (c[2 * s + q] + c[3 * s + q] * v));
+        }
+        float b = clamp((v - 0.25f) * 2, 0, 1), close = 1 - NEAR_SHADE * near, wet = water ? 0.6f : 1;
+        for (int q = 0; q < s; q++) shade[q] = (c[4 * s + q] + c[5 * s + q] * b) * darkest * close * wet;
+    }
+
     /** Die Anteile für Rot, Grün und Blau: Licht leicht warm, Schatten leicht bläulich. */
     public static float red(float light, float shade) { return (light + Math.max(0, light - 1) * 0.15f) * (1 - shade * 1.12f); }
 

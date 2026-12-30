@@ -1,11 +1,13 @@
 package io.github.josuam.milosmap.stats;
 
-import io.github.josuam.milosmap.Keep;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import io.github.josuam.milosmap.CompatScreen;
 import io.github.josuam.milosmap.GuiStyle;
+import io.github.josuam.milosmap.Wheel;
+import io.github.josuam.milosmap.Keep;
+import io.github.josuam.milosmap.feature.Cached;
 import io.github.josuam.milosmap.feature.Text;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -25,8 +27,8 @@ import net.minecraft.client.gui.components.PlayerFaceExtractor;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.resources.Identifier;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.ResolvableProfile;
 import net.minecraft.world.phys.BlockHitResult;
@@ -34,6 +36,7 @@ import net.minecraft.world.phys.HitResult;
 
 /** {@code /mapstats}: Ranglisten, Profile mit Vergleich, Events und was gemeldet werden soll. */
 final class StatsScreen extends CompatScreen {
+    private final Wheel wheel = new Wheel();
     private enum Tab { RANKS, PROFILE, EVENTS, WATCH }
 
     private static final int ROW = 18, TOP = 62, BOTTOM = 30;
@@ -183,7 +186,14 @@ final class StatsScreen extends CompatScreen {
     private record Target(Identifier id, String name) {}
 
     /** Alles, was zur gewählten Art passt und das Getippte in ID oder Namen enthält; Anfangstreffer zuerst. */
+    private final Cached<List<Target>> matching = new Cached<>();
+
     private List<Target> targets(String typed) {
+        return matching.get(() -> search(typed), typed, kind);
+    }
+
+    /** Geht alle Blöcke, Dinge oder Tiere samt Übersetzung durch: nur, wenn sich Text oder Art ändern. */
+    private List<Target> search(String typed) {
         String query = typed.strip().toLowerCase(Locale.ROOT);
         if (query.startsWith("minecraft:")) query = query.substring(10);
         if (query.isEmpty()) return List.of();
@@ -572,7 +582,7 @@ final class StatsScreen extends CompatScreen {
 
     @Override
     public boolean mouseScrolled(double x, double y, double scrollX, double scrollY) {
-        scrollTo(scroll - (int) Math.signum(scrollY) * 3);
+        scrollTo(scroll - wheel.steps(scrollY) * 3);
         return true;
     }
 

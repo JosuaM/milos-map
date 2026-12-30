@@ -1,5 +1,6 @@
 package io.github.josuam.milosmap.friends;
 
+import io.github.josuam.milosmap.ServerRules;
 import io.github.josuam.milosmap.Settings;
 import io.github.josuam.milosmap.SharedMap;
 import io.github.josuam.milosmap.SidePanel;
@@ -56,7 +57,7 @@ public final class FriendsFeature implements Feature {
 
     @Override
     public void draw(GuiGraphicsExtractor g, MapView view, int mouseX, int mouseY) {
-        if (!available() || !shown()) return;
+        if (!available() || !shown() || ServerRules.blocked(ServerRules.Block.PLAYERS)) return;
         Minecraft mc = Minecraft.getInstance();
         if (mc.getConnection() == null || mc.player == null) return;
         // Wer schon als Mitglied auf der Karte steht, erscheint nicht zweimal.

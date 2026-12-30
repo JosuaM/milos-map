@@ -41,6 +41,8 @@ public final class WaypointPanel extends PanelTab {
     private static final List<String> VISIBILITIES = List.of("oeffentlich", "geschuetzt", "teamintern");
     /** Die Auswahl „Geteilt“, solange der Kartenserver noch kein solches Set hat. */
     private static final String SHARED_NEW = "shared:new";
+    /** Eine Anfrage zum Speichern läuft: Speichern wartet auf die Antwort, sonst entsteht der Punkt doppelt. */
+    private boolean sending;
 
     /** Was gerade bearbeitet wird. */
     private static final class Form {
@@ -263,12 +265,13 @@ public final class WaypointPanel extends PanelTab {
             });
             panel.team();
             panel.button("wp_add_set", "people", "milosmap_waypoints.add_set", () -> {
-                if (newSet.isBlank()) return;
+                if (newSet.isBlank() || sending) return;
+                sending = true; // ein zweiter Klick vor der Antwort legte das Set doppelt an
                 Waypoints.send(Points.createGroup(newSet.trim(), VISIBILITIES.get(newVisibility), Members.world()), answer -> {
                     newSet = "";
                     creating = false;
                     panel.rebuild();
-                });
+                }, () -> sending = false);
             });
             panel.team();
         }
@@ -735,6 +738,7 @@ public final class WaypointPanel extends PanelTab {
 
     private void save(SidePanel panel) {
         Form form = this.form;
+        if (sending) return;
         Integer x = number(form.x), z = number(form.z), y = number(form.y);
         if (x == null || z == null || y == null && !form.y.isBlank()) {
             Waypoints.error = Component.translatable("milosmap_waypoints.error.numbers");
@@ -751,8 +755,10 @@ public final class WaypointPanel extends PanelTab {
         if (form.spot == null) {
             if (!SHARED_NEW.equals(form.set)) create(panel, form.set, title, pos, color);
             else {
+                sending = true;
                 Waypoints.send(Points.createGroup(SidePanel.text("milosmap_waypoints.shared_set"), "geschuetzt", Members.world()),
-                        answer -> create(panel, answer.getAsJsonObject("objekt").get("id").getAsString(), title, pos, color));
+                        answer -> create(panel, answer.getAsJsonObject("objekt").get("id").getAsString(), title, pos, color),
+                        () -> sending = false);
             }
             return;
         }
@@ -770,7 +776,10 @@ public final class WaypointPanel extends PanelTab {
         }
         if (!form.members.strip().equals(Places.members(point.id()))) data.addProperty("mitglieder", form.members.strip());
         if (data.size() == 0) close(panel);
-        else Waypoints.send(Points.change("waypoint", point.id(), point.rev(), data), answer -> close(panel));
+        else {
+            sending = true;
+            Waypoints.send(Points.change("waypoint", point.id(), point.rev(), data), answer -> close(panel), () -> sending = false);
+        }
     }
 
     private void saveOwn(SidePanel panel, int x, Integer height, int z) {
@@ -799,10 +808,11 @@ public final class WaypointPanel extends PanelTab {
         if (form == null) return;
         JsonObject request = Points.createPoint(group, title, form.dimension, pos, color, form.icon);
         if (!form.members.isBlank()) request.getAsJsonObject("daten").addProperty("mitglieder", form.members.strip());
+        sending = true;
         Waypoints.send(request, answer -> {
             Keep.put("wp.new", "");
             open.add(group);
             close(panel);
-        });
+        }, () -> sending = false);
     }
 }

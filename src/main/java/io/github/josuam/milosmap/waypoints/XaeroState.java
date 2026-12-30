@@ -1,11 +1,11 @@
 package io.github.josuam.milosmap.waypoints;
 
+import io.github.josuam.milosmap.core.SafeFile;
 import com.google.gson.Gson;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -69,6 +69,6 @@ public final class XaeroState {
     public void save(Path file) throws IOException {
         Path half = file.resolveSibling(file.getFileName() + ".tmp");
         Files.writeString(half, new Gson().toJson(this), StandardCharsets.UTF_8);
-        Files.move(half, file, StandardCopyOption.REPLACE_EXISTING);
+        SafeFile.replace(half, file);
     }
 }
