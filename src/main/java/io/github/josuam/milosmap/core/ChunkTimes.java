@@ -42,6 +42,14 @@ public final class ChunkTimes {
         }
     }
 
+    /** Der Chunk gilt wieder als nie gesehen. */
+    void forget(String layer, int cx, int cz) {
+        int rx = Math.floorDiv(cx, SIDE), rz = Math.floorDiv(cz, SIDE);
+        Tile tile = tiles.computeIfAbsent(key(layer, rx, rz), k -> load(k, layer, rx, rz, null));
+        tile.seconds[slot(cx, cz)] = 0;
+        tile.dirty = true;
+    }
+
     /** When the chunk was last seen; 0 if never. May read a file, so not for the game thread in bulk. */
     public int seconds(String layer, int cx, int cz) {
         int rx = Math.floorDiv(cx, SIDE), rz = Math.floorDiv(cz, SIDE);

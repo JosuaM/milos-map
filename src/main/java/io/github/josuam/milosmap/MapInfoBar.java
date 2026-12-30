@@ -122,7 +122,8 @@ final class MapInfoBar {
         var font = screen.font();
         Minecraft mc = Minecraft.getInstance();
         boolean onMap = !panel.contains(mx, my) && !screen.search().contains(mx, my);
-        double[] at = screen.pointed(mx, my);
+        // Mit der genauen Mausposition: dieselbe, mit der ein Klick rechnet.
+        double[] at = screen.pointed(mc.mouseHandler.getScaledXPos(mc.getWindow()), mc.mouseHandler.getScaledYPos(mc.getWindow()));
         int blockX = (int) Math.floor(at[0]), blockZ = (int) Math.floor(at[1]);
         if ((mx <= 0 && my <= 0 || !onMap) && mc.player != null) {
             blockX = mc.player.getBlockX();

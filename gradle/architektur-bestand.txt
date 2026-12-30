@@ -1,0 +1,105 @@
+# Bestand für architektur.gradle. Nur kleiner machen: aufgeteilte oder verschobene Klassen hier streichen.
+# wurzel <Klasse>: liegt von früher im Wurzelpaket. gross <Datei> <Grenze in Zeilen>
+wurzel AutoJoin
+wurzel AutoJoinScreen
+wurzel BiomeColors
+wurzel BiomeLayer
+wurzel BlockModels
+wurzel BlockTextureStore
+wurzel ChunkScanner
+wurzel Compat
+wurzel CompatScreen
+wurzel EnableScreen
+wurzel EntityModels
+wurzel EtappeSelfTest
+wurzel GalleryScreen
+wurzel GpuImage
+wurzel GuiImage
+wurzel GuiStyle
+wurzel Guide
+wurzel HeightFollow
+wurzel Hud
+wurzel Icons
+wurzel ImageAge
+wurzel ImageExport
+wurzel ImageThreads
+wurzel Keep
+wurzel KeptTileImages
+wurzel KeyMemory
+wurzel LayerBar
+wurzel MapBridge
+wurzel MapContextMenu
+wurzel MapInfoBar
+wurzel MapLayers
+wurzel MapOverlays
+wurzel MapPictures
+wurzel MapRail
+wurzel MapScreen
+wurzel MapSelection
+wurzel MapTerrain
+wurzel MapTextures
+wurzel MapTiles
+wurzel MapViewport
+wurzel Messung
+wurzel MilosMapClient
+wurzel ModLanguage
+wurzel ModelExport
+wurzel NightVeil
+wurzel OnboardingScreen
+wurzel OverviewImages
+wurzel PackLooks
+wurzel PaletteBuilder
+wurzel PictureViewScreen
+wurzel PieceImages
+wurzel PillarLooks
+wurzel PlayerMarks
+wurzel Previews
+wurzel Quads
+wurzel ReliefPainter
+wurzel ServerRules
+wurzel Settings
+wurzel SharedAssets
+wurzel SharedDownloads
+wurzel SharedLayer
+wurzel SharedLine
+wurzel SharedMap
+wurzel SharedPalette
+wurzel SharedSession
+wurzel SharedSources
+wurzel SharedTiles
+wurzel SidePanel
+wurzel TileImages
+wurzel WebGallery
+wurzel Wheel
+wurzel WorldFolder
+wurzel WorldGuard
+wurzel XaeroTables
+wurzel XaeroTransfer
+gross ChunkScanner.java 800
+gross GalleryScreen.java 700
+gross MapScreen.java 900
+gross MilosMapClient.java 700
+gross PaletteBuilder.java 800
+gross SidePanel.java 700
+gross biome/Biomes.java 600
+gross core/ImageRenderer.java 1000
+gross core/Light.java 700
+gross core/MapStore.java 900
+gross core/PillarMesh.java 700
+gross core/PillarStore.java 700
+gross core/Pillars.java 800
+gross core/SelfTest.java 1100
+gross core/XaeroImport.java 900
+gross drawing/DrawingFeature.java 1000
+gross inbox/InboxPanel.java 800
+gross panel/AdminPanel.java 800
+gross photos/PhotoFeature.java 700
+gross search/MapSearch.java 800
+gross share/core/SelfTest.java 1100
+gross share/core/Sender.java 900
+gross stats/StatsFeature.java 600
+gross stats/StatsScreen.java 700
+gross tasks/TaskFeature.java 700
+gross tasks/TaskPanel.java 700
+gross waypoints/WaypointPanel.java 900
+gross waypoints/Waypoints.java 900

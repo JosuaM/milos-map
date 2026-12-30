@@ -345,6 +345,37 @@ public final class PillarStore {
         area.dirty = true;
     }
 
+    /** Nimmt alle Räume und Höhlen heraus, die nur aus Xaeros Karte stammen (Reparatur eines Imports). */
+    void dropImported() {
+        Path folder = root.resolve("eigene").resolve("overworld");
+        if (!Files.isDirectory(folder)) return;
+        java.util.List<String> names;
+        try (var files = Files.list(folder)) {
+            names = files.map(f -> f.getFileName().toString()).filter(f -> f.matches("-?\\d+_-?\\d+\\.bin")).toList();
+        } catch (IOException e) {
+            return;
+        }
+        for (String name : names) {
+            String key = "eigene/overworld/" + name.substring(0, name.length() - 4);
+            String[] corner = name.substring(0, name.length() - 4).split("_");
+            java.util.List<Integer> gone = new java.util.ArrayList<>();
+            synchronized (this) {
+                Area area = area(key, false);
+                if (area == null) continue;
+                for (int at = 0; at < 64; at++) {
+                    if (!area.imported[at]) continue;
+                    area.packed[1][at] = null;
+                    area.unsent[1][at] = false;
+                    area.imported[at] = false;
+                    stale(key + "/1/" + at);
+                    gone.add(at);
+                }
+                if (!gone.isEmpty()) write(key, area);
+            }
+            for (int at : gone) store.pillarsChanged("overworld", Integer.parseInt(corner[0]) * CHUNKS + (at & 7), Integer.parseInt(corner[1]) * CHUNKS + (at >> 3));
+        }
+    }
+
     // ----- Vom Kartenserver -----------------------------------------------------------------------------------------------------
 
     /** Eine andere Karte hat andere Säulen. Nur unter der Sperre. */

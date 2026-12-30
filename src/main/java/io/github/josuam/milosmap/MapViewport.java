@@ -204,7 +204,21 @@ final class MapViewport {
     }
 
     /** Auf welchen Block diese Stelle des Schirms zeigt; nah herangezoomt neigt sich, was hoch ist, über seine Nachbarn. */
-    double[] pointed(double mouseX, double mouseY) { return CAMERA.pointed(blockX(mouseX), blockZ(mouseY)); }
+    double[] pointed(double mouseX, double mouseY) {
+        var window = Minecraft.getInstance().getWindow();
+        return CAMERA.pointed(blockX(drawn(mouseX, window.getWidth(), window.getGuiScaledWidth())),
+                blockZ(drawn(mouseY, window.getHeight(), window.getGuiScaledHeight())));
+    }
+
+    /**
+     * Die Mausposition in den Punkten, in denen gezeichnet wird, in der Mitte ihres Bildpunkts. Minecraft rundet die Oberflächengröße
+     * auf und teilt die Maus danach: Ist das Fenster nicht durch die Oberflächengröße teilbar, läuft sie zum Rand hin um bis zu einen
+     * Oberflächenpunkt davon, und ein Klick träfe den Nachbarblock.
+     */
+    private static double drawn(double mouse, int pixels, int gui) {
+        double scale = windowScale();
+        return mouse * (pixels / scale) / gui + 0.5 / scale;
+    }
 
     /** Dasselbe als ganzer Block. */
     int[] pointedBlock(double mouseX, double mouseY) {

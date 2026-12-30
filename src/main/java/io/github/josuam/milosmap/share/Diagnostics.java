@@ -21,6 +21,7 @@ import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 
+/** Sammelt die letzten Ereignisse der Mod und schickt sie auf Knopfdruck als technischen Fehlerbericht. */
 public final class Diagnostics {
     private static final String HOST = "api.cc-insel.de";
     private static final java.net.URI OPEN = java.net.URI.create("https://" + HOST + "/s26/fehlerbericht");

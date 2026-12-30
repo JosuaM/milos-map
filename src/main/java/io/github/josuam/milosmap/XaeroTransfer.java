@@ -54,6 +54,11 @@ final class XaeroTransfer {
     /** Wer früher importiert hat, bekommt still nachgereicht, was es damals nicht oder nicht ganz gab: Biome und Höhenschichten. */
     static void catchUpXaero(MapStore s) {
         if (s != MilosMapClient.store()) return;
+        if (XaeroImport.repairNeeded(s)) {
+            chat(MilosMapClient.prefixed(Component.translatable("milos_map.xaero.repair")));
+            startXaeroImport();
+            return;
+        }
         boolean biomes = XaeroImport.biomesMissing(s);
         boolean heights = XaeroCaves.missing(s) && XaeroTables.ready(s) && !ServerRules.caveBlocked(false);
         if (!biomes && !heights) return;
@@ -100,10 +105,15 @@ final class XaeroTransfer {
         renderCancelled = false;
         renderFailed = false;
         renderProgress = 0;
-        renderStatus = Component.translatable("milos_map.status.starting");
+        renderStatus = Component.translatable("milos_map.xaero.starting");
         Thread.ofPlatform().daemon().priority(Thread.MIN_PRIORITY).name("milosmap-xaero").start(() -> {
             try {
                 s.saveAll();
+                if (XaeroImport.repairNeeded(s)) {
+                    int gone = XaeroImport.repair(s, t);
+                    LOG.info("Xaero import repaired: {} chunks taken out again", gone);
+                    MapTextures.discardAll();
+                }
                 XaeroImport.Result result = XaeroImport.run(game, profiles, s, t, new XaeroImport.Listener() {
                         @Override public void report(int done, int total, String text) {
                             renderProgress = total == 0 ? 0 : done / (double) total;
@@ -124,8 +134,9 @@ final class XaeroTransfer {
                     Minecraft.getInstance().execute(PillarWatcher::imported);
                 }
                 if (!renderCancelled && MilosMapClient.store() == s) takeXaeroBiomes(s, profiles, () -> renderCancelled || MilosMapClient.store() != s);
-                renderStatus = caves == 0 ? Component.translatable("milos_map.xaero.done", result.chunks())
-                        : Component.translatable("milos_map.xaero.done_caves", result.chunks(), caves);
+                renderStatus = caves > 0 ? Component.translatable("milos_map.xaero.done_caves", result.chunks(), caves)
+                        : result.chunks() > 0 ? Component.translatable("milos_map.xaero.done", result.chunks())
+                        : Component.translatable("milos_map.xaero.done_nothing");
                 MapTextures.discardAll();
                 // Verbunden: was aus Xaero stammt und auf der gemeinsamen Karte fehlt, geht auch dorthin.
                 if (!renderCancelled && MilosMapClient.store() == s) Minecraft.getInstance().execute(() -> XaeroUpload.afterImport(s, profiles));

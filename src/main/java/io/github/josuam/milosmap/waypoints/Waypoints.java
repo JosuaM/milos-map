@@ -611,8 +611,9 @@ public final class Waypoints implements Feature {
             var player = Minecraft.getInstance().player;
             double[] head = player == null ? null : player.level().dimensionType().hasCeiling() ? view.place(player.getX(), player.getZ())
                     : view.place(player.getX(), player.getY(), player.getZ());
-            boolean self = head != null && dimension.equals(dimension())
-                    && Math.abs(head[0] - at.screenX()) <= NEAR + 2 && Math.abs(head[1] - at.screenY()) <= NEAR + 2;
+            // Ist ein Block groß genug zum Treffen, zählt nur der eigene: Sonst sprang ein Klick daneben auf den Standort.
+            boolean self = head != null && dimension.equals(dimension()) && (player.getBlockX() == at.blockX() && player.getBlockZ() == at.blockZ()
+                    || view.screenX(1) - view.screenX(0) < 2 && Math.abs(head[0] - at.screenX()) <= NEAR + 2 && Math.abs(head[1] - at.screenY()) <= NEAR + 2);
             int x = self ? player.getBlockX() : at.blockX(), z = self ? player.getBlockZ() : at.blockZ();
             menu.add("wp_here", Component.translatable(self ? "milosmap_waypoints.add_here" : "milosmap_waypoints.menu.here"), () -> {
                 pending = new Edit(null, dimension, x, z);

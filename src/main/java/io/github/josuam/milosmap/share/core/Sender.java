@@ -1,5 +1,6 @@
 package io.github.josuam.milosmap.share.core;
 
+import java.util.ArrayList;
 import java.util.EnumSet;
 import io.github.josuam.milosmap.core.Hidden;
 import com.google.gson.JsonArray;
@@ -125,6 +126,9 @@ public final class Sender implements AutoCloseable {
     /** The map server answers every ping: this long without a word from it means that the line is dead, even if nobody closed it. */
     private static final long SILENCE_MS = PING_MS + 25_000;
     private static final long FULL_PAUSE_MS = 600_000;
+    /** So lange warten Meldungen, die nicht eilen, auf Gesellschaft ({@link Bundle}); mehr Zeichen gehen sofort. */
+    private static final long BUNDLE_MS = 2000;
+    private static final int BUNDLE_CHARS = 200_000;
     /** The map server takes only so many tiles of an old map per ten minutes: asking every two seconds is of no use. */
     private static final long BULK_PAUSE_MS = 30_000;
     /**
@@ -166,6 +170,8 @@ public final class Sender implements AutoCloseable {
     private volatile int protocol = PROTOCOL;
     /** Number of the current connection if it speaks protocol 4, otherwise 0. */
     private volatile int extended;
+    /** Whether the map server of the current connection takes several messages in one. */
+    private volatile boolean bundles;
     /** The switch "show where I am": part of the sign-in, and told when it changes. */
     private volatile boolean positions = true;
     private volatile Token token;
@@ -534,6 +540,8 @@ public final class Sender implements AutoCloseable {
             }
             lookForRelease(text(welcome, "mod"));
             toTell.clear();
+            JsonElement together = welcome.get("buendel");
+            bundles = together != null && together.isJsonPrimitive() && together.getAsBoolean();
             JsonElement ages = welcome.get("abgleichAlter");
             aging = ages != null && ages.isJsonPrimitive() && ages.getAsBoolean();
             JsonElement keeps = welcome.get("biome");
@@ -574,9 +582,33 @@ public final class Sender implements AutoCloseable {
         long sentAt = 0, pingAt = System.currentTimeMillis() + PING_MS, notBefore = 0, placeAt = 0;
         long bulkAt = 0; // an old map that was told to slow down waits by itself: what the player does goes on
         String placed = null;
+        List<String> unsent = new ArrayList<>();
+        long unsentSince = 0;
+        int unsentChars = 0;
         try {
             while (running) {
                 long now = System.currentTimeMillis();
+                // Erst einsammeln, was zu sagen ist: Ein Teil, das jetzt geht, nimmt es mit.
+                boolean urgent = false;
+                for (String message; (message = toTell.poll()) != null;) { unsent.add(message); unsentChars += message.length(); }
+                for (String message; (message = toManage.poll()) != null;) { unsent.add(message); unsentChars += message.length(); urgent = true; }
+                for (String message; (message = toSay.poll()) != null;) {
+                    unsent.add(message);
+                    unsentChars += message.length();
+                    // Worauf jemand im Spiel wartet, geht gleich.
+                    urgent |= !message.startsWith("{\"saeulen\"") && !message.startsWith("{\"biome\"");
+                }
+                if (now >= placeAt) {
+                    String where = place.getAndSet(null);
+                    if (where != null) {
+                        unsent.add(where);
+                        unsentChars += where.length();
+                        urgent = true;
+                        placed = where;
+                        placeAt = now + placeMs;
+                    }
+                }
+                if (!unsent.isEmpty() && unsentSince == 0) unsentSince = now;
                 if (flying == null && now >= notBefore && pace.ready(now)) {
                     List<Outbox.Item> ready = outbox.ready(now, Part.MAX_COLUMNS, pace.background(now));
                     Bulk source = bulk;
@@ -591,6 +623,12 @@ public final class Sender implements AutoCloseable {
                         if (from == null) outbox.take(flying, now);
                         pace.used(now, flying.stream().anyMatch(Outbox.Item::background));
                         byte[] part = Part.encode(flying, known, from != null);
+                        if (bundles && !unsent.isEmpty()) {
+                            part = Bundle.encode(unsent, part);
+                            unsent.clear();
+                            unsentSince = 0;
+                            unsentChars = 0;
+                        }
                         socket.sendBinary(ByteBuffer.wrap(part), true).get(20, TimeUnit.SECONDS);
                         NetStats.up(part.length);
                         sentAt = System.currentTimeMillis();
@@ -598,16 +636,10 @@ public final class Sender implements AutoCloseable {
                 }
                 if (flying != null && now - sentAt > ACK_TIMEOUT_MS) throw new TimeoutException("no answer to a part");
                 if (now - heardAt > SILENCE_MS) throw new TimeoutException("the map server has gone silent");
-                for (String message; (message = toTell.poll()) != null;) say(socket, message);
-                for (String message; (message = toManage.poll()) != null;) say(socket, message);
-                for (String message; (message = toSay.poll()) != null;) say(socket, message);
-                if (now >= placeAt) {
-                    String where = place.getAndSet(null);
-                    if (where != null) {
-                        say(socket, where);
-                        placed = where;
-                        placeAt = now + placeMs;
-                    }
+                if (!unsent.isEmpty() && (!bundles || urgent || unsentChars >= BUNDLE_CHARS || now - unsentSince >= BUNDLE_MS)) {
+                    flush(socket, unsent);
+                    unsentSince = 0;
+                    unsentChars = 0;
                 }
                 if (now >= pingAt) {
                     say(socket, "ping");
@@ -708,6 +740,7 @@ public final class Sender implements AutoCloseable {
                 busy = false;
             }
             // Auch was eben erst in die Schlange kam (Löschen beim Schließen), geht noch mit.
+            flush(socket, unsent);
             for (String message; extended != 0 && (message = toSay.poll()) != null;) say(socket, message);
             String last = farewell;
             if (last != null && extended != 0) say(socket, last);
@@ -716,6 +749,17 @@ public final class Sender implements AutoCloseable {
             else if (flying != null) outbox.putBack(flying);
             busy = false;
         }
+    }
+
+    private void flush(WebSocket socket, List<String> unsent) throws ExecutionException, TimeoutException, InterruptedException {
+        if (bundles && unsent.size() > 1) {
+            byte[] all = Bundle.encode(unsent, new byte[0]);
+            socket.sendBinary(ByteBuffer.wrap(all), true).get(20, TimeUnit.SECONDS);
+            NetStats.up(all.length);
+        } else {
+            for (String message : unsent) say(socket, message);
+        }
+        unsent.clear();
     }
 
     /** The additions of protocol 4 in the welcome, {@code null} if the map server did not answer with them. */

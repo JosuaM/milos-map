@@ -34,7 +34,11 @@ public final class XaeroImport {
     public static final String TINTS = "xaero-tints.tsv";
     /** Setting of the mod: the name of the Xaero map to take; empty = the one that fits the map best. */
     public static final String MAP_SETTING = "xaero.map";
-    private static final String DONE = "xaero-done.txt";
+    /**
+     * „-2“: Bis 0.62.0 kamen auch ähnliche andere Welten mit (Abbau-Welt mit Löchern). Wer früher importiert hat, bekommt das
+     * einmal repariert ({@link #repair}).
+     */
+    private static final String DONE = "xaero-done-2.txt", OLD_DONE = "xaero-done.txt";
     private static final String LAYER = "minecraft_overworld";
 
     /** What happens: {@code done} of {@code total} steps and a sentence. */
@@ -152,7 +156,7 @@ public final class XaeroImport {
         for (Path file : files) {
             Map<Long, Column[]> here = new LinkedHashMap<>();
             try {
-                read(file, rx, rz, (x, z, c) -> here.computeIfAbsent((long) (x >> 4) << 32 | (z >> 4) & 0xFFFFFFFFL, k -> new Column[256])
+                surface(file, rx, rz, (x, z, c) -> here.computeIfAbsent((long) (x >> 4) << 32 | (z >> 4) & 0xFFFFFFFFL, k -> new Column[256])
                         [(x & 15) << 4 | (z & 15)] = c);
             } catch (IOException | RuntimeException e) {
                 System.err.println("Skipped " + file + ": " + e);
@@ -314,38 +318,55 @@ public final class XaeroImport {
         return result;
     }
 
-    /** Another world of the same server shows the same block almost nowhere, the same world (even long ago) mostly. */
-    private static final double SAME_WORLD = 0.6;
-    /** So many regions are compared, spread over all that both have: the first one alone says little. */
-    private static final int SAMPLES = 5;
+    /**
+     * The same world (even long ago) shows the same block in more than 9 of 10 columns; another one of the same server, for example
+     * a mining world copied from it, in 6 to 8 of 10.
+     */
+    private static final double SAME_WORLD = 0.85;
+    /** So viele Gegenden mit selbst Gesehenem werden verglichen, über alle gemeinsamen verteilt. */
+    private static final int SAMPLES = 8;
 
     /**
      * How well a Xaero folder fits the map: the share of columns, out of those both know, that show the same block. A server
-     * with several worlds has one folder per world.
+     * with several worlds has one folder per world. Verglichen werden nur deckende Blöcke: Bei Weizen, Seegras oder Laub am Boden
+     * nennt Xaero die Pflanze, die Karte den Boden darunter.
      */
     private static double fit(MapStore store, Path folder) throws IOException {
         int[] same = {0}, both = {0};
         List<int[]> common = new ArrayList<>();
         for (int[] r : store.regions(LAYER)) if (Files.isRegularFile(folder.resolve(r[0] + "_" + r[1] + ".zip"))) common.add(r);
         common.sort((a, b) -> a[0] != b[0] ? Integer.compare(a[0], b[0]) : Integer.compare(a[1], b[1]));
-        for (int n = 0, take = Math.min(SAMPLES, common.size()); n < take; n++) {
-            int[] r = common.get(n * common.size() / take);
-            Path file = folder.resolve(r[0] + "_" + r[1] + ".zip");
-            Region region = store.readRegion(LAYER, r[0], r[1]);
-            if (region == null) continue;
-            try {
-                read(file, r[0], r[1], (x, z, c) -> {
-                    int i = Region.index(x, z);
-                    Palette.Entry ours = store.palette.get(region.paletteId[Region.LAYERS - 1][i]);
-                    if (ours == null || c.block() == null) return;
-                    both[0]++;
-                    if (ours.blockName().equals(plain(c.block()))) same[0]++;
-                });
-            } catch (IOException e) {
-                continue;
+        Map<String, Look> looks = Files.isRegularFile(store.root().resolve(BLOCKS)) ? looks(store.root().resolve(BLOCKS)) : Map.of();
+        // Über alle verteilt: erst jede so-und-so-vielte, dann die dazwischen, bis genug davon etwas hergeben.
+        int step = Math.max(1, common.size() / SAMPLES), used = 0;
+        for (int start = 0; start < step && used < SAMPLES; start++) {
+            for (int n = start; n < common.size() && used < SAMPLES; n += step) {
+                int[] r = common.get(n);
+                Region region = store.readRegion(LAYER, r[0], r[1]);
+                if (region == null || !anyKnown(region)) continue;
+                int before = both[0];
+                try {
+                    surface(folder.resolve(r[0] + "_" + r[1] + ".zip"), r[0], r[1], (x, z, c) -> {
+                        int i = Region.index(x, z);
+                        Palette.Entry ours = store.palette.get(region.paletteId[Region.LAYERS - 1][i]);
+                        if (ours == null || c.block() == null) return;
+                        Look look = looks.get(c.block());
+                        if (look != null && !look.opaque()) return;
+                        both[0]++;
+                        if (ours.blockName().equals(plain(c.block()))) same[0]++;
+                    });
+                } catch (IOException e) {
+                    continue;
+                }
+                if (both[0] - before >= 500) used++;
             }
         }
         return both[0] < 2000 ? 0 : same[0] / (double) both[0];
+    }
+
+    private static boolean anyKnown(Region region) {
+        for (int i = 0; i < Region.SIZE * Region.SIZE; i += 7) if (region.isKnown(i)) return true;
+        return false;
     }
 
     private static String plain(String state) {
@@ -433,7 +454,7 @@ public final class XaeroImport {
         Set<Long> filled = new HashSet<>();
         // Chests, banners and the like have no picture from above, and Xaero saved nothing below them: the ground next to them.
         Look[] ground = {null};
-        read(file, rx, rz, (x, z, c) -> {
+        surface(file, rx, rz, (x, z, c) -> {
             int cx = x >> 4, cz = z >> 4;
             long key = ImageRenderer.chunkKey(cx, cz);
             if (!free.computeIfAbsent(key, k -> !claimed.contains(k) && times.seconds(LAYER, cx, cz) == 0)) return;
@@ -474,6 +495,15 @@ public final class XaeroImport {
                 }
             }
             if (ids[0] == 0 && ids[1] == 0 && ids[2] == 0) return;
+            // Nie eine Spalte ohne Boden (nur Wasser oder Glas, der Block darunter unbekannt): Man sähe durch die Karte hindurch.
+            if (ids[Region.LAYERS - 1] == 0) {
+                Look below = ground[0] != null ? ground[0] : looks.get("minecraft:grass_block[snowy=false]");
+                if (below != null) {
+                    ids[Region.LAYERS - 1] = (short) below.id();
+                    heights[Region.LAYERS - 1] = (short) (c.height() - 1);
+                    colors[Region.LAYERS - 1] = color(below, tints, c.biome());
+                }
+            }
             region.set(Region.index(x, z), ids, heights, colors);
             filled.add(key);
         });
@@ -509,7 +539,75 @@ public final class XaeroImport {
         return result;
     }
 
+    // ---- repair of an older import -----------------------------------------------------------------------------------
+
+    /** Ob ein Import einer Fassung bis 0.62.0 noch nicht bereinigt ist. */
+    public static boolean repairNeeded(MapStore store) {
+        return Files.exists(store.root().resolve(OLD_DONE));
+    }
+
+    /**
+     * Nimmt alles wieder heraus, was ein früherer Import eingetragen hat (erkennbar am Alter: dem der Xaero-Datei), und vergisst,
+     * was schon gelesen war. Selbst Gesehenes hat ein neueres Alter und bleibt. Danach wird neu importiert.
+     * Zurück: wie viele Chunks herausgenommen wurden.
+     */
+    public static int repair(MapStore store, ChunkTimes times) throws IOException {
+        Set<Integer> stamps = new HashSet<>();
+        for (String line : Files.readAllLines(store.root().resolve(OLD_DONE), StandardCharsets.UTF_8)) {
+            int tab = line.lastIndexOf('\t');
+            if (tab > 0) stamps.add((int) Math.max(60, Long.parseLong(line.substring(tab + 1).trim())));
+        }
+        int removed = 0;
+        short[] none = new short[Region.LAYERS];
+        int[] black = new int[Region.LAYERS];
+        for (int[] at : store.regions(LAYER)) {
+            Region region = store.region(LAYER, at[0], at[1], false);
+            if (region == null) continue;
+            store.hold(region);
+            try {
+                int before = region.version;
+                for (int cz = at[1] * ChunkTimes.SIDE, ez = cz + ChunkTimes.SIDE; cz < ez; cz++) {
+                    for (int cx = at[0] * ChunkTimes.SIDE, ex = cx + ChunkTimes.SIDE; cx < ex; cx++) {
+                        if (!stamps.contains(times.seconds(LAYER, cx, cz))) continue;
+                        for (int i = 0; i < 256; i++) region.set(Region.index((cx << 4) + (i & 15), (cz << 4) + (i >> 4)), none, none, black);
+                        times.forget(LAYER, cx, cz);
+                        removed++;
+                    }
+                }
+                if (region.version != before) store.keep(LAYER, region);
+            } finally {
+                store.release(region);
+            }
+        }
+        times.save();
+        store.pillars.dropImported();
+        for (String old : new String[] {"xaero-caves-3.txt", "xaero-biome.txt", "xaero-upload-2.txt"}) Files.deleteIfExists(store.root().resolve(old));
+        Files.delete(store.root().resolve(OLD_DONE));
+        return removed;
+    }
+
     // ---- the files of Xaero's World Map ------------------------------------------------------------------------------
+
+    /**
+     * Wie {@link #read} für die Oberfläche: Ein Chunk mit Spalten aus lauter Luft ist in der Oberwelt nicht möglich (unten liegt
+     * immer Grundgestein) – Xaero hatte ihn unvollständig oder es ist eine Welt voller Löcher. Er wird ganz ausgelassen.
+     */
+    static void surface(Path file, int rx, int rz, Sink sink) throws IOException {
+        Column[] chunk = new Column[256];
+        int[] xs = new int[256], zs = new int[256];
+        int[] n = {0};
+        boolean[] holes = {false};
+        read(file, rx, rz, (x, z, c) -> {
+            holes[0] |= c.overlays().isEmpty() && "minecraft:air".equals(c.block());
+            xs[n[0]] = x;
+            zs[n[0]] = z;
+            chunk[n[0]++] = c;
+            if (n[0] < 256) return;
+            if (!holes[0]) for (int i = 0; i < 256; i++) sink.column(xs[i], zs[i], chunk[i]);
+            n[0] = 0;
+            holes[0] = false;
+        });
+    }
 
     /** Reads one region file ({@code <rx>_<rz>.zip}, save format 4 to 8) and hands over every saved column. */
     static void read(Path file, int rx, int rz, Sink sink) throws IOException {

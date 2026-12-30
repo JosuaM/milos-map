@@ -1,5 +1,10 @@
 # Änderungen
 
+## 0.63.0
+**Fehlerbehebung**
+
+- Die Mod spricht sparsamer mit dem Kartenserver, damit auch mit vielen Spielern den ganzen Tag alles live bleibt. Für dich ändert sich nichts.
+
 ## 0.62.0
 **Großes Update**
 

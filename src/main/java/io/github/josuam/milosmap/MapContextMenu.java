@@ -43,6 +43,11 @@ final class MapContextMenu {
     /** Die Kennungen der Einträge. */
     List<String> ids() { return entries.stream().map(MapMenu.Entry::id).toList(); }
 
+    String label(String id) { return entries.stream().filter(e -> e.id().equals(id)).map(e -> e.label().getString()).findFirst().orElse(null); }
+
+    /** Die Koordinatenzeile. */
+    String words() { return entries.stream().filter(MapMenu.Entry::coords).map(e -> e.label().getString()).findFirst().orElse(null); }
+
     void close() {
         entries = List.of();
     }

@@ -354,3 +354,6 @@ loom {
         }
     }
 }
+
+// Architekturregeln und Code-Karte (ARCHITEKTUR.md).
+apply from: 'architektur.gradle'

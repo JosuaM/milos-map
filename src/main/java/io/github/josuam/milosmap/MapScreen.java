@@ -138,6 +138,12 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
     /** The entries of the open right-click menu (for automated tests). */
     public List<String> menu() { return menu.ids(); }
 
+    /** Die Koordinatenzeile des offenen Rechtsklick-Menüs (Spieltest). */
+    public String menuWords() { return menu.words(); }
+
+    /** Die Beschriftung dieses Eintrags im offenen Rechtsklick-Menü (Spieltest). */
+    public String menuLabel(String id) { return menu.label(id); }
+
     /** Opens the menu at this place of the screen. After dragging a rectangle only the parts of the mod add to it. */
     public void openMenu(double mouseX, double mouseY, boolean dragged) {
         menu.open(mouseX, mouseY, dragged);

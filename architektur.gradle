@@ -1,0 +1,80 @@
+// Hält die Architektur fest (ARCHITEKTUR.md): prüft bei jedem Bau die Regeln und schreibt CODEKARTE.md neu.
+// Läuft auch ohne Übersetzen: ./gradlew architektur
+
+def wurzelPaket = 'io/github/josuam/milosmap/'
+def NEU_HOECHSTENS = 500 // Zeilen für eine Datei, die nicht im Bestand steht
+
+tasks.register('architektur') {
+    group = 'verification'
+    description = 'Prüft die Architekturregeln und erzeugt CODEKARTE.md'
+    def quellen = fileTree('src') { include 'main/java/**/*.java', 'mc*/java/**/*.java' }
+    def bestandDatei = file('gradle/architektur-bestand.txt')
+    def karte = file('CODEKARTE.md')
+    inputs.files(quellen, bestandDatei)
+    outputs.file(karte)
+    doLast {
+        def wurzelBestand = [] as Set
+        def grenzen = [:]
+        bestandDatei.readLines('UTF-8').findAll { it && !it.startsWith('#') }.each {
+            def teile = it.split(' ')
+            if (teile[0] == 'wurzel') wurzelBestand << teile[1]
+            else grenzen[teile[1]] = teile[2] as int
+        }
+        def fehler = []
+        def pakete = new TreeMap()
+        quellen.files.each { datei ->
+            def pfad = datei.path.replace('\\', '/')
+            def rel = pfad.substring(pfad.indexOf(wurzelPaket) + wurzelPaket.length())
+            def name = datei.name[0..<-5]
+            def paket = rel.contains('/') ? rel.substring(0, rel.lastIndexOf('/')) : ''
+            def text = datei.getText('UTF-8').replace('\r', '')
+            def zeilen = text.count('\n')
+
+            // 1. Der Kern bleibt ohne Minecraft und ohne die Oberfläche: nur so ist er ohne Spiel prüfbar.
+            if (paket == 'core' || paket == 'share/core') {
+                (text =~ /(?m)^import (?:static )?([\w.]+)/).each {
+                    def ziel = it[1]
+                    if (ziel ==~ /(net\.minecraft|net\.fabricmc|com\.mojang)\..*/ ||
+                            ziel.startsWith('io.github.josuam.milosmap.') && !(ziel ==~ /io\.github\.josuam\.milosmap\.(share\.)?core\..*/))
+                        fehler << "${rel}: der Kern darf ${ziel} nicht einbinden"
+                }
+            }
+            // 2. Das Wurzelpaket wächst nicht weiter.
+            if (paket == '' && !(name in wurzelBestand))
+                fehler << "${rel}: neue Klassen gehören in ein Unterpaket, nicht in die Wurzel"
+            // 3. Dateien bleiben überschaubar. Die großen von früher haben eine eigene Grenze.
+            def grenze = grenzen[rel] ?: NEU_HOECHSTENS
+            if (zeilen > grenze)
+                fehler << "${rel}: ${zeilen} Zeilen, erlaubt sind ${grenze}. Aufteilen statt die Grenze anheben."
+            // 4. Jede Klasse sagt in einem Satz, wofür sie da ist: daraus entsteht die Code-Karte.
+            def kopf = text =~ /(?m)^(?:@[\w.]+(?:\([^)]*\))?\s+)*(?:(?:public|final|abstract|sealed|non-sealed)\s+)*(?:class|interface|record|enum|@interface)\s+\w+/
+            def satz = ''
+            if (kopf.find()) {
+                def davor = text.substring(0, kopf.start()).replaceAll(/(?m)^@.*$/, '').stripTrailing()
+                if (davor.endsWith('*/') && davor.lastIndexOf('/**') >= 0) {
+                    satz = davor.substring(davor.lastIndexOf('/**') + 3, davor.length() - 2)
+                            .replaceAll(/(?m)^\s*\*/, ' ')
+                            .replaceAll(/\{@\w+\s+([^}]*)\}/, '$1')
+                            .replaceAll(/<[^>]+>/, ' ').replaceAll(/\s+/, ' ').trim()
+                    def punkt = satz =~ /(?<=[\p{L}\p{N}\)“”`]{3})\.(?= [A-ZÄÖÜ]|$)/
+                    if (punkt.find()) satz = satz.substring(0, punkt.start())
+                    if (satz.length() > 140) satz = satz.substring(0, satz.lastIndexOf(' ', 140)) + ' …'
+                }
+            }
+            if (!satz) fehler << "${rel}: Klassenkommentar fehlt (ein Satz /** … */ über der Klasse)"
+            def ort = pfad.contains('/src/main/') ? '' : ' (je Minecraft-Version: src/mc…)'
+            pakete.computeIfAbsent(paket, { new TreeMap() })[name] = satz + ort
+        }
+
+        def aus = new StringBuilder('# Code-Karte Milo’s Map\n\nErzeugt von `architektur.gradle` bei jedem Bau, nicht von Hand ändern. ' +
+                'Nicht ganz lesen: nach Stichwort durchsuchen.\nPfade unter `src/main/java/io/github/josuam/milosmap/`.\n')
+        pakete.each { paket, klassen ->
+            aus << "\n## ${paket ?: 'Wurzel'}\n"
+            klassen.each { name, satz -> aus << "- ${name}: ${satz}\n" }
+        }
+        def neu = aus.toString()
+        if (!karte.exists() || karte.getText('UTF-8').replace('\r', '') != neu) karte.write(neu, 'UTF-8')
+        if (fehler) throw new GradleException('Architektur (ARCHITEKTUR.md):\n' + fehler.sort().join('\n'))
+    }
+}
+tasks.named('check') { dependsOn 'architektur' }

@@ -739,6 +739,8 @@ public final class SelfTest {
         /** Everything the mod said, and whether this is a map server that knows protocol 3 only. */
         final List<String> said = new CopyOnWriteArrayList<>();
         volatile boolean old;
+        /** Nachrichten mit mehreren Meldungen ({@link Bundle}). */
+        final List<String> bundled = new CopyOnWriteArrayList<>();
 
         /** Womit er den Ausweis ablehnt. */
         volatile String refusal = "Ausweis ungueltig: format";
@@ -782,6 +784,11 @@ public final class SelfTest {
                     byte[] mask = in.readNBytes(4), body = in.readNBytes((int) length);
                     for (int i = 0; i < body.length; i++) body[i] ^= mask[i & 3];
                     if (kind == 8) return;
+                    if (kind == 2 && body.length >= 8 && body[0] == 'M' && body[1] == 'M' && body[2] == 'B' && body[3] == '1') {
+                        int n = ByteBuffer.wrap(body, 4, 4).order(java.nio.ByteOrder.LITTLE_ENDIAN).getInt();
+                        bundled.add(new String(body, 8, n, StandardCharsets.UTF_8));
+                        continue;
+                    }
                     if (kind == 2) {
                         part.countDown();
                         if (onPart != null) send(out, 1, onPart.getBytes(StandardCharsets.UTF_8));
@@ -908,6 +915,18 @@ public final class SelfTest {
                 sender.close(2000);
             }
             check(numbers.get(0) != 0 && numbers.get(1) != 0 && !numbers.get(0).equals(numbers.get(1)), "no two connections share a number, also of two senders");
+        }
+        try (FakeServer server = new FakeServer(false)) {
+            server.welcome = "{\"ok\":true,\"saeulen\":true,\"buendel\":true}";
+            Sender sender = new Sender(server.line(), "test", "w", new Outbox(), who, listener).start();
+            for (int i = 0; i < 200 && sender.pillars() == 0; i++) Thread.sleep(50);
+            long asked = System.currentTimeMillis();
+            sender.sayPillars("{\"saeulen\":1}");
+            sender.sayPillars("{\"saeulen\":2}");
+            for (int i = 0; i < 200 && server.bundled.isEmpty(); i++) Thread.sleep(50);
+            check(server.bundled.equals(List.of("[{\"saeulen\":1},{\"saeulen\":2}]")) && System.currentTimeMillis() - asked >= 1500,
+                    "what is not urgent waits a moment and goes out as one message");
+            sender.close(2000);
         }
         states.clear();
         List<Sender.Welcome> welcomes = new CopyOnWriteArrayList<>();

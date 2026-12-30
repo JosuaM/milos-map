@@ -225,19 +225,27 @@ public final class Camera3d {
     public double[] pointed(double x, double z) {
         double farX = x - middleX, farZ = z - middleZ;
         if (tilt <= 0) return new double[] {x, z};
-        double step = 0.2 / Math.max(Math.hypot(farX, farZ), 0.2), end = distance(Math.min(0, lowest - level), tilt) + 0.05;
-        for (double t = NEAREST; t < end; t += step) {
-            float over = at(farX, farZ, t);
-            double exact = distance(over - level, tilt);
-            if (!(t >= exact)) continue; // auch unbekannte Höhen (NaN)
-            // Auf einer Oberseite die genaue Stelle, an einer Wand der Block, zu dem sie gehört.
-            double s = at(farX, farZ, exact) == over ? exact : t;
-            return new double[] {middleX + farX * s, middleZ + farZ * s};
+        double end = distance(Math.min(0, lowest - level), tilt) + 0.05;
+        // Der Sehstrahl geht Spalte für Spalte: In festen Schritten fiele er am fernen Rand einer hohen Oberseite daneben.
+        double t = NEAREST;
+        int bx = (int) Math.floor(middleX + farX * t), bz = (int) Math.floor(middleZ + farZ * t);
+        int stepX = farX < 0 ? -1 : 1, stepZ = farZ < 0 ? -1 : 1;
+        while (t < end) {
+            double nextX = farX == 0 ? Double.MAX_VALUE : (bx + (stepX > 0 ? 1 : 0) - middleX) / farX;
+            double nextZ = farZ == 0 ? Double.MAX_VALUE : (bz + (stepZ > 0 ? 1 : 0) - middleZ) / farZ;
+            double leave = Math.min(nextX, nextZ);
+            double top = distance(height(bx, bz) - level, tilt); // unbekannte Höhe: NaN, der Strahl geht weiter
+            if (top <= leave) {
+                // Auf einer Oberseite die genaue Stelle, an einer Wand der Block, zu dem sie gehört.
+                if (top >= t) return new double[] {middleX + farX * top, middleZ + farZ * top};
+                return new double[] {bx + Math.max(0.001, Math.min(0.999, middleX + farX * t - bx)), bz + Math.max(0.001, Math.min(0.999, middleZ + farZ * t - bz))};
+            }
+            t = leave;
+            if (nextX <= nextZ) bx += stepX;
+            else bz += stepZ;
         }
         return new double[] {x, z};
     }
-
-    private float at(double farX, double farZ, double t) { return height((int) Math.floor(middleX + farX * t), (int) Math.floor(middleZ + farZ * t)); }
 
     /** Alles vergessen: Beim nächsten Mal steht die Kamera gleich richtig. */
     public void reset() {
