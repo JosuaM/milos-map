@@ -358,8 +358,23 @@ public final class SelfTest {
         expect(String.valueOf(remembered.decide("minecraft:overworld|63|-64|384|9000,9000", main.apply(0, 0), true)), "other_server_x_3");
 
         sharedMap(folder);
+        brotliTile();
 
         System.out.println("Self test passed: " + folder.toAbsolutePath());
+    }
+
+    /** Zwei Glieder, wie sie der Kartenserver mit Brotli schickt: heraus kommen dieselben Glieder, wieder mit gzip. */
+    static void brotliTile() throws Exception {
+        byte[] sent = java.util.Base64.getDecoder().decode("E+0B+I2TXON+k+XtbIIpxW+ydSFJxYffTLGxCVXpYlWURLX+wwackCcYc4I2GN4BCICAK/QBuGXQsdBWXfipCGdiqY3MTuzvAnhbzMFCEOwK");
+        var all = java.nio.ByteBuffer.wrap(SharedFormat.fromBrotli(sent)).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        for (String text : new String[] {"Glied eins ", "Glied zwei "}) {
+            byte[] member = new byte[all.getInt()];
+            all.get(member);
+            try (var in = new java.util.zip.GZIPInputStream(new java.io.ByteArrayInputStream(member))) {
+                require(new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8).equals(text.repeat(20)), "brotli tile member");
+            }
+        }
+        require(!all.hasRemaining(), "brotli tile end");
     }
 
     static int[] readTexture(MapStore store, String name) throws Exception {

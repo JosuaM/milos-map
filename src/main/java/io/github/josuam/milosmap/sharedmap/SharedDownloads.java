@@ -3,6 +3,7 @@ package io.github.josuam.milosmap.sharedmap;
 import io.github.josuam.milosmap.share.core.Edition;
 import io.github.josuam.milosmap.MilosMapClient;
 import io.github.josuam.milosmap.core.SafeFile;
+import io.github.josuam.milosmap.core.SharedFormat;
 import io.github.josuam.milosmap.share.core.NetStats;
 import io.github.josuam.milosmap.share.core.Web;
 import java.io.IOException;
@@ -125,6 +126,7 @@ final class SharedDownloads {
         if (counted && !count()) return false;
         HttpRequest.Builder request = HttpRequest.newBuilder(URI.create(address)).timeout(Duration.ofSeconds(20));
         if (key != null) request.header("Authorization", "Bearer " + key); // never in the address
+        if (counted) request.header("Accept-Encoding", "br"); // Kacheln des Kartenservers: gepackt ein Bruchteil
         fetching.put(file, fetch(request.build()));
         return false;
     }
@@ -164,6 +166,15 @@ final class SharedDownloads {
                 continue;
             }
             NetStats.down(response.body().length);
+            byte[] body = response.body();
+            if (response.headers().firstValue("Content-Encoding").orElse("").equalsIgnoreCase("br")) {
+                try {
+                    body = SharedFormat.fromBrotli(body);
+                } catch (IOException e) {
+                    damaged(file);
+                    continue;
+                }
+            }
             Path folder = file.getParent();
             if (Files.isDirectory(folder)) {
                 String start = file.getFileName().toString().substring(0, file.getFileName().toString().indexOf('.') + 1);
@@ -171,7 +182,7 @@ final class SharedDownloads {
                     for (Path old : older) Files.deleteIfExists(old);
                 }
             }
-            write(file, response.body());
+            write(file, body);
             if (overview != null) overviews.put(overview, file);
         }
     }

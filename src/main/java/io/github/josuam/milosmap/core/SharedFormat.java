@@ -5,6 +5,7 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.ByteBuffer;
@@ -14,6 +15,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.zip.GZIPInputStream;
+import java.util.zip.GZIPOutputStream;
+import org.brotli.dec.BrotliInputStream;
 
 /**
  * The files of the shared map, as the website of the map reads them: the base tiles (256 × 256 blocks), the built-in tiles of
@@ -61,6 +64,32 @@ public final class SharedFormat {
             byte[] all = in.readNBytes(MOST_BYTES + 1);
             if (all.length > MOST_BYTES) throw new IOException("too large");
             return all;
+        }
+    }
+
+    /**
+     * A built-in tile as the map server sends it with "Content-Encoding: br": unpacked, and every member gzipped again, so the
+     * file on disk is as small and looks the same as without Brotli.
+     */
+    public static byte[] fromBrotli(byte[] packed) throws IOException {
+        try (InputStream in = new BrotliInputStream(new ByteArrayInputStream(packed))) {
+            byte[] file = in.readNBytes(MOST_BYTES + 1);
+            if (file.length > MOST_BYTES) throw new IOException("too large");
+            ByteBuffer all = little(file);
+            ByteArrayOutputStream out = new ByteArrayOutputStream(packed.length * 2);
+            for (int o = 0; o < file.length; ) {
+                int length = all.getInt(o);
+                ByteArrayOutputStream member = new ByteArrayOutputStream();
+                try (GZIPOutputStream zip = new GZIPOutputStream(member)) {
+                    zip.write(unpack(file, o + 4, length));
+                }
+                out.write(ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putInt(member.size()).array());
+                member.writeTo(out);
+                o += 4 + length;
+            }
+            return out.toByteArray();
+        } catch (RuntimeException e) {
+            throw new IOException("Damaged tile", e);
         }
     }
 

@@ -40,6 +40,9 @@ dependencies {
     include "com.twelvemonkeys.common:common-lang:3.15.3"
     include "com.twelvemonkeys.common:common-io:3.15.3"
     include "com.twelvemonkeys.common:common-image:3.15.3"
+    // Brotli auspacken (MIT, Google; Text in resources/META-INF/licenses): die gepackten Kacheln des Kartenservers.
+    implementation "org.brotli:dec:0.1.2"
+    include "org.brotli:dec:0.1.2"
 }
 
 processResources {
