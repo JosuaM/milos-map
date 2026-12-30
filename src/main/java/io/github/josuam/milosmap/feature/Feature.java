@@ -59,6 +59,9 @@ public interface Feature {
 
     default void disconnected() {}
 
+    /** Die Verbindung wird gleich absichtlich geschlossen: Was noch wartet, jetzt senden. */
+    default void stopping() {}
+
     /** Ein Objekt der Karte wurde neu, geändert oder gelöscht ({@code objektNeu}); {@code Members.objects()} ist schon aktuell. */
     default void object(JsonObject event) {}
 }

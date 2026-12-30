@@ -87,8 +87,15 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
     public MapScreen(String section) {
         super(Component.translatable("milos_map.title"));
         first = section;
+        forSettings = section.equals("settings");
         MapViewport.loadZoom();
     }
+
+    /** Als Einstellungen geöffnet: Die bleiben auch dort erreichbar, wo der Server „keine Karte“ sagt. */
+    private final boolean forSettings;
+
+    /** Der Server verbietet die Karte: Dann zeigt dieser Schirm nur noch die Einstellungen, nichts von der Karte. */
+    static boolean noMap() { return ServerRules.blocked(ServerRules.Block.MAP); }
 
     /** Where closing leads back to. */
     public void parent(Screen screen) { parent = screen; }
@@ -107,6 +114,9 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
     }
 
     public static double[] center() { return MapViewport.center(); }
+
+    /** Nur für den Spieltest: Gebiete ohne Kartenserver. */
+    public static Worlds.World areasForTest;
 
     /** Die Rahmen der Gebiete („Insel Ozean“ …) sind aus, bis sie bei „Verbinden“ eingeschaltet werden. */
     public static boolean areaFrames() {
@@ -231,7 +241,7 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
     @Override
     public void tick() {
         // „Keine Karte“ gilt auf jedem Weg hierher (Suche, Mod Menu, Inventar) und auch, wenn es bei offener Karte kommt.
-        if (ServerRules.blocked(ServerRules.Block.MAP)) {
+        if (noMap() && !forSettings) {
             MilosMapClient.chat(MilosMapClient.prefixed(Component.translatable("milos_map.rules.no_map")));
             onClose();
             return;
@@ -247,6 +257,12 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
                 onClose();
                 return;
             }
+        }
+        if (noMap()) {
+            // Kam das Verbot bei offenen Einstellungen: ein anderer Reiter geht zu.
+            if (panel.section() != null && !panel.tabs().contains(panel.section())) panel.close();
+            panel.tick();
+            return;
         }
         lookAtShared();
         panel.tick();
@@ -272,7 +288,7 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
         MapStore store = MilosMapClient.store();
         GuiStyle.collectTooltips();
         g.fill(0, 0, width, height, 0xFF0E1216);
-        if (store == null) {
+        if (store == null || noMap()) {
             drawWithoutWorld(g, mx, my);
             return;
         }
@@ -327,7 +343,8 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
 
     /** Without a world (from Mod Menu) there is only the window: sharing, settings and help. */
     private void drawWithoutWorld(GuiGraphicsExtractor g, int mx, int my) {
-        String words = Minecraft.getInstance().level == null ? title.getString() : GuiStyle.text(WorldGuard.looking() ? "milos_map.screen.checking_world" : "milos_map.screen.no_world");
+        String words = Minecraft.getInstance().level == null ? title.getString()
+                : GuiStyle.text(noMap() ? "milos_map.rules.no_map" : WorldGuard.looking() ? "milos_map.screen.checking_world" : "milos_map.screen.no_world");
         int free = panel.section() == null ? width : width - panel.width() - SidePanel.RAIL - 16;
         if (font.width(words) < free) g.centeredText(font, words, free / 2, height / 2, 0xFFFFFFFF);
         panel.draw(g, mx, my);
@@ -525,6 +542,13 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
             else menu.close();
             if (left) return true;
         }
+        if (noMap()) {
+            // Nur die Spalte und das Fenster; alles Kartige ist weder zu sehen noch anklickbar.
+            if (e.button() == LEFT && (rail.click(e.x(), e.y()) || panel.contains(e.x(), e.y()) && panel.click(e.x(), e.y()))) return true;
+            if (super.mouseClicked(e, doubleClick)) return true;
+            setFocused(null);
+            return true;
+        }
         // The menu comes first: whatever else is laid over the screen (another mod, for example) must not swallow its clicks.
         if (e.button() == LEFT && rail.click(e.x(), e.y())) {
             setFocused(null);
@@ -652,6 +676,7 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
         if (scrollY == 0) return super.mouseScrolled(x, y, scrollX, scrollY);
         menu.close();
         if (panel.contains(x, y)) { panel.scroll(scrollY); return true; }
+        if (noMap()) return true;
         if (search.contains(x, y) || layers.scroll(x, y, scrollY)) return true;
         view.zoomAt(x, y, Math.pow(1.32, scrollY));
         return true;
@@ -679,6 +704,13 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
     @Override
     public boolean keyPressed(KeyEvent e) {
         swallowChar = false;
+        if (noMap()) {
+            if (getFocused() instanceof EditBox && e.key() == InputConstants.KEY_ESCAPE) setFocused(null);
+            else if (e.key() == InputConstants.KEY_ESCAPE && panel.section() != null) panel.close();
+            else if (!(getFocused() instanceof EditBox) && MilosMapClient.openKey != null && MilosMapClient.openKey.matches(e)) onClose();
+            else return super.keyPressed(e);
+            return true;
+        }
         if (info.keyPressed(e)) return true;
         EditBox field = search.field();
         if (field != null && getFocused() == field) {

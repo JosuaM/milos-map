@@ -1,21 +1,16 @@
 package io.github.josuam.milosmap;
 
 import com.mojang.blaze3d.platform.InputConstants;
-import io.github.josuam.milosmap.core.RoomHold;
 import io.github.josuam.milosmap.core.Migration;
 import io.github.josuam.milosmap.minimap.MinimapSettings;
-import io.github.josuam.milosmap.share.CaveWatcher;
 import io.github.josuam.milosmap.core.ChunkTimes;
 import io.github.josuam.milosmap.core.ImageRenderer;
 import io.github.josuam.milosmap.core.MapStore;
 import io.github.josuam.milosmap.core.Names;
 import io.github.josuam.milosmap.core.Region;
-import io.github.josuam.milosmap.core.Worlds;
 import io.github.josuam.milosmap.biome.Biomes;
 import io.github.josuam.milosmap.share.PillarWatcher;
-import io.github.josuam.milosmap.core.XaeroCaves;
 import io.github.josuam.milosmap.core.XaeroImport;
-import io.github.josuam.milosmap.share.XaeroUpload;
 import io.github.josuam.milosmap.commands.Commands;
 import io.github.josuam.milosmap.feature.Feature;
 import io.github.josuam.milosmap.feature.Features;
@@ -29,12 +24,10 @@ import java.nio.file.StandardOpenOption;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
-import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Locale;
-import java.util.TreeSet;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientChunkEvents;
@@ -49,10 +42,8 @@ import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.multiplayer.ClientLevel;
-import net.minecraft.client.multiplayer.ServerData;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
-import net.minecraft.world.level.storage.LevelResource;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -79,7 +70,7 @@ public final class MilosMapClient implements ClientModInitializer {
     private static final int MAX_TILES_IN_MEMORY = 12;
 
     private static volatile MapStore store;
-    private static volatile ChunkScanner scanner;
+    static volatile ChunkScanner scanner;
     private static volatile ChunkTimes times;
     private static volatile Thread lastSaver;
     private static String worldKey = "";
@@ -206,72 +197,18 @@ public final class MilosMapClient implements ClientModInitializer {
         MapTextures.discardAll();
     }
 
-    /** Seconds the running job still needs, or -1 while that cannot be told yet. */
-    static long remainingSeconds() {
-        double done = renderProgress;
-        long passed = System.currentTimeMillis() - renderStarted;
-        if (!rendering || done < 0.02 || passed < 1500) return -1;
-        return Math.max(1, Math.round(passed * (1 - done) / done / 1000));
-    }
-
-    static String duration(long seconds) {
-        return seconds < 60 ? seconds + " s" : seconds < 3600 ? seconds / 60 + " min " + seconds % 60 + " s" : seconds / 3600 + " h " + seconds % 3600 / 60 + " min";
-    }
-
-    /** Ab wann eine fertige Statusmeldung nicht mehr gezeigt wird, und welche zuletzt gezählt hat. */
-    private static long statusFade;
-    private static Component statusSeen = Component.empty();
-
     /** "Rendering: 40 % · about 2 min left" or the result of the last job. */
-    public static Component renderLine() {
-        if (!rendering) {
-            // Die Vorbereitung dauert Minuten: so lange bleibt ihr Stand stehen.
-            if (XaeroTables.preparing()) return Component.translatable("milos_map.xaero.preparing");
-            // Eine fertige Meldung bleibt nicht für immer stehen, auch wenn noch etwas im Hintergrund läuft.
-            if (renderStatus != statusSeen) {
-                statusSeen = renderStatus;
-                statusFade = System.currentTimeMillis() + 12_000;
-            }
-            return System.currentTimeMillis() > statusFade ? Component.empty() : renderStatus;
-        }
-        statusSeen = Component.empty();
-        long left = remainingSeconds();
-        int percent = (int) (renderProgress * 100);
-        return left < 0 ? Component.translatable("milos_map.status.rendering", percent)
-                : Component.translatable("milos_map.status.rendering_eta", percent, duration(left));
-    }
+    public static Component renderLine() { return ImageExport.renderLine(); }
 
     /** How many chunks have been read so far (used by tests). */
     public static long scannedChunks() { return scanner == null ? 0 : scanner.scannedChunks(); }
 
-    /** The layer of the map that belongs to where you are: the dimension, or below a ceiling the chosen roof or ground. */
-    public static String currentLayer() {
-        ChunkScanner s = scanner;
-        if (s == null) return "minecraft_overworld";
-        Minecraft mc = Minecraft.getInstance();
-        ClientLevel level = mc.level;
-        // Die Dimension gleich von der Welt selbst: der Scanner zieht erst nach, sobald die Welt erkannt ist.
-        String dim = level != null ? level.dimension().identifier().toString() : s.dimension();
-        if (level != null && level.dimensionType().hasCeiling()) {
-            boolean roof = mc.player != null && mc.player.getY() >= NETHER_ROOF_Y || ServerRules.caveBlocked(dim.equals("minecraft:the_nether"));
-            return roof ? Names.roofLayer(dim) : netherLayer(dim);
-        }
-        return Settings.slice && !ServerRules.caveBlocked(false) ? sliceLayer(dim) : MapStore.folderName(dim);
-    }
+    /** The layer of the map that belongs to where you are, see {@link MapLayers}. */
+    public static String currentLayer() { return MapLayers.currentLayer(); }
 
-    /** Ab dieser Höhe steht man auf der Netherdecke (die oberste Bedrockschicht liegt bei 127). */
-    static final int NETHER_ROOF_Y = 127;
+    static String netherLayer(String dim) { return MapLayers.netherLayer(dim); }
 
-    /** The layer below a ceiling with the chosen heights. */
-    static String netherLayer(String dim) {
-        int to = Settings.netherY, from = Math.min(Settings.netherFrom, to - 1);
-        return Names.rangeLayer(dim, from <= 0 ? null : from, to);
-    }
-
-    /** The layer of the height view where there is no ceiling. */
-    static String sliceLayer(String dim) {
-        return Names.rangeLayer(dim, Settings.sliceFrom, Settings.sliceTo);
-    }
+    static String sliceLayer(String dim) { return MapLayers.sliceLayer(dim); }
 
     private static String lastDimension = "";
     private static PillarLooks pillarLooks;
@@ -279,49 +216,13 @@ public final class MilosMapClient implements ClientModInitializer {
     /** The layer you picked in the map screen; {@code null} follows you. */
     static volatile String pickedLayer;
 
-    public static String viewedLayer() {
-        // Eine von Hand gewählte Höhlenansicht zählt nicht, solange der Server sie verbietet.
-        return pickedLayer == null || ServerRules.blocked(ServerRules.Block.CAVE) ? currentLayer() : pickedLayer;
-    }
+    public static String viewedLayer() { return MapLayers.viewedLayer(); }
 
-    /**
-     * Die Ebene um dich herum (Minimap, Vorbereitung): unter der Erde die auf deiner Höhe aufgeschnittene Karte, sonst die, auf der
-     * du stehst.
-     */
-    static String nearLayer() {
-        Minecraft mc = Minecraft.getInstance();
-        if (MinimapSettings.on() && MinimapSettings.caves() && cutAllowed() && HeightFollow.inOverworld(mc)) {
-            Integer y = nearRoom.look(HeightFollow.room(mc), CaveWatcher.underground(mc), mc.player.getBlockY(), SharedMap.ABOVE_FEET,
-                    System.currentTimeMillis());
-            if (y != null) return Names.CUT + y;
-        } else {
-            nearRoom.reset();
-        }
-        return currentLayer();
-    }
+    static String nearLayer() { return MapLayers.nearLayer(); }
 
-    private static final RoomHold nearRoom = new RoomHold();
+    static boolean cutAllowed() { return MapLayers.cutAllowed(); }
 
-    /** In Häuser und unter die Erde sehen: jeder in dem, was er selbst gesehen hat; was der Kartenserver zeigt, prüft er selbst. */
-    static boolean cutAllowed() { return !ServerRules.caveBlocked(false); }
-
-    /** Jede zeigbare Ebene dieser Welt; {@code recorded}: die mit Kacheln ({@link MapStore#layers}, liest die Platte). */
-    static List<String> layers(List<String> recorded) {
-        TreeSet<String> all = new TreeSet<>(recorded);
-        all.removeIf(layer -> layer.startsWith("shared_")); // the shared map lies on top of the own layers, it is none of its own
-        all.add(currentLayer());
-        if (CaveWatcher.available() && Names.dimensionOf(currentLayer()).equals("minecraft_overworld")) {
-            all.add(Names.CAVE);
-        }
-        if (cutAllowed() && Names.dimensionOf(currentLayer()).equals("minecraft_overworld")) all.add(Names.CUT);
-        ClientLevel level = Minecraft.getInstance().level;
-        if (scanner != null && level != null && level.dimensionType().hasCeiling()) {
-            String dim = level.dimension().identifier().toString();
-            all.add(Names.roofLayer(dim));
-            all.add(netherLayer(dim));
-        }
-        return List.copyOf(all);
-    }
+    static List<String> layers(List<String> recorded) { return MapLayers.layers(recorded); }
 
     public static Path dataRoot() { return FabricLoader.getInstance().getGameDir().resolve("milos-map"); }
 
@@ -346,7 +247,7 @@ public final class MilosMapClient implements ClientModInitializer {
     /** Opens the map folder of the current world if needed. Returns {@code false} when no world is open. */
     private static boolean prepare(Minecraft mc, ClientLevel level) {
         if (!Settings.enabled || !Settings.view) return false;
-        String address = worldKeyOf(mc);
+        String address = WorldFolder.worldKeyOf(mc);
         if (address.isEmpty()) return false;
         String key = WorldGuard.resolve(level, address);
         // Just entered a world behind this address and not recognised it yet: nothing of it may reach a map.
@@ -386,49 +287,6 @@ public final class MilosMapClient implements ClientModInitializer {
         scanner.dimensionChanged(level);
         storeLevel = new java.lang.ref.WeakReference<>(level);
         return true;
-    }
-
-    private static String rawKey, safeKey;
-
-    /** Folder name of the current world: server address or single-player world name, made safe for file systems. */
-    private static String worldKeyOf(Minecraft mc) {
-        ServerData server = mc.getCurrentServer();
-        String raw;
-        if (server != null && server.ip != null && !server.ip.isBlank()) {
-            raw = "server_" + server.ip.toLowerCase(Locale.ROOT);
-        } else if (mc.getSingleplayerServer() != null) {
-            // The folder of the save is unique; two worlds may carry the same name.
-            Path save = mc.getSingleplayerServer().getWorldPath(LevelResource.ROOT).toAbsolutePath().normalize();
-            raw = "world_" + save.getFileName();
-        } else {
-            return "";
-        }
-        // Gefragt wird in jedem Tick und bei jedem geladenen Chunk.
-        if (!raw.equals(rawKey)) {
-            safeKey = raw.replaceAll("[^A-Za-z0-9_.-]", "_");
-            if (raw.startsWith("world_") && !safeKey.equals(raw)) safeKey = ownFolder(safeKey, raw);
-            rawKey = raw;
-        }
-        return safeKey;
-    }
-
-    /**
-     * Welten, deren Namen sich nur in ersetzten Zeichen unterscheiden („Мир“ und „Дом“), teilten sonst einen Ordner. Der Ordner
-     * merkt sich, wem er gehört; die zweite Welt bekommt einen eigenen. Vorhandene Karten bleiben, wo sie sind.
-     */
-    private static String ownFolder(String folder, String raw) {
-        try {
-            Path mark = dataRoot().resolve(folder).resolve("welt.txt");
-            if (!Files.exists(mark)) {
-                Files.createDirectories(mark.getParent());
-                Files.writeString(mark, raw);
-                return folder;
-            }
-            return Files.readString(mark).equals(raw) ? folder : folder + "_" + Integer.toHexString(raw.hashCode());
-        } catch (IOException e) {
-            LOG.warn("Cannot tell whose map folder {} is", folder, e);
-            return folder;
-        }
     }
 
     /** Ob die Aufnahme im letzten Tick lief. Sonst sind ihr vielleicht Änderungen entgangen. */
@@ -473,6 +331,8 @@ public final class MilosMapClient implements ClientModInitializer {
             openMap("menu");
         }
         ClientLevel level = mc.level;
+        // Zwischen Trennen und Abbau der Welt konnte ein Tick die Karte wieder öffnen: ohne Welt bleibt keine offen.
+        if (level == null && store != null) leaveWorld();
         // Ein Dimensionswechsel folgt wieder dir: sonst bliebe die vorher angesehene Ebene stehen.
         if (level != null && !level.dimension().identifier().toString().equals(lastDimension)) {
             lastDimension = level.dimension().identifier().toString();
@@ -604,7 +464,9 @@ public final class MilosMapClient implements ClientModInitializer {
     public static Screen homeScreen(Screen parent) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.level != null && Settings.enabled && !Settings.view) return new EnableScreen();
-        MapScreen screen = new MapScreen(mc.level != null && store != null && Settings.enabled ? "menu" : "settings");
+        // Wo der Server die Karte verbietet, bleiben die Einstellungen.
+        boolean map = mc.level != null && store != null && Settings.enabled && !ServerRules.blocked(ServerRules.Block.MAP);
+        MapScreen screen = new MapScreen(map ? "menu" : "settings");
         screen.parent(parent);
         return screen;
     }
@@ -682,181 +544,17 @@ public final class MilosMapClient implements ClientModInitializer {
         mc.execute(() -> { if (mc.player != null) mc.player.sendSystemMessage(message); });
     }
 
-    private static Component describe(ImageRenderer.Problem problem) {
-        return Component.translatable(problem.key(), problem.args());
-    }
-
-    private static long megabytes(long bytes) { return bytes / 1024 / 1024; }
-
-    /** Where Xaero maps are looked for: with a launcher that keeps one folder per profile, in all of them. */
-    public static Path xaeroProfiles() {
-        Path game = FabricLoader.getInstance().getGameDir().toAbsolutePath();
-        Path parent = game.getParent();
-        return parent != null && parent.getFileName() != null && parent.getFileName().toString().matches("(?i)profiles|instances") ? parent : game;
-    }
+    /** Where Xaero maps are looked for, see {@link XaeroTransfer}. */
+    public static Path xaeroProfiles() { return XaeroTransfer.xaeroProfiles(); }
 
     /** Xaero's maps of the world that is open, to choose from. */
-    public static List<XaeroImport.XaeroMap> xaeroMaps() {
-        return store == null ? List.of() : XaeroImport.maps(xaeroProfiles(), store.root().getFileName().toString());
-    }
+    public static List<XaeroImport.XaeroMap> xaeroMaps() { return XaeroTransfer.xaeroMaps(); }
 
-    /** Die Biome aus Xaero in die Karte und von dort zum Kartenserver. Nicht auf dem Spielthread. */
-    private static void takeXaeroBiomes(MapStore s, Path profiles, java.util.function.BooleanSupplier stop) throws IOException {
-        XaeroImport.biomes(s, profiles, Settings.xaeroMap, (cx, cz, names) -> Biomes.recordMissing("overworld", cx, cz, names),
-                new XaeroImport.Listener() {
-                    @Override public void report(int done, int total, String text) {}
-                    @Override public boolean cancelled() { return stop.getAsBoolean(); }
-                });
-        Biomes.save();
-    }
-
-    /** Wer früher importiert hat, bekommt still nachgereicht, was es damals nicht oder nicht ganz gab: Biome und Höhenschichten. */
-    public static void catchUpXaero(MapStore s) {
-        if (s != store) return;
-        boolean biomes = XaeroImport.biomesMissing(s);
-        boolean heights = XaeroCaves.missing(s) && XaeroTables.ready(s) && !ServerRules.caveBlocked(false);
-        if (!biomes && !heights) return;
-        Path profiles = xaeroProfiles();
-        Thread.ofPlatform().daemon().priority(Thread.MIN_PRIORITY).name("milosmap-xaero-nachholen").start(() -> {
-            try {
-                if (biomes) takeXaeroBiomes(s, profiles, () -> store != s);
-                if (heights && XaeroCaves.run(s, profiles, Settings.xaeroMap, PillarWatcher::cells, new XaeroImport.Listener() {
-                    @Override public void report(int done, int total, String text) {}
-                    @Override public boolean cancelled() { return store != s || ServerRules.caveBlocked(false); }
-                }) > 0) Minecraft.getInstance().execute(PillarWatcher::imported);
-            } catch (IOException | RuntimeException e) {
-                LOG.warn("Could not take the rest from Xaero", e);
-            }
-        });
-    }
+    public static void catchUpXaero(MapStore s) { XaeroTransfer.catchUpXaero(s); }
 
     /** The button: fills what the map has never seen from the files of Xaero's World Map. */
-    public static void startXaeroImport() {
-        MapStore s = store;
-        ChunkTimes t = times;
-        if (s == null || t == null) { chat(Component.translatable("milos_map.msg.no_world")); return; }
-        // Selbst angestoßen zählt wie angeboten: danach startet nichts mehr „von selbst“.
-        Settings.setOption("xaero.offered." + s.root().getFileName(), "started");
-        if (rendering) { chat(Component.translatable("milos_map.msg.already_rendering")); return; }
-        if (worldKey.startsWith(Worlds.OTHER)) {
-            renderStatus = Component.translatable("milos_map.xaero.other_world");
-            renderFailed = true;
-            chat(Component.translatable("milos_map.msg.prefixed", renderStatus));
-            return;
-        }
-        if (!XaeroTables.ready(s)) {
-            // Only now, because you asked for it: the import starts by itself as soon as this is done.
-            XaeroTables.prepare(s, MilosMapClient::startXaeroImport);
-            renderStatus = Component.translatable("milos_map.xaero.preparing");
-            renderFailed = false;
-            chat(Component.translatable("milos_map.msg.prefixed", renderStatus));
-            return;
-        }
-        Path game = FabricLoader.getInstance().getGameDir().toAbsolutePath();
-        Path profiles = xaeroProfiles();
-        renderStarted = System.currentTimeMillis();
-        rendering = true;
-        renderCancelled = false;
-        renderFailed = false;
-        renderProgress = 0;
-        renderStatus = Component.translatable("milos_map.status.starting");
-        Thread.ofPlatform().daemon().priority(Thread.MIN_PRIORITY).name("milosmap-xaero").start(() -> {
-            try {
-                s.saveAll();
-                XaeroImport.Result result = XaeroImport.run(game, profiles, s, t, new XaeroImport.Listener() {
-                        @Override public void report(int done, int total, String text) {
-                            renderProgress = total == 0 ? 0 : done / (double) total;
-                            renderStatus = Component.translatable("milos_map.xaero.running", done, total);
-                        }
-                        // Also ends when you leave the world: after joining again the game has its own copy of the map.
-                        @Override public boolean cancelled() { return renderCancelled || store != s; }
-                });
-                int caves = 0;
-                if (!renderCancelled && store == s && !ServerRules.caveBlocked(false)) {
-                    caves = XaeroCaves.run(s, profiles, Settings.xaeroMap, PillarWatcher::cells, new XaeroImport.Listener() {
-                        @Override public void report(int done, int total, String text) {
-                            renderProgress = total == 0 ? 0 : done / (double) total;
-                            renderStatus = Component.translatable("milos_map.xaero.caves", done, total);
-                        }
-                        @Override public boolean cancelled() { return renderCancelled || store != s || ServerRules.caveBlocked(false); }
-                    });
-                    Minecraft.getInstance().execute(PillarWatcher::imported);
-                }
-                if (!renderCancelled && store == s) takeXaeroBiomes(s, profiles, () -> renderCancelled || store != s);
-                renderStatus = caves == 0 ? Component.translatable("milos_map.xaero.done", result.chunks())
-                        : Component.translatable("milos_map.xaero.done_caves", result.chunks(), caves);
-                MapTextures.discardAll();
-                // Verbunden: was aus Xaero stammt und auf der gemeinsamen Karte fehlt, geht auch dorthin.
-                if (!renderCancelled && store == s) Minecraft.getInstance().execute(() -> XaeroUpload.afterImport(s, profiles));
-            } catch (Exception | OutOfMemoryError ex) {
-                renderFailed = true;
-                renderStatus = Component.translatable("milos_map.status.failed", String.valueOf(ex.getMessage()));
-                LOG.warn("Xaero import failed", ex);
-            } finally {
-                rendering = false;
-                chat(Component.translatable("milos_map.msg.prefixed", renderStatus));
-            }
-        });
-    }
+    public static void startXaeroImport() { XaeroTransfer.startXaeroImport(); }
 
-    /** Starts the image job in the background. The game reports the result in chat. */
-    public static void startRender(ImageRenderer.Request request) {
-        startRender(request, SharedMap.shown(Names.fixed(viewedLayer()))); // der Regler darf weiterwandern, das Bild bleibt auf dieser Höhe
-    }
-
-    private static void startRender(ImageRenderer.Request request, String layer) {
-        MapStore s = store;
-        if (s == null) return;
-        if (rendering) { chat(Component.translatable("milos_map.msg.already_rendering")); return; }
-        ImageRenderer.Problem problem = ImageRenderer.check(request);
-        if (problem != null) {
-            Component text = describe(problem);
-            chat(Component.translatable("milos_map.msg.prefixed", text));
-            renderStatus = text;
-            renderFailed = true;
-            return;
-        }
-        String world = worldKey;
-        String label = Settings.name;
-        String name = Names.fileName(label, world, layer, request, LocalDateTime.now());
-        Path target = exportFolder().resolve(name);
-        rendering = true;
-        renderCancelled = false;
-        renderFailed = false;
-        renderProgress = 0;
-        renderStarted = System.currentTimeMillis();
-        renderStatus = Component.translatable("milos_map.status.starting");
-        Thread.ofPlatform().daemon().priority(Thread.MIN_PRIORITY).name("milosmap-image").start(() -> {
-            try {
-                s.saveAll();
-                ImageRenderer.Result result = ImageRenderer.render(s, layer, request, target, new ImageRenderer.Progress() {
-                    @Override public void report(double fraction) { renderProgress = fraction; }
-                    @Override public boolean cancelled() { return renderCancelled; }
-                }, label, world);
-                Previews.write(s, layer, request, result.image());
-                long took = System.currentTimeMillis() - renderStarted;
-                // Für die Beispiele zur Dauer: so schnell ist dieser Rechner.
-                if (took > 1500) Settings.setOption("render.rate", Long.toString(result.pixelWidth() * result.pixelHeight() * 1000L / took));
-                lastExport = result.image();
-                renderStatus = Component.translatable("milos_map.status.done", result.image().getFileName().toString(),
-                        result.pixelWidth(), result.pixelHeight(), megabytes(result.bytes()));
-                chat(Component.translatable("milos_map.msg.done", result.pixelWidth(), result.pixelHeight(),
-                        megabytes(result.bytes()), result.image().getFileName().toString()));
-            } catch (ImageRenderer.CancelledException ex) {
-                renderFailed = true;
-                renderStatus = Component.translatable("milos_map.status.cancelled");
-            } catch (Exception | OutOfMemoryError ex) {
-                Diagnostics.note("RENDER_FAILED");
-                Component reason = ex instanceof OutOfMemoryError
-                        ? Component.translatable("milos_map.problem.out_of_memory")
-                        : Component.literal(String.valueOf(ex.getMessage()));
-                renderFailed = true;
-                renderStatus = Component.translatable("milos_map.status.failed", reason);
-                chat(Component.translatable("milos_map.msg.failed", reason));
-                LOG.warn("Image render failed", ex);
-            } finally {
-                rendering = false;
-            }
-        });
-    }
+    /** Starts the image job in the background, see {@link ImageExport}. */
+    public static void startRender(ImageRenderer.Request request) { ImageExport.start(request); }
 }

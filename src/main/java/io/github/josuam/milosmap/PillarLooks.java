@@ -2,7 +2,7 @@ package io.github.josuam.milosmap;
 
 import io.github.josuam.milosmap.core.MapStore;
 import io.github.josuam.milosmap.core.Pillars;
-import io.github.josuam.milosmap.share.PillarWatcher;
+import io.github.josuam.milosmap.share.PillarCells;
 import io.github.josuam.milosmap.share.core.Tex;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -72,8 +72,8 @@ public final class PillarLooks implements Pillars.Skins {
     }
 
     private Pillars.Skin find(Minecraft mc, Pillars.Kind kind) {
-        BlockState state = PillarWatcher.example(kind.name());
-        if (state != null && kind.boxes().length > 0 && !Arrays.equals(PillarWatcher.shapeOf(state), kind.boxes())) state = null;
+        BlockState state = PillarCells.example(kind.name());
+        if (state != null && kind.boxes().length > 0 && !Arrays.equals(PillarCells.shapeOf(state), kind.boxes())) state = null;
         if (state == null) {
             String plain = Tex.plain(kind.name());
             var block = BuiltInRegistries.BLOCK.getOptional(Identifier.parse(plain));
@@ -86,10 +86,10 @@ public final class PillarLooks implements Pillars.Skins {
             boolean named = !plain.equals(kind.name());
             // Bei Formen zählt auch, dass die Quader stimmen (Zaun mit Ecke, Treppe nach Norden); sonst der erste passende Name.
             for (BlockState other : states) {
-                if (kind.boxes().length > 0 && !Arrays.equals(PillarWatcher.shapeOf(other), kind.boxes())) continue;
+                if (kind.boxes().length > 0 && !Arrays.equals(PillarCells.shapeOf(other), kind.boxes())) continue;
                 if (kind.boxes().length == 0 && !named) break;
                 state = other;
-                if (!named || PillarWatcher.name(mc, other).equals(kind.name())) break;
+                if (!named || PillarCells.name(mc, other).equals(kind.name())) break;
             }
         }
         PaletteBuilder.Info info = palette.info(mc, state);

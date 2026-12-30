@@ -36,7 +36,7 @@ final class MapOverlays {
     }
 
     void tick() {
-        liveWorld = ShareClient.currentMapWorld();
+        liveWorld = MapScreen.areasForTest != null ? MapScreen.areasForTest : ShareClient.currentMapWorld();
     }
 
     /** Die Welt des Kartenservers mit ihren Gebieten; {@code null}, solange keine bekannt ist. */

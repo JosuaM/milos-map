@@ -5,7 +5,7 @@ import io.github.josuam.milosmap.core.MapStore;
 import io.github.josuam.milosmap.core.Palette;
 import io.github.josuam.milosmap.core.PngWriter;
 import io.github.josuam.milosmap.core.Textures;
-import io.github.josuam.milosmap.share.PillarWatcher;
+import io.github.josuam.milosmap.share.PillarCells;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -143,7 +143,7 @@ final class PackLooks {
         Path note = map.textureFile(entry.texture()).resolveSibling(map.textureFile(entry.texture()).getFileName() + ".state");
         String known = entry.texture().startsWith("generated/") ? read(note) : "";
         if (!known.isEmpty()) for (BlockState state : states) if (state.toString().equals(known)) return state;
-        if (variant >= 0 && states.size() <= 64) for (BlockState state : states) if (PillarWatcher.name(mc, state).equals(name)) return state;
+        if (variant >= 0 && states.size() <= 64) for (BlockState state : states) if (PillarCells.name(mc, state).equals(name)) return state;
         return block.defaultBlockState();
     }
 

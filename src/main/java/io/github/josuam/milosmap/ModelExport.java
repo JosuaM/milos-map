@@ -5,7 +5,7 @@ import com.google.gson.JsonObject;
 import io.github.josuam.milosmap.core.MapStore;
 import io.github.josuam.milosmap.core.Pillars;
 import io.github.josuam.milosmap.share.PictureExport;
-import io.github.josuam.milosmap.share.PillarWatcher;
+import io.github.josuam.milosmap.share.PillarCells;
 import io.github.josuam.milosmap.share.core.Pictures;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
@@ -49,7 +49,7 @@ public final class ModelExport {
             for (BlockState state : states) {
                 String look = PictureExport.seenAs(mc, state);
                 if (look == null) continue;
-                byte[] shape = PillarWatcher.shapeOf(state);
+                byte[] shape = PillarCells.shapeOf(state);
                 if (shape.length == 0) continue;
                 StringBuilder key = new StringBuilder(look.substring(look.indexOf(':') + 1)).append('|');
                 for (int i = 0; i < shape.length; i++) key.append(i > 0 ? "," : "").append(shape[i]);

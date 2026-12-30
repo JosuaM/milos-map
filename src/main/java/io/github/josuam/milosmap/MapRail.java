@@ -59,6 +59,7 @@ final class MapRail {
     }
 
     private boolean available(String id) {
+        if (MapScreen.noMap() && !id.equals("settings")) return false;
         if (id.equals("draw")) return Settings.enabled && MilosMapClient.store() != null;
         if (id.equals("stats")) return Settings.enabled && StatsFeature.offered();
         return tab(id) != null;
@@ -74,8 +75,8 @@ final class MapRail {
         List<String> items = new ArrayList<>();
         for (String id : MORE) {
             boolean there = switch (id) {
-                case "gallery" -> MilosMapClient.store() != null;
-                case "share" -> true;
+                case "gallery" -> MilosMapClient.store() != null && !MapScreen.noMap();
+                case "share" -> !MapScreen.noMap();
                 case "stats" -> available("stats");
                 default -> tab(id) != null;
             };
@@ -115,7 +116,7 @@ final class MapRail {
             g.fill(corner[0], corner[1], corner[0] + ICON, corner[1] + ICON, 0x60101010);
             Icons.draw(g, "dots", corner[0] + 4, corner[1] + 4);
         }
-        if (!moreOpen) connectionDot(g, corner[0], corner[1]);
+        if (!moreOpen && !MapScreen.noMap()) connectionDot(g, corner[0], corner[1]);
         if (moreOpen) {
             List<String> items = moreItems();
             for (int i = 0; i < items.size(); i++) {

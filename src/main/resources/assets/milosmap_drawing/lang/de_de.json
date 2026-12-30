@@ -6,6 +6,7 @@
   "milosmap_drawing.line": "Linie",
   "milosmap_drawing.rect": "Rechteck",
   "milosmap_drawing.eraser": "Radierer",
+  "milosmap_drawing.undo": "Rückgängig",
   "milosmap_drawing.color": "Farbe",
   "milosmap_drawing.show": "Zeichnungen zeigen",
   "milosmap_drawing.hide": "Zeichnungen ausblenden",

@@ -10,6 +10,7 @@ import io.github.josuam.milosmap.AutoJoin;
 import io.github.josuam.milosmap.GuiStyle;
 import io.github.josuam.milosmap.MilosMapClient;
 import io.github.josuam.milosmap.ModLanguage;
+import io.github.josuam.milosmap.ServerRules;
 import io.github.josuam.milosmap.help.HelpFeature;
 import io.github.josuam.milosmap.BiomeLayer;
 import io.github.josuam.milosmap.Settings;
@@ -149,7 +150,7 @@ public final class SettingsPanel extends PanelTab {
                 panel.toggle("seen", "milos_map.panel.seen", Settings::seenShown,
                         () -> Settings.setOption("seen", Settings.seenShown() ? null : "on"));
                 features(panel, section);
-                if (MilosMapClient.store() != null) {
+                if (MilosMapClient.store() != null && !ServerRules.blocked(ServerRules.Block.MAP)) {
                     // Was sonst keinen eigenen Knopf mehr hat: der Verlauf und die Bereiche.
                     panel.button("history", "age", "milosmap_trail.title", () -> panel.screen().open("trail"), null);
                     panel.button("areas", "area", "milos_map.panel.areas", () -> {

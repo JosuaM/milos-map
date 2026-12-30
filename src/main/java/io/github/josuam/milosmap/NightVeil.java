@@ -66,7 +66,9 @@ final class NightVeil {
         long all = Region.changes();
         if (!e.loading && e.checked != all) {
             int x = rx * Region.SIZE, z = rz * Region.SIZE, reach = Glow.MOST;
-            long state = store.changes(dimension, x - reach, z - reach, x + Region.SIZE - 1 + reach, z + Region.SIZE - 1 + reach);
+            long state = store.changes(dimension, x - reach, z - reach, x + Region.SIZE - 1 + reach, z + Region.SIZE - 1 + reach)
+                    // Ob eine Stufe oben oder unten sitzt, steht nur in den Blocksäulen.
+                    + (spawn ? store.pillarChanges(dimension, x, z, x + Region.SIZE - 1, z + Region.SIZE - 1) : 0);
             if (state == e.state) {
                 e.checked = all;
             } else {

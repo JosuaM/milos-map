@@ -15,6 +15,7 @@
   "milosmap_inbox.older": "Older",
   "milosmap_inbox.reply": "Reply",
   "milosmap_inbox.hide": "Delete",
+  "milosmap_inbox.undo": "Undo",
   "milosmap_inbox.mute": "Mute sender",
   "milosmap_inbox.muted": "Muted",
   "milosmap_inbox.unmute": "Accept again",

@@ -64,7 +64,7 @@ public final class ChangeWatcher {
     static void watch(Outbox target, Worlds.World world) {
         if (target != null && outbox == null) { // the resource pack may have changed
             looks = new BlockLooks();
-            PillarWatcher.forgetLooks();
+            PillarCells.forgetLooks();
         }
         outbox = target;
         where = world;

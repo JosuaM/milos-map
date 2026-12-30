@@ -1,5 +1,16 @@
 # Änderungen
 
+## 0.60.0
+**Großes Update**
+
+- Neu: Wegradierte Striche und gelöschte Nachrichten lassen sich mit „Rückgängig“ zurückholen.
+- Bevor jemand zum Team hinzugefügt wird, fragt die Verwaltung nach.
+- Klappt bei den Statistiken etwas nicht, steht es jetzt da.
+- Das Spawn-Licht markiert auch obere und doppelte Stufen und umgedrehte Treppen.
+- Auf Servern ohne Karte lassen sich die Einstellungen über Mod Menu öffnen.
+- Beim Übernehmen von Xaeros Höhlen geht gerade Aufgezeichnetes nicht mehr verloren.
+- Nach dem Verlassen einer Welt bleibt ihre Karte nicht mehr offen.
+
 ## 0.59.2
 
 **Fehlerbehebung**

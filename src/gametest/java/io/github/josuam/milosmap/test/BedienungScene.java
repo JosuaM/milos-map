@@ -453,25 +453,26 @@ final class BedienungScene {
                 mc.options.guiScale().set(gui);
                 mc.resizeGui();
             });
+            // Was wirklich gilt: In einem kleineren Fenster nimmt das Spiel die verlangte Größe nicht an.
+            double scale = ctx.computeOnClient(mc -> (double) mc.getWindow().getGuiScale());
             for (double zoom : new double[] {0.71, 2.317, 9.137}) {
-                double step = 1 / (zoom * gui);
+                double step = 1 / (zoom * scale);
                 double x = pos[0] + 0.13, z = pos[1] + 0.41;
                 ctx.runOnClient(mc -> MapScreen.lookAt(x, z, zoom));
                 ctx.setScreen(MapScreen::new);
                 cursor(ctx, 2, 100);
                 ctx.waitTicks(80);
-                BufferedImage first = picture(ctx, "bedienung-15-ruhig-" + gui + "-" + zoom);
+                BufferedImage first = settled(ctx, "bedienung-15-ruhig-" + gui + "-" + zoom);
                 for (int k : new int[] {1, 2, 5}) {
                     ctx.runOnClient(mc -> MapScreen.lookAt(x + k * step, z + k * step, zoom));
                     ctx.waitTicks(20);
-                    BufferedImage moved = picture(ctx, "bedienung-16-versetzt-" + gui + "-" + zoom + "-" + k);
-                    int different = 0;
-                    for (int py = 130; py < 560; py++) for (int px = 260; px < 1000; px++) {
-                        if (moved.getRGB(px, py) != first.getRGB(px + k, py + k)) different++;
-                    }
-                    System.out.println("[Bedienung] Versatz " + k + ", GUI " + gui + ", Zoom " + zoom + ": " + different + " Bildpunkte anders");
-                    need(different < (zoom * gui >= 12 ? 4000 * k : 200), "the picture changes while panning: " // räumlich wandern die Seitenflächen mit
-                            + "" + different + " pixels, gui " + gui + " zoom " + zoom + " by " + k);
+                    BufferedImage moved = settled(ctx, "bedienung-16-versetzt-" + gui + "-" + zoom + "-" + k);
+                    int different = different(moved, first, k);
+                    System.out.println("[Bedienung] Versatz " + k + ", GUI " + scale + ", Zoom " + zoom + ": " + different + " Bildpunkte anders");
+                    // Die Grenzen gelten für ein Bild von 1280 × 720; der verglichene Ausschnitt wächst mit dem Bild.
+                    double area = first.getWidth() * (double) first.getHeight() / (1280 * 720);
+                    need(different < (zoom * scale >= 12 ? 4000 * k : 200) * Math.max(1, area), "the picture changes while panning: " // räumlich wandern die Seitenflächen mit
+                            + "" + different + " pixels, gui " + scale + " zoom " + zoom + " by " + k);
                 }
                 ctx.setScreen(() -> null);
             }
@@ -480,6 +481,27 @@ final class BedienungScene {
             mc.options.guiScale().set(0);
             mc.resizeGui();
         });
+    }
+
+    /** Wie viele Bildpunkte der Mitte (ohne Spalte, Leisten und Ränder) nicht einfach um {@code k} gewandert sind. */
+    private static int different(BufferedImage moved, BufferedImage first, int k) {
+        int different = 0, wide = Math.min(moved.getWidth(), first.getWidth() - k), high = Math.min(moved.getHeight(), first.getHeight() - k);
+        for (int py = high * 18 / 100; py < high * 78 / 100; py++) for (int px = wide * 20 / 100; px < wide * 78 / 100; px++) {
+            if (moved.getRGB(px, py) != first.getRGB(px + k, py + k)) different++;
+        }
+        return different;
+    }
+
+    /** Ein Bild, sobald sich nichts mehr tut: Auf langsamen Rechnern laden die Kacheln noch nach. */
+    private static BufferedImage settled(ClientGameTestContext ctx, String name) {
+        BufferedImage last = picture(ctx, name);
+        for (int i = 0; i < 20; i++) {
+            ctx.waitTicks(10);
+            BufferedImage next = picture(ctx, name);
+            if (next.getWidth() == last.getWidth() && different(next, last, 0) == 0) return next;
+            last = next;
+        }
+        return last;
     }
 
     private static BufferedImage picture(ClientGameTestContext ctx, String name) {

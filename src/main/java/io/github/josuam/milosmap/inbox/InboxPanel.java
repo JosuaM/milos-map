@@ -61,6 +61,8 @@ public final class InboxPanel extends PanelTab {
     private int run;
     /** So viele Seiten holt ein Druck; danach steht „Mehr laden“ da. */
     private static final int PAGES = 100;
+    /** „Löschen“ für mich: erst beim Verlassen (oder beim nächsten) wird es wahr, bis dahin holt „Rückgängig“ sie zurück. */
+    private JsonObject hiding;
     /** Namen aus der Personenliste, für Nachrichten, denen der Server keinen mitgegeben hat. */
     private final Map<String, String> names = new HashMap<>();
     private int seen;
@@ -88,6 +90,7 @@ public final class InboxPanel extends PanelTab {
 
     @Override
     public void leave(SidePanel panel) {
+        hideNow(panel);
         keep();
         people = null;
         muted = null;
@@ -197,6 +200,13 @@ public final class InboxPanel extends PanelTab {
             int color = status.getStyle().getColor() == null ? GuiStyle.WHITE : 0xFF000000 | status.getStyle().getColor().getValue();
             line(panel, status.getString(), color);
         }
+        if (hiding != null && (view == View.INBOX || view == View.SENT)) {
+            panel.buttonAt("mail_undo", "undo", T + "undo", detailAt, Math.min(110, detailWidth), () -> {
+                hiding = null;
+                panel.rebuild();
+            }, null, false);
+            panel.gap(ROW + GAP);
+        }
         if (view == View.WRITE) {
             write(panel);
             return;
@@ -211,8 +221,7 @@ public final class InboxPanel extends PanelTab {
 
     private Mail.Message chosen() {
         if (open.isEmpty()) return null;
-        List<Mail.Message> list = view == View.ALL ? all == null ? List.of() : Mail.all(all) : messages(view == View.SENT);
-        return list.stream().filter(m -> m.id().equals(open)).findFirst().orElse(null);
+        return source(view).stream().filter(m -> m.id().equals(open)).findFirst().orElse(null);
     }
 
     /** Text über die rechte Spalte, so viele Zeilen wie er braucht. */
@@ -237,7 +246,7 @@ public final class InboxPanel extends PanelTab {
 
     /** Alles dieser Ansicht, ungefiltert. */
     private List<Mail.Message> source(View kind) {
-        return kind == View.ALL ? all == null ? List.of() : Mail.all(all) : messages(kind == View.SENT);
+        return kind == View.ALL ? all == null ? List.of() : Mail.all(all) : waitingGone(messages(kind == View.SENT));
     }
 
     /** Was zur Suche passt. Jeder Platz der Liste fragt in jedem Bild: neu gelesen wird nur nach einer Änderung. */
@@ -246,7 +255,7 @@ public final class InboxPanel extends PanelTab {
             List<Mail.Message> list = source(kind);
             if (search.isBlank()) return list;
             return list.stream().filter(m -> Mail.matches(search, name(m.from()), name(m.to()), m.text())).toList();
-        }, Members.objects().revision(), all, all == null ? -1 : all.size(), search, InboxFeature.me()); // "all" wächst beim Laden
+        }, Members.objects().revision(), all, all == null ? -1 : all.size(), search, InboxFeature.me(), hiding); // "all" wächst beim Laden
     }
 
     private static Mail.Message at(List<Mail.Message> list, int index) {
@@ -366,16 +375,40 @@ public final class InboxPanel extends PanelTab {
                 go(panel, View.WRITE);
             }, null, false);
         }
-        panel.buttonAt("mail_hide", "delete", T + "hide", kind == View.INBOX ? detailAt + half + 4 : detailAt, half, () -> Requests.send(
-                Requests.request("ausblenden", "inbox", m.object()), done -> {
-                    open = "";
-                    panel.rebuild();
-                }, this::failed), null, false);
+        panel.buttonAt("mail_hide", "delete", T + "hide", kind == View.INBOX ? detailAt + half + 4 : detailAt, half, () -> {
+            hideNow(panel);
+            hiding = m.object();
+            waiting = () -> hideNow(panel);
+            open = "";
+            panel.rebuild();
+        }, null, false);
         panel.gap(ROW + GAP);
         if (kind == View.INBOX) {
             panel.buttonAt("mail_mute", "hide", T + "mute", detailAt, half * 2 + 4, () -> mute(panel, m.from().id(), true), null, false);
             panel.gap(ROW + GAP);
         }
+    }
+
+    /** Was noch auf „Rückgängig“ wartet, falls die Verbindung vor dem Verlassen der Ansicht geschlossen wird (Spielende). */
+    private static Runnable waiting;
+
+    public static void sendHidden() {
+        if (waiting != null) waiting.run();
+    }
+
+    private void hideNow(SidePanel panel) {
+        waiting = null;
+        if (hiding == null) return;
+        JsonObject gone = hiding;
+        hiding = null;
+        Requests.send(Requests.request("ausblenden", "inbox", gone), done -> panel.rebuild(), this::failed);
+    }
+
+    /** Die Nachrichten dieser Ansicht ohne die, die gerade auf „Rückgängig“ wartet. */
+    private List<Mail.Message> waitingGone(List<Mail.Message> list) {
+        if (hiding == null) return list;
+        String id = hiding.get("id").getAsString();
+        return list.stream().filter(m -> !m.id().equals(id)).toList();
     }
 
     private void muted(SidePanel panel) {

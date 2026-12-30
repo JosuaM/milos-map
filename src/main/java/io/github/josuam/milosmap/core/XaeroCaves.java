@@ -106,17 +106,24 @@ public final class XaeroCaves {
         for (var e : chunks.entrySet()) {
             int cx = (int) (e.getKey() >> 32), cz = e.getKey().intValue();
             Chunk floors = floors(chunks, cx, cz, cells, tints);
-            Chunk before = Pillars.merge(known(store, true, cx, cz, true), known(store, false, cx, cz, true));
-            Chunk outside = Pillars.merge(known(store, true, cx, cz, false), known(store, false, cx, cz, false));
-            Chunk now = add(before, outside, floors);
-            if (now == before || now.empty()) continue;
-            byte[] packed = Pillars.encode(now);
-            if (packed == null) continue;
-            store.pillars.putImported(DIM, cx, cz, packed);
-            added++;
+            // Lesen, zusammenführen und schreiben in einem: Sonst ginge verloren, was die Aufzeichnung dazwischen schreibt.
+            synchronized (store.pillars) {
+                Chunk before = Pillars.merge(known(store, true, cx, cz, true), known(store, false, cx, cz, true));
+                Chunk outside = Pillars.merge(known(store, true, cx, cz, false), known(store, false, cx, cz, false));
+                between.run();
+                Chunk now = add(before, outside, floors);
+                if (now == before || now.empty()) continue;
+                byte[] packed = Pillars.encode(now);
+                if (packed == null) continue;
+                store.pillars.putImported(DIM, cx, cz, packed);
+                added++;
+            }
         }
         return added;
     }
+
+    /** Nur für den Selbsttest: läuft zwischen Lesen und Schreiben eines Chunks. */
+    static Runnable between = () -> {};
 
     private static List<TreeMap<Integer, XaeroImport.Column>> empty() { return new ArrayList<>(java.util.Collections.nCopies(256, null)); }
 

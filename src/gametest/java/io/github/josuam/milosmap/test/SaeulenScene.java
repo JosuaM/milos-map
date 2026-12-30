@@ -13,6 +13,7 @@ import io.github.josuam.milosmap.core.Names;
 import io.github.josuam.milosmap.core.PillarsSelfTest;
 import io.github.josuam.milosmap.core.XaeroCaves;
 import io.github.josuam.milosmap.core.XaeroImport;
+import io.github.josuam.milosmap.share.PillarCells;
 import io.github.josuam.milosmap.share.PillarWatcher;
 import io.github.josuam.milosmap.share.CaveWatcher;
 import io.github.josuam.milosmap.share.Members;
@@ -330,7 +331,7 @@ final class SaeulenScene {
             if (!Files.exists(store.root().resolve(XaeroImport.TINTS))) Files.write(store.root().resolve(XaeroImport.TINTS), java.util.List.of());
             var run = java.util.concurrent.CompletableFuture.supplyAsync(() -> {
                 try {
-                    return XaeroCaves.run(store, profiles, "mw$1", PillarWatcher::cells, (done, total, text) -> { });
+                    return XaeroCaves.run(store, profiles, "mw$1", PillarCells::cells, (done, total, text) -> { });
                 } catch (IOException e) {
                     throw new java.io.UncheckedIOException(e);
                 }

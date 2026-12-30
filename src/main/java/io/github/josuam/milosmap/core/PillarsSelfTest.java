@@ -59,7 +59,30 @@ public final class PillarsSelfTest {
 
     private static String name(Run r) { return r.kind().name().substring(10); }
 
+    /** Spawn-Licht: Oben ganz eben (obere und doppelte Stufe, umgedrehte Treppe) wird rot, unten liegende Formen nicht. */
+    private static void spawn(Path folder) throws Exception {
+        MapStore store = new MapStore(folder.resolve("spawn-" + System.nanoTime()), 4);
+        byte[] upper = {0, 8, 0, 16, 16, 16}, lower = {0, 0, 0, 16, 8, 16};
+        byte[] turned = {0, 8, 0, 16, 16, 16, 0, 0, 8, 16, 8, 16}, stairs = {0, 0, 0, 16, 8, 16, 0, 8, 8, 16, 16, 16};
+        String[] names = {"oak_slab", "oak_slab", "oak_slab", "oak_stairs", "oak_stairs", "stone", "oak_slab"};
+        byte[][] shapes = {upper, lower, {}, turned, stairs, null, null};
+        Region top = store.region("minecraft_overworld", 0, 0, true);
+        Run[][] columns = new Run[256][];
+        java.util.Arrays.fill(columns, Pillars.NONE);
+        for (int x = 0; x < names.length; x++) {
+            int id = store.palette.idFor("minecraft/block/" + names[x], 1, 0x7F7F7F, "minecraft:" + names[x]);
+            top.set(Region.index(x, 0), new short[] {0, 0, (short) id}, new short[] {0, 0, 10}, new int[] {0xFFFFFF, 0xFFFFFF, 0xFFFFFF});
+            if (shapes[x] != null) columns[x << 4] = new Run[] {new Run(10, 1, new Kind("minecraft:" + names[x], 1, 0x7F7F7F, shapes[x]), Pillars.UP, Pillars.UNTINTED)};
+        }
+        store.keep("minecraft_overworld", top);
+        store.pillars.put("overworld", 0, 0, false, Pillars.encode(new Chunk(columns)));
+        int[] red = Glow.spawn(store, "minecraft_overworld", 0, 0);
+        boolean[] want = {true, false, true, true, false, true, false};
+        for (int x = 0; x < want.length; x++) require((red != null && red[Region.index(x, 0)] != 0) == want[x], "spawn light on " + names[x] + " " + x);
+    }
+
     public static void run(Path folder) throws Exception {
+        spawn(folder);
         Volume v = world();
         byte[] seen = Pillars.seen(v, true, null);
         Chunk out = Pillars.chunk(v, seen, 0, 0, false, null, NO_TINT), in = Pillars.chunk(v, seen, 0, 0, true, null, NO_TINT);
@@ -298,7 +321,42 @@ public final class PillarsSelfTest {
         require(!new MapStore(world, 4).pillars.settled("overworld", 17, 17), "the mark survives a restart");
         pillars.put("overworld", 17, 17, true, packed);
         require(pillars.settled("overworld", 17, 17), "your own view does not wait");
+        during(folder.resolve("welt2-" + System.nanoTime()).resolve("server_example.org"), profiles, blocks, quiet, stone);
         System.out.println("  ok     xaero caves: heights, order, what was seen goes first");
+    }
+
+    /** Während der Übernahme zeichnet die Mod denselben Chunk auf (lesen, zusammenführen, schreiben wie PillarWatcher). */
+    private static void during(Path world, Path profiles, XaeroCaves.Blocks blocks, XaeroImport.Listener quiet, Cell stone) throws Exception {
+        MapStore store = new MapStore(world, 4);
+        Files.write(world.resolve(XaeroImport.TINTS), List.of());
+        Run[][] live = new Run[256][];
+        java.util.Arrays.fill(live, Pillars.NONE);
+        live[(12 << 4) | 12] = new Run[] {new Run(12, 1, stone.kind(), Pillars.UP, Pillars.UNTINTED)};
+        Thread[] recording = new Thread[1];
+        XaeroCaves.between = () -> {
+            XaeroCaves.between = () -> {};
+            recording[0] = new Thread(() -> {
+                synchronized (store.pillars) {
+                    try {
+                        byte[] there = store.pillars.packed(true, "overworld", 0, 0, true);
+                        Chunk now = Pillars.merge(there == null ? null : Pillars.decode(there), new Chunk(live));
+                        store.pillars.put("overworld", 0, 0, true, Pillars.encode(now));
+                    } catch (java.io.IOException e) {
+                        throw new java.io.UncheckedIOException(e);
+                    }
+                }
+            });
+            recording[0].start();
+            try {
+                recording[0].join(500);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        };
+        XaeroCaves.run(store, profiles, "mw$1", blocks, quiet);
+        recording[0].join();
+        Chunk both = Pillars.decode(store.pillars.packed(true, "overworld", 0, 0, true));
+        require(column(both, 12, 12).length == 1 && column(both, 5, 5).length > 0, "recorded during the xaero import stays, and the import too");
     }
 
     /** Was der Kartenserver schon hat: Ändert sich ein Chunk zwischen Packen und Senden, steht der neue Stand weiter aus. */

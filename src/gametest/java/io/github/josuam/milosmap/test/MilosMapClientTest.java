@@ -409,6 +409,8 @@ public class MilosMapClientTest implements FabricClientGameTest {
             case "Extras" -> ExtrasScene::run;
             case "Stats" -> StatsScene::run;
             case "Etappe" -> EtappeScene::run;
+            case "Spawnlicht" -> SpawnlichtScene::run;
+            case "Gebietsrahmen" -> GebietsrahmenScene::run;
             case "Teilen" -> ctx -> {}; // läuft in ShareClientTest
             default -> throw new AssertionError("Unbekannte Szene " + name + ": Geruest, Wegpunkt, Meldung, Minimap, Radar, Extras, Stats, Etappe, Teilen");
         };

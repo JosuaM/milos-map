@@ -149,8 +149,10 @@ public final class Glow {
         if (region == null) return null;
         float[] levels = levels(of(store, layer), rx * Region.SIZE, rz * Region.SIZE, Region.SIZE, Region.SIZE, 1);
         int[] out = null;
+        PillarStore.View shapes = store.pillars.view(layer);
         for (int i = 0; i < Region.CELLS; i++) {
-            if (levels != null && levels[i] > 0 || !standable(region, i, store.palette)) continue;
+            if (levels != null && levels[i] > 0) continue;
+            if (!standable(region, i, store.palette, shapes, rx * Region.SIZE + i % Region.SIZE, rz * Region.SIZE + i / Region.SIZE)) continue;
             if (out == null) out = new int[Region.CELLS];
             out[i] = SPAWN;
         }
@@ -158,11 +160,14 @@ public final class Glow {
     }
 
     /** Ein voller, deckender Boden, auf dem nichts liegt, das das Erscheinen verhindert. */
-    private static boolean standable(Region region, int i, Palette palette) {
+    private static boolean standable(Region region, int i, Palette palette, PillarStore.View shapes, int x, int z) {
         if (!region.isKnown(i) || region.waterLayer(i, palette) >= 0) return false;
         int ground = Region.LAYERS - 1;
         Palette.Entry floor = palette.get(region.paletteId[ground][i] & 0xFFFF);
-        if (floor == null || floor.isLeaves() || bare(floor.blockName())) return false;
+        if (floor == null || floor.isLeaves()) return false;
+        // Bei Stufen und Treppen entscheidet die Form: Von oben sehen untere und obere Stufe gleich aus.
+        Boolean full = shaped(floor.blockName()) && shapes != null ? fullTop(shapes, x, z, region.height[ground][i]) : null;
+        if (full == null ? bare(floor.blockName()) : !full) return false;
         for (int l = 0; l < ground; l++) {
             // Nur was unmittelbar darauf liegt: ein Glasdach weiter oben stört nicht.
             if (region.paletteId[l][i] == 0 || region.height[l][i] != region.height[ground][i] + 1) continue;
@@ -172,11 +177,43 @@ public final class Glow {
         return true;
     }
 
-    /** Blöcke, auf oder in denen kein Monster erscheint. */
-    private static boolean bare(String blockName) {
-        if (blockName == null) return false;
+    private static boolean shaped(String blockName) {
+        String name = plainName(blockName);
+        return name.endsWith("_slab") || name.endsWith("_stairs");
+    }
+
+    /**
+     * Ob der Block auf dieser Höhe oben ganz eben ist (obere und doppelte Stufe, umgedrehte Treppe), nach seiner Form in den
+     * Blocksäulen; {@code null}: dort ist keine bekannt.
+     */
+    private static Boolean fullTop(PillarStore.View shapes, int x, int z, int height) {
+        Pillars.Run[] column = shapes.standing(x, z, height, null);
+        if (column == null) return null;
+        for (Pillars.Run run : column) {
+            if (run.top() != height) continue;
+            byte[] boxes = run.kind().boxes();
+            if (boxes.length == 0) return true;
+            // Das Spiel darf die Oberseite auf mehrere Quader verteilen (umgedrehte Treppe): zusammen müssen sie alles decken.
+            var top = new java.util.BitSet(256);
+            for (int b = 0; b + 5 < boxes.length; b += 6) {
+                if (boxes[b + 4] != 16) continue;
+                for (int z0 = boxes[b + 2]; z0 < boxes[b + 5]; z0++) top.set(z0 * 16 + boxes[b], z0 * 16 + boxes[b + 3]);
+            }
+            if (top.cardinality() == 256) return true;
+            return false;
+        }
+        return null;
+    }
+
+    private static String plainName(String blockName) {
+        if (blockName == null) return "";
         int colon = blockName.indexOf(':'), slash = blockName.indexOf('/');
-        String name = blockName.substring(colon + 1, slash < 0 ? blockName.length() : slash);
+        return blockName.substring(colon + 1, slash < 0 ? blockName.length() : slash);
+    }
+
+    /** Blöcke, auf oder in denen kein Monster erscheint; Stufen und Treppen nur, solange ihre Form nicht bekannt ist. */
+    private static boolean bare(String blockName) {
+        String name = plainName(blockName);
         return name.contains("glass") || name.contains("leaves") || name.endsWith("_slab") || name.endsWith("_stairs") || name.endsWith("carpet")
                 || name.endsWith("rail") || name.endsWith("_button") || name.endsWith("_pressure_plate") || name.equals("ice")
                 || name.equals("frosted_ice") || name.equals("farmland") || name.equals("dirt_path") || name.equals("bedrock")

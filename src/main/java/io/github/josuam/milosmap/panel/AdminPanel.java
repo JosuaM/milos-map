@@ -1,7 +1,6 @@
 package io.github.josuam.milosmap.panel;
 
 import io.github.josuam.milosmap.Keep;
-import io.github.josuam.milosmap.waypoints.Points;
 import io.github.josuam.milosmap.Settings;
 import static io.github.josuam.milosmap.SidePanel.GAP;
 import static io.github.josuam.milosmap.SidePanel.INNER;
@@ -35,55 +34,43 @@ import net.minecraft.client.gui.components.EditBox;
  * Alles geht über die Verwaltungsbefehle des Kartenservers; er prüft das Recht, hier wird nur gezeigt, was man darf.
  */
 public final class AdminPanel extends PanelTab {
-    private static final int WHITE = GuiStyle.WHITE, MUTED = GuiStyle.MUTED, GOOD = GuiStyle.GOOD, BAD = GuiStyle.BAD;
-    private static final int MOST = 200;
-    private static final String T = "milosmap_admin.";
+    static final int WHITE = GuiStyle.WHITE, MUTED = GuiStyle.MUTED, GOOD = GuiStyle.GOOD, BAD = GuiStyle.BAD;
+    static final int MOST = 200;
+    static final String T = "milosmap_admin.";
 
     private enum Section { OVERVIEW, PLAYERS, AREAS, WORLDS, ACCESS, LOG }
 
-    private enum Kind { LOCK, PUBLIC, DELETE }
-
-    /** Was das Menü nach dem Aufziehen eines Rechtecks vorgibt. */
-    private record Prefill(Kind kind, int[] rect) {}
-
-    private static Prefill prefill;
+    private static AdminAreas.Prefill prefill;
     /** Der Reiter, dessen Gebiete gerade auf der Karte umrandet werden, sonst {@code null}. */
     private static AdminPanel drawing;
 
-    private SidePanel panel;
+    SidePanel panel;
     private Section section = saved(Section.class, "admin.section", Section.OVERVIEW);
-    private Kind kind = saved(Kind.class, "admin.kind", Kind.LOCK);
 
     /** Die zuletzt gewählte Seite bleibt über den Neustart. */
-    private static <E extends Enum<E>> E saved(Class<E> type, String key, E fallback) {
+    static <E extends Enum<E>> E saved(Class<E> type, String key, E fallback) {
         String name = Settings.option(key, fallback.name());
         for (E value : type.getEnumConstants()) if (value.name().equals(name)) return value;
         return fallback;
     }
-    private JsonObject stand;
+
+    private final AdminAreas areas = new AdminAreas(this);
+    private final AdminLog protocol = new AdminLog(this);
+    JsonObject stand;
     private boolean loading, tried;
-    private String status = "";
+    String status = "";
     private int statusColor = MUTED;
     private String name = "", uuid = "", discord = "", discordName = "", basis = "";
-    /** Wer auf Zuordnung wartet und das Protokoll: erst geholt, wenn der Abschnitt offen ist. */
-    private List<JsonObject> readers, log;
-    private boolean loadingReaders, loadingLog;
-    private String logKind = "audit";
+    /** Wer auf Zuordnung wartet: erst geholt, wenn der Abschnitt offen ist. */
+    private List<JsonObject> readers;
+    private boolean loadingReaders;
     /** Neue Welt und Lobby. */
     private String worldName = "", worldAddress = "", worldKey = "";
     /** Ob zwei Spalten passen, wo die erste beginnt und wo der Abschnitt anfängt. */
     private boolean two;
     private int base, top, firstEnd;
-    private String x1 = "", z1 = "", x2 = "", z2 = "", area = "", from = "", to = "";
-    /** Ob eine Sperr- oder Löschzone auch die Oberfläche trifft. */
-    private boolean surface = true;
     /** Wann der Reiter zuletzt zu sehen war; die Karte kann ihn auch ohne {@link #leave} fallen lassen (Verbindung weg). */
     private long shownAt;
-    /**
-     * Das öffentliche Gebiet, das gerade bearbeitet wird, sonst {@code null}. Gemerkt wird das Gebiet selbst und nicht seine Nummer:
-     * Nummern rücken beim Entfernen auf, und „Speichern“ träfe sonst ein anderes.
-     */
-    private JsonObject editing;
 
     public AdminPanel() {
         super("admin", "milosmap_admin.title", "admin");
@@ -104,11 +91,11 @@ public final class AdminPanel extends PanelTab {
     private static boolean owner() { return "besitzer".equals(ShareClient.rights()); }
 
     /** Vom Menü der Karte: das gezogene Rechteck als Sperrzone, öffentliches Gebiet oder Löschzone. */
-    public static void lockZone(int[] rect) { prefill = new Prefill(Kind.LOCK, rect.clone()); }
+    public static void lockZone(int[] rect) { prefill = new AdminAreas.Prefill(AdminAreas.Kind.LOCK, rect.clone()); }
 
-    public static void publicArea(int[] rect) { prefill = new Prefill(Kind.PUBLIC, rect.clone()); }
+    public static void publicArea(int[] rect) { prefill = new AdminAreas.Prefill(AdminAreas.Kind.PUBLIC, rect.clone()); }
 
-    public static void deleteZone(int[] rect) { prefill = new Prefill(Kind.DELETE, rect.clone()); }
+    public static void deleteZone(int[] rect) { prefill = new AdminAreas.Prefill(AdminAreas.Kind.DELETE, rect.clone()); }
 
     @Override
     public void tick(SidePanel panel) {
@@ -123,7 +110,9 @@ public final class AdminPanel extends PanelTab {
             "area", "from", "to"};
 
     private String[] typed() {
-        return new String[] {name, uuid, discord, discordName, basis, worldName, worldAddress, x1, z1, x2, z2, area, from, to};
+        List<String> all = new ArrayList<>(List.of(name, uuid, discord, discordName, basis, worldName, worldAddress));
+        all.addAll(List.of(areas.typed()));
+        return all.toArray(String[]::new);
     }
 
     private void restore() {
@@ -138,13 +127,7 @@ public final class AdminPanel extends PanelTab {
         basis = v[4];
         worldName = v[5];
         worldAddress = v[6];
-        x1 = v[7];
-        z1 = v[8];
-        x2 = v[9];
-        z2 = v[10];
-        area = v[11];
-        from = v[12];
-        to = v[13];
+        areas.restore(java.util.Arrays.copyOfRange(v, 7, v.length));
     }
 
     private void keep() {
@@ -157,8 +140,9 @@ public final class AdminPanel extends PanelTab {
     public void leave(SidePanel panel) {
         keep();
         drawing = null;
-        editing = null;
-        readers = log = null;
+        areas.editing = null;
+        readers = null;
+        protocol.forget();
     }
 
     @Override
@@ -166,7 +150,12 @@ public final class AdminPanel extends PanelTab {
         this.panel = panel;
         shownAt = System.currentTimeMillis();
         restore();
-        if (prefill != null) take(prefill);
+        if (prefill != null) {
+            section = Section.AREAS;
+            status = "";
+            areas.take(prefill);
+            prefill = null;
+        }
         drawing = section == Section.AREAS ? this : null;
         if (stand == null && !loading && !tried) load();
 
@@ -180,8 +169,9 @@ public final class AdminPanel extends PanelTab {
             panel.buttonAt("admin_" + id, null, T + "section." + id, at, each, () -> {
                 section = s;
                 Settings.setOption("admin.section", s.name());
-                editing = null;
-                readers = log = null;
+                areas.editing = null;
+                readers = null;
+                protocol.forget();
                 panel.unask();
                 panel.rebuild();
             }, null, s == section);
@@ -202,16 +192,16 @@ public final class AdminPanel extends PanelTab {
         switch (section) {
             case OVERVIEW -> overview();
             case PLAYERS -> players();
-            case AREAS -> areas();
+            case AREAS -> areas.build();
             case WORLDS -> worlds();
             case ACCESS -> access();
-            case LOG -> protocol();
+            case LOG -> protocol.build();
         }
         panel.column(0);
     }
 
     /** Ab hier die zweite Spalte; passt sie nicht daneben, geht es darunter weiter. */
-    private void secondColumn() {
+    void secondColumn() {
         firstEnd = panel.y();
         if (two) {
             panel.moveTo(top);
@@ -222,7 +212,7 @@ public final class AdminPanel extends PanelTab {
     }
 
     /** Nach der zweiten Spalte: die längere zählt fürs Rollen. */
-    private void endColumns() {
+    void endColumns() {
         panel.moveTo(Math.max(firstEnd, panel.y()));
     }
 
@@ -297,7 +287,10 @@ public final class AdminPanel extends PanelTab {
         panel.halfButton("admin_helper_remove", null, T + "helper_remove", () -> withPlayer(id -> helper(id, false)), null, true, T + "helper_remove.tip");
         panel.gap(ROW + GAP);
         if (owner()) {
-            panel.halfButton("admin_team_add", null, T + "team_add", () -> withPlayer(id -> run(player("team", id))), null, false, T + "team_add.tip");
+            // Wer im Team ist, darf alles: erst der zweite Klick trägt ein.
+            panel.halfButton("admin_team_add", null, panel.asked("admin_team_add") ? "milos_map.panel.sure" : T + "team_add", () -> {
+                if (panel.secondClick("admin_team_add")) withPlayer(id -> run(player("team", id)));
+            }, null, false, T + "team_add.tip");
             panel.team();
             panel.halfButton("admin_team_remove", null, T + "team_remove", () -> withPlayer(id -> run(player("team_weg", id))), null, true, T + "team_remove.tip");
             panel.team();
@@ -403,190 +396,10 @@ public final class AdminPanel extends PanelTab {
         run(c);
     }
 
-    // ----- Gebiete -----------------------------------------------------------------------------------------------------------
-
-    private void take(Prefill p) {
-        prefill = null;
-        section = Section.AREAS;
-        kind = p.kind();
-        x1 = Integer.toString(Math.min(p.rect()[0], p.rect()[2]));
-        z1 = Integer.toString(Math.min(p.rect()[1], p.rect()[3]));
-        x2 = Integer.toString(Math.max(p.rect()[0], p.rect()[2]));
-        z2 = Integer.toString(Math.max(p.rect()[1], p.rect()[3]));
-        area = from = to = status = "";
-        surface = true;
-        editing = null;
-    }
-
-    private void areas() {
-        kindChoice(Kind.LOCK, false);
-        kindChoice(Kind.PUBLIC, true);
-        panel.gap(ROW + GAP);
-        kindChoice(Kind.DELETE, false);
-        panel.gap(ROW + GAP);
-        panel.note(SidePanel.text(T + "kind." + kind.name().toLowerCase(Locale.ROOT) + ".note"));
-        pair("x1", x1, t -> x1 = t, "z1", z1, t -> z1 = t);
-        pair("x2", x2, t -> x2 = t, "z2", z2, t -> z2 = t);
-        panel.textBox(T + "area_name", area, 60, t -> area = t);
-        if (kind != Kind.PUBLIC) {
-            panel.toggle("admin_surface", T + "surface", () -> surface, () -> {
-                surface = !surface;
-                panel.rebuild();
-            });
-            panel.note(SidePanel.text(T + "height_note"));
-        }
-        pair("from", from, t -> from = t, "to", to, t -> to = t);
-        switch (kind) {
-            case LOCK -> panel.button("admin_create", "lock", T + "create_lock", this::createLock, null);
-            case PUBLIC -> panel.button("admin_create", "add", editing == null ? T + "create_public" : T + "save_public", this::createPublic, null);
-            case DELETE -> panel.confirmed("admin_create", "eraser", T + "create_delete", this::createDelete);
-        }
-        secondColumn();
-        panel.heading(T + "existing");
-        switch (kind) {
-            case LOCK -> locks();
-            case PUBLIC -> publicAreas();
-            case DELETE -> deletions();
-        }
-        endColumns();
-    }
-
-    private void kindChoice(Kind k, boolean right) {
-        String id = k.name().toLowerCase(Locale.ROOT);
-        panel.choice("admin_kind_" + id, T + "kind." + id, k == kind, () -> {
-            kind = k;
-            Settings.setOption("admin.kind", k.name());
-            editing = null;
-            panel.unask();
-            panel.rebuild();
-        }, right);
-    }
-
-    private void pair(String leftKey, String left, Consumer<String> leftChanged, String rightKey, String right, Consumer<String> rightChanged) {
-        panel.field(panel.box(T + leftKey, left, 9, panel.x(PAD), INNER / 2 - 2, t -> leftChanged.accept(t.trim())));
-        panel.field(panel.box(T + rightKey, right, 9, panel.x(PAD + INNER / 2 + 2), INNER / 2 - 2, t -> rightChanged.accept(t.trim())));
-        panel.gap(ROW + GAP);
-    }
-
-    /** Die gezeigte Dimension; Sperrzonen und Gebiete nennen die Welt daneben. */
-    private String dimension() {
-        String shown = Points.dimensionOf(panel.screen().layer());
-        return shown == null ? Points.OVERWORLD : shown;
-    }
-
-    /** Löschzonen kennen keine Welt: der Name der Dimension trägt sie als Vorsatz („event_nether“). */
-    private static String plain(String dimension) {
-        return dimension.substring(dimension.lastIndexOf('_') + 1);
-    }
-
-    /** Die vier Ecken aus den Feldern, oder {@code null} mit Hinweis. */
-    private int[] rect() {
-        try {
-            return new int[] {Integer.parseInt(x1), Integer.parseInt(z1), Integer.parseInt(x2), Integer.parseInt(z2)};
-        } catch (NumberFormatException e) {
-            say(SidePanel.text(T + "need_corners"), BAD);
-            return null;
-        }
-    }
-
-    private static void corners(JsonObject into, int[] r) {
-        into.addProperty("x1", r[0]);
-        into.addProperty("z1", r[1]);
-        into.addProperty("x2", r[2]);
-        into.addProperty("z2", r[3]);
-    }
-
-    private void createLock() {
-        int[] r = rect();
-        if (r == null) return;
-        JsonObject data = new JsonObject();
-        if (Members.world() != null) data.addProperty("welt", Members.world());
-        data.addProperty("dimension", dimension());
-        if (!area.isBlank()) data.addProperty("name", area.strip());
-        corners(data, r);
-        if (!limits(data)) return;
-        JsonObject request = new JsonObject();
-        request.addProperty("aktion", "anlegen");
-        request.addProperty("typ", "zone");
-        request.add("daten", data);
-        object(request);
-    }
-
-    /** Die Höhe aus den beiden Feldern, leer für alle Höhen. {@code false} mit Hinweis, wenn nur eine Zahl stimmt. */
-    private boolean height(JsonObject into) {
-        if (from.isEmpty() && to.isEmpty()) return true;
-        try {
-            int low = Integer.parseInt(from), high = Integer.parseInt(to);
-            JsonObject height = new JsonObject();
-            height.addProperty("von", Math.min(low, high));
-            height.addProperty("bis", Math.max(low, high));
-            into.add("hoehe", height);
-            return true;
-        } catch (NumberFormatException e) {
-            say(SidePanel.text(T + "need_height"), BAD);
-            return false;
-        }
-    }
-
-    /** Was eine Sperr- oder Löschzone trifft: Höhe, und ob die Oberfläche stehen bleibt. */
-    private boolean limits(JsonObject into) {
-        if (!surface) into.addProperty("oberflaeche", false);
-        return height(into);
-    }
-
-    /** Für die Liste der Zonen: was von der ganzen Höhe abweicht. */
-    private static String limitWords(JsonObject zone) {
-        JsonObject height = object(zone, "hoehe");
-        String words = height == null ? "" : " Y " + text(height, "von") + ".." + text(height, "bis");
-        return zone.has("oberflaeche") && !zone.get("oberflaeche").getAsBoolean() ? words + " " + SidePanel.text(T + "below_only") : words;
-    }
-
-    private void locks() {
-        List<JsonObject> zones = Members.objects().of("zone");
-        for (int i = 0; i < zones.size(); i++) {
-            JsonObject zone = zones.get(i);
-            JsonObject d = object(zone, "daten");
-            if (d == null) continue;
-            row("lock" + i, text(d, "name") + limitWords(d), text(zone, "dimension"), d, () -> {
-                JsonObject request = new JsonObject();
-                request.addProperty("aktion", "loeschen");
-                request.addProperty("typ", "zone");
-                request.add("objektId", zone.get("id"));
-                request.add("rev", zone.get("rev"));
-                object(request);
-            });
-        }
-        if (zones.isEmpty()) panel.note(SidePanel.text(T + "nothing"));
-    }
-
-    private void createDelete() {
-        int[] r = rect();
-        if (r == null) return;
-        JsonObject c = Manage.cmd("ausblenden");
-        String shown = panel.screen().serverDimension();
-        c.addProperty("dim", shown == null ? dimension() : shown);
-        if (!area.isBlank()) c.addProperty("name", area.strip());
-        corners(c, r);
-        if (!limits(c)) return;
-        run(c);
-    }
-
-    private void deletions() {
-        List<JsonObject> zones = list(stand, "gebiete");
-        for (int i = 0; i < zones.size(); i++) {
-            JsonObject zone = zones.get(i);
-            row("delete" + i, text(zone, "name") + limitWords(zone), text(zone, "dim"), zone, () -> {
-                JsonObject c = Manage.cmd("einblenden");
-                c.add("id", zone.get("id"));
-                c.add("gebiet", zone.get("id"));
-                run(c);
-            });
-        }
-        if (zones.isEmpty()) panel.note(SidePanel.text(T + "nothing"));
-    }
+    // ----- Gebiete ({@link AdminAreas}) ---------------------------------------------------------------------------------------
 
     /** Die Welt, in der der Spieler steht, sonst die einzige; {@code null}, wenn das nicht feststeht. */
-    private JsonObject currentWorld(JsonArray worlds) {
+    JsonObject currentWorld(JsonArray worlds) {
         for (JsonElement e : worlds) {
             JsonObject w = e.getAsJsonObject();
             if (Members.world() != null && w.has("id") && w.get("id").getAsInt() == Members.world()) return w;
@@ -594,77 +407,14 @@ public final class AdminPanel extends PanelTab {
         return worlds.size() == 1 ? worlds.get(0).getAsJsonObject() : null;
     }
 
-    private JsonArray allWorlds() {
+    JsonArray allWorlds() {
         return stand.has("welten") && stand.get("welten").isJsonArray() ? stand.getAsJsonArray("welten") : new JsonArray();
     }
 
-    private void createPublic() {
-        int[] r = rect();
-        if (r == null) return;
-        JsonArray worlds = allWorlds().deepCopy();
-        JsonObject world = currentWorld(worlds);
-        if (world == null) {
-            say(SidePanel.text(T + "no_world"), BAD);
-            return;
-        }
-        JsonArray areas = world.getAsJsonArray("gebiete");
-        JsonObject a = new JsonObject();
-        a.addProperty("name", area.isBlank() ? SidePanel.text(T + "area_default", areas.size() + 1) : area.strip());
-        int old = editing == null ? -1 : areas.asList().indexOf(editing);
-        a.addProperty("dim", old >= 0 ? text(editing, "dim") : dimension());
-        corners(a, r);
-        if (!height(a)) return;
-        if (old >= 0) areas.set(old, a);
-        else areas.add(a);
-        editing = null;
-        setWorlds(worlds);
-    }
-
-    private void publicAreas() {
-        JsonObject world = currentWorld(allWorlds());
-        if (world == null) {
-            panel.note(SidePanel.text(T + "no_world"));
-            return;
-        }
-        panel.note(text(world, "name"), WHITE);
-        JsonArray areas = world.getAsJsonArray("gebiete");
-        for (int i = 0; i < areas.size(); i++) {
-            int at = i;
-            JsonObject a = areas.get(i).getAsJsonObject();
-            row("public" + i, text(a, "name"), text(a, "dim"), a, () -> {
-                JsonArray worlds = allWorlds().deepCopy();
-                currentWorld(worlds).getAsJsonArray("gebiete").remove(at);
-                if (a.equals(editing)) editing = null;
-                setWorlds(worlds);
-            });
-            panel.button("admin_edit" + i, "edit", T + "edit", () -> {
-                editing = a;
-                area = text(a, "name");
-                x1 = a.get("x1").getAsString();
-                z1 = a.get("z1").getAsString();
-                x2 = a.get("x2").getAsString();
-                z2 = a.get("z2").getAsString();
-                JsonObject height = object(a, "hoehe");
-                from = height == null ? "" : height.get("von").getAsString();
-                to = height == null ? "" : height.get("bis").getAsString();
-                panel.rebuild();
-            }, null);
-        }
-        if (areas.isEmpty()) panel.note(SidePanel.text(T + "nothing"));
-    }
-
-    private void setWorlds(JsonArray worlds) {
+    void setWorlds(JsonArray worlds) {
         JsonObject c = Manage.cmd("welten_setzen");
         c.add("welten", worlds);
         run(c);
-    }
-
-    /** Eine Zeile der vorhandenen Gebiete: hinspringen, darunter entfernen (mit Rückfrage). */
-    private void row(String id, String label, String dimension, JsonObject corners, Runnable remove) {
-        int ax = corners.get("x1").getAsInt(), az = corners.get("z1").getAsInt(), bx = corners.get("x2").getAsInt(), bz = corners.get("z2").getAsInt();
-        String words = (label.isBlank() ? ax + " " + az + label : label) + (plain(dimension).equals(dimension()) ? "" : " (" + dimension + ")");
-        panel.button("admin_go_" + id, "rect", words, () -> panel.screen().jumpTo(plain(dimension), (ax + bx) / 2, (az + bz) / 2), null);
-        panel.confirmed("admin_remove_" + id, "clear", T + "remove", remove);
     }
 
     // ----- Welten und Zugang -------------------------------------------------------------------------------------------------
@@ -700,7 +450,7 @@ public final class AdminPanel extends PanelTab {
         if (worlds.isEmpty()) panel.note(SidePanel.text(T + "nothing"));
         panel.button("admin_areas_of", "rect", T + "areas_of", () -> {
             section = Section.AREAS;
-            kind = Kind.PUBLIC;
+            areas.kind = AdminAreas.Kind.PUBLIC;
             panel.rebuild();
         }, null);
         secondColumn();
@@ -777,8 +527,7 @@ public final class AdminPanel extends PanelTab {
         }
         panel.heading(T + "waiting");
         if (readers == null) {
-            loadReaders();
-            panel.note(SidePanel.text(T + "loading"));
+            panel.note(SidePanel.text(loadReaders() ? T + "loading" : "milos_map.share.team.no_right"));
         } else {
             int shown = 0;
             for (JsonObject r : readers) {
@@ -808,74 +557,18 @@ public final class AdminPanel extends PanelTab {
         endColumns();
     }
 
-    private void loadReaders() {
-        if (loadingReaders) return;
+    /** {@code false}: Es lässt sich gerade nicht fragen. */
+    private boolean loadReaders() {
+        if (loadingReaders) return true;
         var asking = Manage.ask(Manage.cmd("webleser"));
-        if (asking == null) return;
+        if (asking == null) return false;
         loadingReaders = true;
         asking.whenComplete((answer, error) -> Minecraft.getInstance().execute(() -> {
             loadingReaders = false;
             readers = list(answer, "webleser");
             refresh();
         }));
-    }
-
-    // ----- Protokoll (nur Besitzer und Admins) -------------------------------------------------------------------------------
-
-    private void protocol() {
-        panel.choice("admin_log_audit", T + "log.audit", logKind.equals("audit"), () -> chooseLog("audit"), false);
-        panel.choice("admin_log_views", T + "log.views", logKind.equals("einsichten"), () -> chooseLog("einsichten"), true);
-        panel.gap(ROW + GAP);
-        if (log == null) {
-            loadLog();
-            panel.note(SidePanel.text(T + "loading"));
-            return;
-        }
-        for (int i = 0; i < Math.min(MOST, log.size()); i++) {
-            JsonObject e = log.get(i);
-            String when = e.has("zeit") ? MilosMapClient.clock(e.get("zeit").getAsLong() / 1000) : "";
-            if (logKind.equals("audit")) {
-                JsonObject who = object(e, "akteur"), target = object(e, "ziel");
-                String done = text(e, "was"), key = T + "log." + done;
-                String words = SidePanel.text(key);
-                panel.note(when + "  " + (who == null ? "Server" : text(who, "name")) + ": " + (words.equals(key) ? done : words)
-                        + (target == null ? "" : " " + nameOf(text(target, "uuid"))), WHITE);
-            } else {
-                JsonObject who = object(e, "wer");
-                List<String> whose = new ArrayList<>();
-                if (e.has("wessen") && e.get("wessen").isJsonArray()) for (JsonObject p : list(e, "wessen")) whose.add(text(p, "name"));
-                panel.note(when + "  " + SidePanel.text(T + (text(e, "art").equals("postfach") ? "log.mail" : "log.trail"),
-                        who == null ? "?" : text(who, "name"), whose.isEmpty() ? SidePanel.text(T + "log.everyone") : String.join(", ", whose)), WHITE);
-            }
-        }
-        if (log.isEmpty()) panel.note(SidePanel.text(T + "nothing"));
-    }
-
-    private void chooseLog(String which) {
-        logKind = which;
-        log = null;
-        panel.rebuild();
-    }
-
-    private String nameOf(String id) {
-        if (id.isEmpty()) return "";
-        for (String field : new String[] {"mitglieder", "spieler", "team", "helfer"}) {
-            for (JsonObject p : list(stand, field)) if (text(p, "uuid").equals(id)) return text(p, "name");
-        }
-        return id;
-    }
-
-    private void loadLog() {
-        if (loadingLog) return;
-        String asked = logKind;
-        var asking = Manage.ask(Manage.cmd(asked));
-        if (asking == null) return;
-        loadingLog = true;
-        asking.whenComplete((answer, error) -> Minecraft.getInstance().execute(() -> {
-            loadingLog = false;
-            if (asked.equals(logKind)) log = list(answer, asked);
-            refresh();
-        }));
+        return true;
     }
 
     // ----- Fragen und Antworten ----------------------------------------------------------------------------------------------
@@ -904,11 +597,11 @@ public final class AdminPanel extends PanelTab {
         }));
     }
 
-    private void run(JsonObject command) {
+    void run(JsonObject command) {
         answered(Manage.ask(command));
     }
 
-    private void object(JsonObject request) {
+    void object(JsonObject request) {
         answered(ShareClient.object(request));
     }
 
@@ -936,13 +629,13 @@ public final class AdminPanel extends PanelTab {
         }));
     }
 
-    private void say(String words, int color) {
+    void say(String words, int color) {
         status = words;
         statusColor = color;
         refresh();
     }
 
-    private void refresh() {
+    void refresh() {
         if (Minecraft.getInstance().gui.screen() == panel.screen()) panel.rebuild();
     }
 
@@ -956,36 +649,22 @@ public final class AdminPanel extends PanelTab {
     public static void outlines(GuiGraphicsExtractor g, MapView view) {
         AdminPanel tab = drawing;
         if (tab == null || tab.stand == null || tab.panel == null || System.currentTimeMillis() - tab.shownAt > 500) return;
-        String shown = Points.dimensionOf(view.layer());
-        JsonObject world = tab.currentWorld(tab.allWorlds());
-        if (world != null) for (JsonElement e : world.getAsJsonArray("gebiete")) outline(g, view, shown, e.getAsJsonObject(), "dim", e.getAsJsonObject(), 0xFF40E060);
-        for (JsonObject zone : Members.objects().of("zone")) {
-            JsonObject d = object(zone, "daten");
-            JsonElement own = zone.get("welt");
-            boolean elsewhere = Members.world() != null && own != null && !own.isJsonNull() && own.getAsInt() != Members.world();
-            if (d != null && !elsewhere) outline(g, view, shown, zone, "dimension", d, 0xFFFFA030);
-        }
-        for (JsonObject zone : list(tab.stand, "gebiete")) outline(g, view, view.serverDimension(), zone, "dim", zone, 0xFFFF4040);
-    }
-
-    private static void outline(GuiGraphicsExtractor g, MapView view, String shown, JsonObject of, String key, JsonObject c, int color) {
-        if (shown != null && !shown.equals(text(of, key))) return;
-        view.frame(g, c.get("x1").getAsInt(), c.get("z1").getAsInt(), c.get("x2").getAsInt(), c.get("z2").getAsInt(), color);
+        tab.areas.outlines(g, view);
     }
 
     // ----- Lesen aus den Antworten -------------------------------------------------------------------------------------------
 
-    private static List<JsonObject> list(JsonObject of, String field) {
+    static List<JsonObject> list(JsonObject of, String field) {
         List<JsonObject> list = new ArrayList<>();
         if (of != null && of.has(field) && of.get(field).isJsonArray()) for (JsonElement e : of.getAsJsonArray(field)) list.add(e.getAsJsonObject());
         return list;
     }
 
-    private static JsonObject object(JsonObject of, String field) {
+    static JsonObject object(JsonObject of, String field) {
         return of.has(field) && of.get(field).isJsonObject() ? of.getAsJsonObject(field) : null;
     }
 
-    private static String text(JsonObject of, String field) {
+    static String text(JsonObject of, String field) {
         JsonElement value = of.get(field);
         return value != null && value.isJsonPrimitive() ? value.getAsString() : "";
     }

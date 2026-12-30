@@ -65,6 +65,8 @@ final class StatsScreen extends CompatScreen {
     private String viewed = me;
     private boolean comparing, creating, sending;
     private Component status = Component.translatable("milosmap_stats.loading");
+    /** Zuletzt fehlgeschlagen: steht auch dann da, wenn schon Zeilen zu sehen sind. */
+    private Component problem;
     private int scroll, kind, length = 5;
     /** Darf dieses Konto Events anlegen? Ältere Server sagen dazu nichts: dann wie bisher. */
     private boolean mayCreate = true;
@@ -100,12 +102,14 @@ final class StatsScreen extends CompatScreen {
     }
 
     private void get(String path, Consumer<JsonObject> done) {
+        problem = null;
         stats.fetch(path, done, this::failed);
     }
 
     private void failed(StatsApi.Failure failure) {
         sending = false;
         status = failure.code == 400 || failure.code == 409 || failure.code == 429 ? Component.translatable("milosmap_stats.event_failed") : Component.translatable(failure.code == 403 ? "milosmap_stats.no_member" : "milosmap_stats.unreachable");
+        problem = status;
     }
 
     private boolean joined() {
@@ -519,7 +523,7 @@ final class StatsScreen extends CompatScreen {
                 y += 11;
             }
         } else if (rows.isEmpty() && !creating) {
-            g.centeredText(font, status != null ? status : Component.translatable("milosmap_stats.empty"), width / 2, TOP + 14, GuiStyle.MUTED);
+            g.centeredText(font, status != null ? status : problem != null ? problem : Component.translatable("milosmap_stats.empty"), width / 2, TOP + 14, GuiStyle.MUTED);
         }
         if (creating && status != null) g.centeredText(font, status, width / 2, TOP + 118, GuiStyle.ACCENT);
         for (int n = 0; n < visible() && scroll + n < rows.size(); n++) {
@@ -554,6 +558,12 @@ final class StatsScreen extends CompatScreen {
             ItemStack icon = Labels.icon(shown.get(i).id().toString());
             if (!icon.isEmpty()) g.item(icon, left + 4, y);
             g.text(font, shown.get(i).name(), left + 24, y + 4, GuiStyle.WHITE);
+        }
+        if (problem != null && !rows.isEmpty() && !creating) {
+            // Über den letzten Zeilen, damit man merkt, dass nicht alles da ist.
+            int y = height - BOTTOM - 13;
+            g.fill(x + 2, y - 2, x + w - 2, y + 11, 0xF0101010);
+            g.centeredText(font, problem, width / 2, y, 0xFFFF6060);
         }
     }
 

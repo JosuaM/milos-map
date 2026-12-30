@@ -11,6 +11,8 @@
   "milosmap_stats.declined": "Die Mod zählt nichts, Gezähltes ist gelöscht, in den Clan-Stats steht nur dein Name. Später doch: /mapstats ja",
   "milosmap_stats.no_member": "Die Clan-Stats sind nur für Mitglieder der Insel.",
   "milosmap_stats.unreachable": "Der Stats-Server ist gerade nicht erreichbar.",
+  "milosmap_stats.not_sent": "Die Stats konnten gerade nicht übertragen werden. Die Mod versucht es später noch einmal.",
+  "milosmap_stats.totals_failed": "Die Gesamtwerte konnten nicht übertragen werden. Öffne die Statistiken später noch einmal.",
   "milosmap_stats.remind_playtime": "Gib einmal selbst /playtime ein, dann zeigen die Stats auch deine Spielzeit auf allen Servern.",
   "milosmap_stats.playtime_read": "Spielzeit laut /playtime übernommen.",
   "milosmap_stats.overtaken": "%1$s hat dich bei %2$s überholt (du: Platz %3$s).",

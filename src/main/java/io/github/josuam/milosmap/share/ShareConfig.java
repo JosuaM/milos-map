@@ -39,7 +39,7 @@ public final class ShareConfig {
     public static long mapsAt;
     /** The map picked in the panel; empty: the world decides (auto). */
     public static String mapPick = "";
-    /** How fast the surroundings catch up with the map: 0 balanced, 1 fast, 2 maximum ({@link ShareClient#TEMPO}). */
+    /** How fast the surroundings catch up with the map: 0 balanced, 1 fast, 2 maximum ({@link ShareConnection#TEMPO}). */
     public static int tempo = 1;
     /** The last world of the map you were in, for joining a server straight into the Nether or the End ({@code Worlds#remembered}). */
     public static String lastWorld = "";
@@ -159,7 +159,7 @@ public final class ShareConfig {
         // Bis Mod 0.38 war „Ausgewogen“ die Vorgabe und stand bei jedem in der Datei: einmal auf „Schnell“ heben.
         // Wer danach „Ausgewogen“ wählt, behält es.
         if (tempo == 0 && !p.containsKey("tempoStand")) tempo = 1;
-        tempo = Math.max(0, Math.min(ShareClient.TEMPO.length - 1, tempo));
+        tempo = Math.max(0, Math.min(ShareConnection.TEMPO.length - 1, tempo));
         lastWorld = p.getProperty("lastWorld", "");
         String remembered = p.getProperty("rights", "");
         rights = remembered.matches("besitzer|team") ? remembered : "";

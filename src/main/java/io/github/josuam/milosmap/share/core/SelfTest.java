@@ -316,11 +316,11 @@ public final class SelfTest {
         check(verify.verify(Base64.getDecoder().decode(answer.get("unterschrift").getAsString())), "the signature covers address, map, random value and name");
         check(!who.answer(line, random).contains(Base64.getEncoder().encodeToString(pair.getPrivate().getEncoded())), "the private key is not in the answer");
         check(new Identity(uuid, "Steve", null).answer(line, random).equals("{\"uuid\":\"0123456789abcdef0123456789abcdef\",\"name\":\"Steve\"}"), "without a certificate only uuid and name");
-        check(Sender.refusal("Ausweis ungueltig: mojang") == Sender.State.CERTIFICATE_NOT_MOJANG
-                && Sender.refusal("Ausweis ungueltig: abgelaufen") == Sender.State.CERTIFICATE_EXPIRED
-                && Sender.refusal("Ausweis ungueltig: unterschrift") == Sender.State.CERTIFICATE_SIGNATURE
-                && Sender.refusal("Ausweis ungueltig: gesperrt") == Sender.State.BANNED
-                && Sender.refusal("Ausweis ungueltig") == Sender.State.CERTIFICATE_REFUSED, "the server's reasons are told apart");
+        check(CloseReasons.refusal("Ausweis ungueltig: mojang") == Sender.State.CERTIFICATE_NOT_MOJANG
+                && CloseReasons.refusal("Ausweis ungueltig: abgelaufen") == Sender.State.CERTIFICATE_EXPIRED
+                && CloseReasons.refusal("Ausweis ungueltig: unterschrift") == Sender.State.CERTIFICATE_SIGNATURE
+                && CloseReasons.refusal("Ausweis ungueltig: gesperrt") == Sender.State.BANNED
+                && CloseReasons.refusal("Ausweis ungueltig") == Sender.State.CERTIFICATE_REFUSED, "the server's reasons are told apart");
     }
 
     /** Die JAR der Mod wird ausgetauscht: nie zwei Fassungen im Ordner, und bei Fehlern bleibt die alte. */

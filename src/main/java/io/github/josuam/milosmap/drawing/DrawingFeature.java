@@ -35,6 +35,7 @@ import net.minecraft.network.chat.Component;
 /**
  * Zeichnen auf der Karte (sichtbar nur, wenn die Werkzeuge offen sind oder das Auge an ist): freie Striche, Linien und Rechtecke in Farben, für alle mit derselben Karte. Der Knopf steht in der
  * Spalte rechts, die Werkzeuge klappen nach links aus; ein Strich wächst schon während des Ziehens bei allen ({@link Live}). Löschen: eigene, das Team alle.
+ * Radiertes lässt sich zurückholen: Erst wenn die Werkzeuge weggelegt werden (oder nach {@value #UNDO_MS} ms), erfährt es der Kartenserver.
  *
  * <p>Gezeichnet wird bei allen, in einer Gruppe oder nur bei mir ({@link LocalStrokes}, geht auch ohne Verbindung). Jeder
  * Strich liegt sofort auf der Platte, bis der Kartenserver ihn bestätigt; so geht nichts verloren.
@@ -55,6 +56,8 @@ public final class DrawingFeature implements Feature {
     static final String LOCAL = "lokal";
     /** So heißt die Zusatzfunktion des Kartenservers für Gruppen. */
     static final String GROUPS = "gruppen";
+    /** So lange nach dem letzten Radieren gilt „Rückgängig“. */
+    private static final long UNDO_MS = 30_000;
     /** So oft wird ein Strich beim Ziehen gesichert. */
     private static final long SAVE_MS = 1000;
 
@@ -111,6 +114,12 @@ public final class DrawingFeature implements Feature {
     /** Gesendet, aber noch nicht vom Server bestätigt: bleibt sichtbar. */
     private final List<Stroke> pending = new ArrayList<>();
     private final Set<String> deleting = new HashSet<>();
+    /** Was ein Zug mit dem Radierer genommen hat: eigene Ablage-Einträge und Striche beim Server, die noch niemand gelöscht hat. */
+    private record Erased(List<JsonObject> local, List<Stroke> server) {}
+    private final List<Erased> erased = new ArrayList<>();
+    /** Der laufende Zug, {@code null}: Er hat noch nichts genommen. */
+    private Erased erasingNow;
+    private long erasedAt;
 
     private static int saved(String key, int most) {
         try {
@@ -202,6 +211,7 @@ public final class DrawingFeature implements Feature {
     /** Legt die Werkzeuge weg. Was schon bei den anderen wächst, bleibt und wird geschlossen: offen stünde es dort für immer. */
     private void stop() {
         if (drawing) release();
+        forget();
         open = palette = drawing = erasing = false;
         tool = Tool.NONE;
         current.clear();
@@ -378,10 +388,11 @@ public final class DrawingFeature implements Feature {
         return 0xFF000000 | Integer.parseInt(COLORS[index].substring(1), 16);
     }
 
-    private static final String[] NAMES = {"close", "pen", "line", "rect", "eraser", "color", "hide", "width", "board"};
+    private static final String[] NAMES = {"close", "pen", "line", "rect", "eraser", "color", "hide", "width", "board", "undo"};
 
+    /** „Rückgängig“ steht nur da, solange es etwas zurückzuholen gibt. */
     private int buttons() {
-        return open ? NAMES.length : 1;
+        return !open ? 1 : erased.isEmpty() ? NAMES.length - 1 : NAMES.length;
     }
 
     /** Die linke obere Ecke von Knopf {@code i}: die Spalte rechts, die Werkzeuge links daneben. */
@@ -430,6 +441,7 @@ public final class DrawingFeature implements Feature {
                 case 4 -> "eraser";
                 case 5, 7 -> "";
                 case 8 -> board().equals(LOCAL) ? "lock" : board().isEmpty() ? "people" : "account";
+                case 9 -> "undo";
                 default -> hidden() ? "hide" : "view";
             };
             if (i == 7) {
@@ -490,6 +502,7 @@ public final class DrawingFeature implements Feature {
                 Settings.setOption(WIDTH, Integer.toString(width));
             }
             case 8 -> view.open("boards");
+            case 9 -> undo();
             default -> Settings.setOption(SHOWN, hidden() ? "on" : null);
         }
         if (tool != Tool.NONE) Settings.setOption(TOOL, Integer.toString(tool.ordinal()));
@@ -529,6 +542,7 @@ public final class DrawingFeature implements Feature {
         }
         if (tool == Tool.ERASER) {
             erasing = true;
+            erasingNow = null;
             erase(view, event.x(), event.y());
         } else {
             drawnOn = view.layer();
@@ -582,6 +596,7 @@ public final class DrawingFeature implements Feature {
             List<int[]> points = tool == Tool.PEN ? blocks(LIVE_MOST) : blocks();
             wip = keepOwn(wip, Points.dimensionOf(drawnOn), form(), points);
         }
+        if (!erased.isEmpty() && (mc.gui.screen() != shownIn || System.currentTimeMillis() - erasedAt >= UNDO_MS)) forget();
         // Die Karte ging mitten im Strich zu.
         if (drawing && mc.gui.screen() != shownIn) stop();
         // Auch beim Stillhalten kommt an, was noch fehlt.
@@ -835,16 +850,53 @@ public final class DrawingFeature implements Feature {
         String me = Mail.key(Minecraft.getInstance().getUser().getProfileId().toString());
         for (Stroke s : strokes(view)) {
             if (s.id.startsWith(LocalStrokes.PREFIX)) {
-                if (touches(corners(view, s.form, s.points), x, y)) dropOwn(s.id);
+                if (!touches(corners(view, s.form, s.points), x, y)) continue;
+                taken().local.add(s.object);
+                dropOwn(s.id);
                 continue;
             }
             if (s.id.isEmpty() || !team && !owner(s.object).equals(me) || !touches(corners(view, s.form, s.points), x, y)) continue;
+            taken().server.add(s);
             deleting.add(s.id);
-            Requests.send(Requests.request("loeschen", "drawing", s.object), answer -> deleting.remove(s.id), problem -> {
-                deleting.remove(s.id);
-                say(problem);
-            });
         }
+    }
+
+    /** Der Schritt, in den das gerade Radierte gehört. */
+    private Erased taken() {
+        erasedAt = System.currentTimeMillis();
+        if (erasingNow == null) erased.add(erasingNow = new Erased(new ArrayList<>(), new ArrayList<>()));
+        return erasingNow;
+    }
+
+    /** Holt zurück, was der letzte Zug mit dem Radierer genommen hat. */
+    private void undo() {
+        if (erased.isEmpty()) return;
+        Erased step = erased.remove(erased.size() - 1);
+        erasingNow = null;
+        LocalStrokes own = local();
+        for (JsonObject object : step.local) {
+            if (own == null) break;
+            try {
+                own.put(object.get("id").getAsString(), object);
+            } catch (IOException e) {
+                MilosMapClient.LOG.warn("Cannot bring back the drawing: {}", e.toString());
+            }
+        }
+        for (Stroke s : step.server) deleting.remove(s.id);
+    }
+
+    /** Ab jetzt gilt das Radierte: Die Striche beim Server werden gelöscht. */
+    private void forget() {
+        for (Erased step : erased) {
+            for (Stroke s : step.server) {
+                Requests.send(Requests.request("loeschen", "drawing", s.object), answer -> deleting.remove(s.id), problem -> {
+                    deleting.remove(s.id);
+                    say(problem);
+                });
+            }
+        }
+        erased.clear();
+        erasingNow = null;
     }
 
     private static String owner(JsonObject object) {
@@ -878,9 +930,16 @@ public final class DrawingFeature implements Feature {
     }
 
     @Override
+    public void stopping() {
+        forget();
+    }
+
+    @Override
     public void disconnected() {
         live = null;
         pending.clear();
+        erased.clear();
+        erasingNow = null;
         deleting.clear();
         flying.clear();
         allowed.clear();

@@ -11,6 +11,8 @@
   "milosmap_stats.declined": "The mod counts nothing, counted numbers are deleted, the clan stats show only your name. Changed your mind: /mapstats ja",
   "milosmap_stats.no_member": "The clan stats are for members of the island only.",
   "milosmap_stats.unreachable": "The stats server cannot be reached right now.",
+  "milosmap_stats.not_sent": "Your stats could not be sent right now. The mod will try again later.",
+  "milosmap_stats.totals_failed": "Your totals could not be sent. Open the statistics again later.",
   "milosmap_stats.remind_playtime": "Type /playtime yourself once and the stats also show your play time on all servers.",
   "milosmap_stats.playtime_read": "Play time from /playtime taken over.",
   "milosmap_stats.overtaken": "%1$s overtook you in %2$s (you: place %3$s).",

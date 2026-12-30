@@ -71,6 +71,8 @@ public final class StatsFeature implements Feature {
     private boolean loaded, onServer, greeted, asked, reminded;
     /** Der Server hat abgelehnt (kein Mitglied mehr, anderswo widerrufen): bis zum nächsten Beitritt Ruhe. */
     private boolean refused;
+    /** Dass das Hochladen nicht klappt, wurde schon gesagt; erst nach einem Erfolg wieder. */
+    private boolean warned;
     private volatile String consent = "";
     private int joined, ticks, playtimeUntil = -1;
     private long uploadedBucket;
@@ -199,7 +201,7 @@ public final class StatsFeature implements Feature {
         if (loaded && consent.equals("ja") && onServer) upload(true);
         if (loaded) save();
         counter.reset();
-        greeted = refused = false;
+        greeted = refused = warned = false;
         statsOpenedWith = -1;
         onServer = false;
         joined = 0;
@@ -210,6 +212,7 @@ public final class StatsFeature implements Feature {
     private void greet() {
         if (consent.equals("nein")) return;
         String uuid = Minecraft.getInstance().getUser().getProfileId().toString().replace("-", "");
+        boolean takesPart = consent.equals("ja");
         task(() -> {
             if (!api.member(uuid)) return;
             api.login();
@@ -228,7 +231,10 @@ public final class StatsFeature implements Feature {
                     } else counts.clear();
                 }
             });
-        }, null);
+        }, failure -> {
+            // Wer nicht mitmacht, hört davon nichts.
+            if (takesPart) trouble(failure);
+        });
     }
 
     private void ask() {
@@ -310,7 +316,7 @@ public final class StatsFeature implements Feature {
                 mine().addProperty("totalsAt", System.currentTimeMillis());
                 say(Component.translatable("milosmap_stats.totals_read"));
             }
-        }, null);
+        }, failure -> say(Component.translatable("milosmap_stats.totals_failed").withStyle(ChatFormatting.RED)));
     }
 
     private static <T> JsonObject totals(StatType<T> type, StatsCounter all) {
@@ -341,11 +347,20 @@ public final class StatsFeature implements Feature {
                 api.post("/hochladen", upload.body());
                 counts.sent(upload, api.now());
             }
+            Minecraft.getInstance().execute(() -> warned = false);
         }, failure -> {
             // Bleibt liegen und geht beim nächsten Mal mit.
             if (time != null && playtime == null) playtime = time;
             if (failure.code == 403) refused = true;
+            trouble(failure);
         });
+    }
+
+    /** Etwas, das im Hintergrund lief, ging nicht: einmal im Chat sagen, nicht bei jedem Versuch. */
+    private void trouble(StatsApi.Failure failure) {
+        if (warned) return;
+        warned = true;
+        say(Component.translatable(failure.code == 403 ? "milosmap_stats.no_member" : "milosmap_stats.not_sent").withStyle(ChatFormatting.RED));
     }
 
     // ---------- Rang-Meldungen ----------

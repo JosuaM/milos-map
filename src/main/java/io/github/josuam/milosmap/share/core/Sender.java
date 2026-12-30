@@ -6,7 +6,6 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URI;
@@ -21,11 +20,9 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.HashSet;
 import java.util.Set;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -138,29 +135,6 @@ public final class Sender implements AutoCloseable {
     /** At least this long before trying again after something that may well be over later (only the self test shortens it). */
     static long laterPauseMs = 30_000;
 
-    /** A message from the server, or the end of the connection ({@code text} is then the reason). */
-    private record Event(int closeCode, String text) {}
-
-    /** Ends a connection attempt for good: trying again would give the same answer. */
-    private static final class Final extends Exception {
-        final State state;
-
-        Final(State state, String detail) {
-            super(detail);
-            this.state = state;
-        }
-    }
-
-    /** Ends a connection attempt for now: it says more than "cannot be reached", and it is tried again after a pause. */
-    private static final class Later extends IOException {
-        final State state;
-
-        Later(State state, String detail) {
-            super(detail);
-            this.state = state;
-        }
-    }
-
     private final Line line;
     /** The Minecraft server address and the world behind it this connection sends from. The map server checks both. */
     private final String address, world;
@@ -195,10 +169,6 @@ public final class Sender implements AutoCloseable {
     /** The switch "show where I am": part of the sign-in, and told when it changes. */
     private volatile boolean positions = true;
     private volatile Token token;
-    /** The block list of a map server as it was last fetched, with the server's mark for that version of it. */
-    private record KnownBlocks(String address, String tag, Map<String, Integer> numbers) {}
-
-    private static volatile KnownBlocks knownBlocks;
     private long tokenAskedAt;
     /** Messages of protocol 4 on their way, and the object requests the map server still has to answer (by their id). */
     private final LinkedBlockingQueue<String> toSay = new LinkedBlockingQueue<>();
@@ -249,7 +219,7 @@ public final class Sender implements AutoCloseable {
     public void close() {
         running = false;
         // With a last message still to say, the loop ends by itself within a moment.
-        if (farewell == null || extended == 0) thread.interrupt();
+        if (farewell == null && toSay.isEmpty() || extended == 0) thread.interrupt();
     }
 
     /**
@@ -460,10 +430,10 @@ public final class Sender implements AutoCloseable {
                 long since = System.currentTimeMillis();
                 try {
                     session();
-                } catch (Final e) {
+                } catch (CloseReasons.Final e) {
                     report(e.state, e.getMessage());
                     return;
-                } catch (Later e) {
+                } catch (CloseReasons.Later e) {
                     report(e.state, e.getMessage());
                     pause = Math.max(pause, laterPauseMs);
                 } catch (IOException | ExecutionException | TimeoutException | RuntimeException e) {
@@ -488,14 +458,14 @@ public final class Sender implements AutoCloseable {
     }
 
     /** One connection, from the handshake until it ends. */
-    private void session() throws Final, IOException, ExecutionException, TimeoutException, InterruptedException {
+    private void session() throws CloseReasons.Final, IOException, ExecutionException, TimeoutException, InterruptedException {
         if (last == null || last == State.CONNECTED) report(State.CONNECTING, line.label());
-        LinkedBlockingQueue<Event> events = new LinkedBlockingQueue<>();
+        LinkedBlockingQueue<Inbox.Event> events = new LinkedBlockingQueue<>();
         WebSocket socket;
         try {
             socket = http.newWebSocketBuilder().connectTimeout(Duration.ofSeconds(15)).buildAsync(line.socket(), new Inbox(events)).get(20, TimeUnit.SECONDS);
         } catch (ExecutionException e) {
-            if (e.getCause() instanceof WebSocketHandshakeException h && h.getResponse().statusCode() == 404) throw new Final(State.WRONG_ADDRESS, "HTTP 404");
+            if (e.getCause() instanceof WebSocketHandshakeException h && h.getResponse().statusCode() == 404) throw new CloseReasons.Final(State.WRONG_ADDRESS, "HTTP 404");
             throw e;
         }
         try {
@@ -508,7 +478,7 @@ public final class Sender implements AutoCloseable {
             String random;
             try {
                 random = text(json(answer(events)), "zufall");
-            } catch (Final e) {
+            } catch (CloseReasons.Final e) {
                 if (e.state != State.SERVER_TOO_OLD || speaking == OLDEST_PROTOCOL) throw e;
                 protocol = OLDEST_PROTOCOL;
                 throw new IOException("an older map server: again with protocol " + OLDEST_PROTOCOL);
@@ -521,7 +491,7 @@ public final class Sender implements AutoCloseable {
             try {
                 proof = who.answer(line, random);
             } catch (java.security.GeneralSecurityException e) {
-                throw new Final(State.CERTIFICATE_SIGNATURE, "cannot sign: " + e);
+                throw new CloseReasons.Final(State.CERTIFICATE_SIGNATURE, "cannot sign: " + e);
             }
             JsonObject answer = JsonParser.parseString(proof).getAsJsonObject();
             JsonObject where = new JsonObject();
@@ -536,7 +506,7 @@ public final class Sender implements AutoCloseable {
             JsonObject welcome;
             try {
                 welcome = json(answer(events));
-            } catch (Final e) {
+            } catch (CloseReasons.Final e) {
                 if (e.state != State.CERTIFICATE_REFUSED) throw e;
                 // An older map server does not say why; the two most common reasons can be told from here.
                 State why = e.state;
@@ -544,11 +514,11 @@ public final class Sender implements AutoCloseable {
                 else if (who.certificate().expiresAt().isBefore(Instant.now())) why = State.CERTIFICATE_EXPIRED;
                 String detail = e.getMessage() + " (" + who.describe() + ")";
                 // Mojang's services or a game that hangs for a moment: the game may well have a certificate a little later.
-                if (why == State.NO_CERTIFICATE || why == State.CERTIFICATE_EXPIRED) throw new Later(why, detail);
-                throw new Final(why, detail);
+                if (why == State.NO_CERTIFICATE || why == State.CERTIFICATE_EXPIRED) throw new CloseReasons.Later(why, detail);
+                throw new CloseReasons.Final(why, detail);
             }
             if (!welcome.has("ok")) throw new IOException("unexpected answer to the certificate");
-            Map<String, Integer> known = palette(text(welcome, "palette"));
+            Map<String, Integer> known = BlockList.fetch(http, text(welcome, "palette"));
             place.set(null);
             placeMs = PLACE_MS;
             JsonElement shows = welcome.get("orte");
@@ -596,8 +566,8 @@ public final class Sender implements AutoCloseable {
         }
     }
 
-    private void send(WebSocket socket, LinkedBlockingQueue<Event> events, Map<String, Integer> known)
-            throws Final, IOException, ExecutionException, TimeoutException, InterruptedException {
+    private void send(WebSocket socket, LinkedBlockingQueue<Inbox.Event> events, Map<String, Integer> known)
+            throws CloseReasons.Final, IOException, ExecutionException, TimeoutException, InterruptedException {
         List<Outbox.Item> flying = null;
         Bulk from = null; // where the flying part came from, if not from the outbox
         long heardAt = System.currentTimeMillis();
@@ -643,9 +613,9 @@ public final class Sender implements AutoCloseable {
                     say(socket, "ping");
                     pingAt = now + PING_MS;
                 }
-                Event event = events.poll(50, TimeUnit.MILLISECONDS);
+                Inbox.Event event = events.poll(50, TimeUnit.MILLISECONDS);
                 if (event == null) continue;
-                if (event.closeCode() != 0) throw closed(event);
+                if (event.closeCode() != 0) throw CloseReasons.closed(event);
                 heardAt = System.currentTimeMillis();
                 if (event.text().equals("pong")) continue;
                 JsonObject answer = json(event);
@@ -737,6 +707,8 @@ public final class Sender implements AutoCloseable {
                 flying = null;
                 busy = false;
             }
+            // Auch was eben erst in die Schlange kam (Löschen beim Schließen), geht noch mit.
+            for (String message; extended != 0 && (message = toSay.poll()) != null;) say(socket, message);
             String last = farewell;
             if (last != null && extended != 0) say(socket, last);
         } finally {
@@ -786,53 +758,14 @@ public final class Sender implements AutoCloseable {
         NetStats.up(text.length());
     }
 
-    private Event answer(LinkedBlockingQueue<Event> events) throws Final, IOException, InterruptedException, TimeoutException {
-        Event event = events.poll(25, TimeUnit.SECONDS);
+    private Inbox.Event answer(LinkedBlockingQueue<Inbox.Event> events) throws CloseReasons.Final, IOException, InterruptedException, TimeoutException {
+        Inbox.Event event = events.poll(25, TimeUnit.SECONDS);
         if (event == null) throw new TimeoutException("no answer from the map server");
-        if (event.closeCode() != 0) throw closed(event);
+        if (event.closeCode() != 0) throw CloseReasons.closed(event);
         return event;
     }
 
-    /** The end of a connection as the map server explains it. Returns what can be tried again, throws what cannot. */
-    private static IOException closed(Event event) throws Final {
-        String reason = event.text();
-        String detail = event.closeCode() + " " + reason;
-        switch (event.closeCode()) {
-            case 4001 -> throw new Final(State.WRONG_KEY, detail);
-            case 4002 -> {
-                // Das Spiel holt sich von Mojang bald ein neues Zertifikat: später noch einmal, nicht für immer aufgeben.
-                State why = refusal(reason);
-                if (why == State.CERTIFICATE_EXPIRED) return new Later(why, detail);
-                throw new Final(why, detail);
-            }
-            // Often only connections that broke off and that the server has not noticed yet.
-            case 4003 -> {
-                return new Later(State.TOO_MANY, detail);
-            }
-            case 4006 -> throw new Final(State.WRONG_WORLD, detail);
-            case 1012 -> {
-                // Der Server kann die Original-Fassungen gerade nicht prüfen: mit Pause noch einmal, sonst liefe es im Kreis.
-                if (reason.startsWith("Originale")) return new Later(State.CONNECTING, detail);
-                throw new Final(State.AREAS_CHANGED, detail);
-            }
-            case 4000 -> throw new Final(State.PROTOCOL, detail);
-            case 4005 -> throw new Final(reason.endsWith("server") ? State.SERVER_TOO_OLD : State.MOD_TOO_OLD, detail);
-            default -> {
-                return new IOException("connection closed: " + detail);
-            }
-        }
-    }
-
-    static State refusal(String reason) {
-        if (reason.endsWith("abgelaufen")) return State.CERTIFICATE_EXPIRED;
-        if (reason.endsWith("mojang")) return State.CERTIFICATE_NOT_MOJANG;
-        if (reason.endsWith("unterschrift")) return State.CERTIFICATE_SIGNATURE;
-        if (reason.endsWith("gesperrt")) return State.BANNED;
-        if (reason.endsWith("original")) return State.NOT_ORIGINAL;
-        return State.CERTIFICATE_REFUSED;
-    }
-
-    private static JsonObject json(Event event) throws IOException {
+    private static JsonObject json(Inbox.Event event) throws IOException {
         try {
             return JsonParser.parseString(event.text()).getAsJsonObject();
         } catch (RuntimeException e) {
@@ -865,78 +798,5 @@ public final class Sender implements AutoCloseable {
                 // no hint this time
             }
         });
-    }
-
-    /**
-     * The blocks the map already has a picture of, as block name to number, from the address the map server names:
-     * {@code {"ab": first number, "bloecke": [[name, flags], ...]}}. Without it (or if it cannot be read) every block is
-     * introduced by name and colour and shows as a flat area on the map until the map knows it. Pictures never travel.
-     * The list is kept while the game runs: a new connection only asks whether it has changed, and does without an answer.
-     */
-    private Map<String, Integer> palette(String address) throws InterruptedException {
-        KnownBlocks kept = knownBlocks;
-        if (kept != null && !kept.address().equals(address)) kept = null;
-        Map<String, Integer> known = new HashMap<>();
-        // HTTPS only; plain HTTP just on this PC, for trying a map server out.
-        if (address == null || !(address.startsWith("https://") || address.startsWith("http://127.0.0.1:") || address.startsWith("http://localhost:"))) return known;
-        try {
-            HttpRequest.Builder request = HttpRequest.newBuilder(URI.create(address)).timeout(Duration.ofSeconds(15));
-            if (kept != null && !kept.tag().isEmpty()) request.header("If-None-Match", kept.tag());
-            HttpResponse<byte[]> response = Web.get(http, request.build(), 8 << 20, 30);
-            if (response.statusCode() != 200) return kept == null ? known : kept.numbers();
-            NetStats.down(response.body().length);
-            var file = JsonParser.parseString(new String(response.body(), StandardCharsets.UTF_8)).getAsJsonObject();
-            int from = file.get("ab").getAsInt();
-            var list = file.getAsJsonArray("bloecke");
-            if (from < 1 || from + list.size() > Part.OWN_FROM) return known;
-            for (int i = 0; i < list.size(); i++) known.putIfAbsent(list.get(i).getAsJsonArray().get(0).getAsString(), from + i);
-            knownBlocks = new KnownBlocks(address, response.headers().firstValue("ETag").orElse(""), Map.copyOf(known));
-        } catch (IOException | RuntimeException e) {
-            if (kept != null) return kept.numbers();
-            known.clear();
-        }
-        return known;
-    }
-
-    /** Collects what arrives, whole messages only. */
-    private static final class Inbox implements WebSocket.Listener {
-        private final LinkedBlockingQueue<Event> events;
-        private final StringBuilder text = new StringBuilder();
-        private final ByteArrayOutputStream ignored = new ByteArrayOutputStream(0);
-
-        Inbox(LinkedBlockingQueue<Event> events) {
-            this.events = events;
-        }
-
-        @Override
-        public CompletionStage<?> onText(WebSocket socket, CharSequence data, boolean last) {
-            NetStats.down(data.length());
-            if (text.length() < 1 << 20) text.append(data);
-            if (last) {
-                events.add(new Event(0, text.toString()));
-                text.setLength(0);
-            }
-            socket.request(1);
-            return null;
-        }
-
-        @Override
-        public CompletionStage<?> onBinary(WebSocket socket, ByteBuffer data, boolean last) {
-            NetStats.down(data.remaining());
-            ignored.reset();
-            socket.request(1);
-            return null;
-        }
-
-        @Override
-        public CompletionStage<?> onClose(WebSocket socket, int statusCode, String reason) {
-            events.add(new Event(statusCode, reason));
-            return null;
-        }
-
-        @Override
-        public void onError(WebSocket socket, Throwable error) {
-            events.add(new Event(1006, String.valueOf(error)));
-        }
     }
 }

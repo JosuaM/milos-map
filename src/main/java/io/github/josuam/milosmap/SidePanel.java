@@ -76,7 +76,7 @@ public final class SidePanel {
 
     /** Die Reiter, die es gerade gibt, in der Reihenfolge der Leiste. */
     List<PanelTab> tabs() {
-        return tabs.stream().filter(PanelTab::available).toList();
+        return tabs.stream().filter(tab -> tab.available() && (!MapScreen.noMap() || tab.id().equals("settings"))).toList();
     }
 
     /** The open tab, or {@code null}. */

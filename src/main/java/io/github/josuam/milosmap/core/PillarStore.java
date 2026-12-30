@@ -207,7 +207,7 @@ public final class PillarStore {
      * Vor dem Senden: Steckt in diesem Chunk etwas aus Xaeros Karte, muss erst feststehen, was der Kartenserver dort hat; das geht vor.
      * {@code false}: Diese Gegend ist erst zu holen.
      */
-    public boolean settled(String dim, int cx, int cz) {
+    public synchronized boolean settled(String dim, int cx, int cz) {
         byte[] own, there;
         synchronized (this) {
             Area area = area(key(true, dim, cx >> 3, cz >> 3), false);
