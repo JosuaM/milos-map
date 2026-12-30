@@ -59,7 +59,7 @@ void main() {
     if (f.a < 0.45) discard;
     f = vec4(f.rgb / f.a, 1.0);
 #endif
-    float fuss = 1.0 - 0.24 * (1.0 - smoothstep(0.0, 1.0, licht.y));   // wo eine Wand aufsteht, faellt weniger Licht hin
+    float fuss = 1.0 - 0.16 * (1.0 - smoothstep(0.0, 1.0, licht.y));   // wo eine Wand aufsteht, faellt weniger Licht hin
     vec3 c = f.rgb * licht.x * fuss;
     // Unter Wasser schluckt jeder Block Tiefe Licht, Rot zuerst: So sieht man, wo ein See tiefer wird.
     float tiefe = max(0.0, licht.z);

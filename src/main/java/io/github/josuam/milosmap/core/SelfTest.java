@@ -423,7 +423,7 @@ public final class SelfTest {
 
     /** {@code /map changelog} zeigt die neueste Fassung mit neuen Funktionen; reine Fehlerbehebungen nicht. */
     private static void changelog() throws java.io.IOException {
-        Changelog.Entry entry = Changelog.latestMajor("# Änderungen\n\n## 3\n**Fehlerbehebung**\n\n- c\n\n## 2\n**Großes Update**\n\n- b lang\n  umbrochen\n- b2\n\n## 1\n**Großes Update**\n- a\n");
+        Changelog.Entry entry = Changelog.latestMajor("# Änderungen\n\n## 3\n**Fehlerbehebung**\n\n- c\n\n## 2\n**Großes Update**\n\n- b lang\n  umbrochen\n- b2\n\n### Ausführlich\n\nLanger Text.\n\n- nur Web\n\n## 1\n**Großes Update**\n- a\n");
         if (entry == null || !entry.version().equals("2") || !entry.lines().equals(java.util.List.of("b lang umbrochen", "b2"))) {
             throw new IllegalStateException("Changelog read wrong: " + entry);
         }

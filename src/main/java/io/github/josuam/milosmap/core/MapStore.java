@@ -108,10 +108,20 @@ public final class MapStore {
         track(key(pillarKey(dim), cx >> 5, cz >> 5)).touched(cx << 4, cz << 4);
     }
 
+    /** Unter diesem Namen zählen die Änderungen an den Höhlen, die nur die aufgeschnittene Karte zeigt. */
+    private static String caveKey(String dim) { return "hoehlen " + dim; }
+
+    void cavesChanged(String dim, int cx, int cz) {
+        track(key(caveKey(dim), cx >> 5, cz >> 5)).touched(cx << 4, cz << 4);
+    }
+
     /** Zählerstand der Säulen unter einer Fläche dieser Ebene, wie {@link #changes}. */
     public long pillarChanges(String layer, int x0, int z0, int x1, int z1) {
         String dim = PillarStore.dimensionOf(layer);
-        return dim == null ? 0 : changes(pillarKey(dim), x0, z0, x1, z1);
+        if (dim == null) return 0;
+        long caves = Names.isCut(layer)
+                ? changes(caveKey(dim), x0, z0, x1, z1) : 0;
+        return changes(pillarKey(dim), x0, z0, x1, z1) + caves;
     }
 
     /** Die Oberfläche unter dem Schnitt und die gemeinsame Höhlenkarte dazu. */

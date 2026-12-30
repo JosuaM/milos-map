@@ -36,6 +36,10 @@ public final class PillarWatcher {
 
     private static final Map<Long, Long> due = new HashMap<>();
     static final Map<Long, Long> done = new HashMap<>();
+    /** Chunks, deren sämtliche Hohlräume festgehalten sind, und wann; negativ: seither hat sich dort etwas geändert. */
+    static final Map<Long, Long> fullDone = new HashMap<>();
+    /** Nach einer Änderung frühestens so viel später noch einmal. */
+    private static final long FULL_AGAIN_MS = 15_000;
     static ClientLevel level;
     static MapStore store;
     static ExecutorService worker;
@@ -66,6 +70,7 @@ public final class PillarWatcher {
             long k = key(chunk.getPos().getMinBlockX() >> 4, chunk.getPos().getMinBlockZ() >> 4);
             due.remove(k);
             done.remove(k);
+            fullDone.remove(k);
         });
     }
 
@@ -73,6 +78,8 @@ public final class PillarWatcher {
         level = next;
         due.clear();
         done.clear();
+        fullDone.clear();
+        full = 0;
         job = null;
         insideAt = 0;
         insideStale = false;
@@ -83,6 +90,8 @@ public final class PillarWatcher {
         long k = key(x >> 4, z >> 4), now = System.currentTimeMillis();
         Long last = done.get(k);
         if (last != null) due.putIfAbsent(k, Math.max(now + CHANGED_MS, last + AGAIN_MS));
+        Long whole = fullDone.get(k);
+        if (whole != null && whole > 0) fullDone.put(k, -whole);
         var player = Minecraft.getInstance().player;
         if (player != null && Math.abs((x >> 4) - (player.getBlockX() >> 4)) <= AROUND && Math.abs((z >> 4) - (player.getBlockZ() >> 4)) <= AROUND) insideStale = true;
     }
@@ -104,6 +113,7 @@ public final class PillarWatcher {
     /** Der Aufnahme sind vielleicht Änderungen entgangen: alles Geladene noch einmal ansehen. */
     public static void missedSome(Minecraft mc) {
         done.clear();
+        fullDone.clear();
         if (mc.player == null || level == null) return;
         int cx = mc.player.getBlockX() >> 4, cz = mc.player.getBlockZ() >> 4, far = mc.options.getEffectiveRenderDistance() + 2;
         long at = System.currentTimeMillis() + SETTLE_MS;
@@ -170,11 +180,11 @@ public final class PillarWatcher {
                 insideX = px;
                 insideY = py;
                 insideZ = pz;
-                return new PillarJob(dim, cx - AROUND - 1, cz - AROUND - 1, 2 * AROUND + 3, targets, new Eye(px, py, pz, SIGHT));
+                return new PillarJob(dim, cx - AROUND - 1, cz - AROUND - 1, 2 * AROUND + 3, targets, new Eye(px, py, pz, SIGHT), false);
             }
         }
         Long first = nearest(cx, cz, now);
-        if (first == null) return null;
+        if (first == null) return whole(mc, dim, cx, cz, now);
         int fx = Math.floorDiv((int) (first >> 32), FIELD) * FIELD, fz = Math.floorDiv((int) (long) first, FIELD) * FIELD;
         Set<Long> targets = new HashSet<>();
         for (int x = fx; x < fx + FIELD; x++) {
@@ -187,6 +197,11 @@ public final class PillarWatcher {
                 }
             }
         }
+        return around(dim, targets, false);
+    }
+
+    /** Der Auftrag über diese Chunks. */
+    private static PillarJob around(String dim, Set<Long> targets, boolean whole) {
         // Nur so groß wie nötig: Meist hat sich beim Bauen ein einziger Chunk geändert.
         int x0 = Integer.MAX_VALUE, z0 = x0, x1 = Integer.MIN_VALUE, z1 = x1;
         for (long k : targets) {
@@ -195,7 +210,49 @@ public final class PillarWatcher {
             z0 = Math.min(z0, (int) k);
             z1 = Math.max(z1, (int) k);
         }
-        return new PillarJob(dim, x0 - 1, z0 - 1, Math.max(x1 - x0, z1 - z0) + 3, targets, null);
+        return new PillarJob(dim, x0 - 1, z0 - 1, Math.max(x1 - x0, z1 - z0) + 3, targets, null, whole);
+    }
+
+    /** So weit ringsum ist schon alles festgehalten: Von dort wird weitergesucht. */
+    private static int full;
+    private static long fullCentre = Long.MIN_VALUE, fullAt;
+
+    /**
+     * Ist sonst nichts zu tun: alles, was dein Spiel geladen hat, mit sämtlichen Höhlen unter dir festhalten, die nächsten Chunks zuerst.
+     * Das bleibt auf diesem Rechner ({@link io.github.josuam.milosmap.core.PillarStore#putAll}); was der Kartenserver bekommt, ändert sich nicht.
+     */
+    private static PillarJob whole(Minecraft mc, String dim, int cx, int cz, long now) {
+        if (!insideAllowed()) return null;
+        // Wer weitergeht oder etwas ändert, beginnt wieder innen; sonst alle paar Sekunden.
+        if (key(cx, cz) != fullCentre || now > fullAt) {
+            fullCentre = key(cx, cz);
+            fullAt = now + 5000;
+            full = 0;
+        }
+        for (int far = mc.options.getEffectiveRenderDistance(); full <= far; full++) {
+            for (int x = cx - full; x <= cx + full; x++) {
+                for (int z = cz - full; z <= cz + full; z += x == cx - full || x == cx + full ? 1 : 2 * full) {
+                    if (kept(x, z, now) || !surrounded(x, z)) continue;
+                    int fx = Math.floorDiv(x, FIELD) * FIELD, fz = Math.floorDiv(z, FIELD) * FIELD;
+                    Set<Long> targets = new HashSet<>();
+                    for (int a = fx; a < fx + FIELD; a++) {
+                        for (int b = fz; b < fz + FIELD; b++) {
+                            if (kept(a, b, now) || !surrounded(a, b)) continue;
+                            targets.add(key(a, b));
+                            fullDone.put(key(a, b), now);
+                        }
+                    }
+                    return around(dim, targets, true);
+                }
+            }
+        }
+        return null;
+    }
+
+    /** Ob die Hohlräume dieses Chunks noch stimmen oder (nach einer Änderung) noch nicht wieder dran sind. */
+    private static boolean kept(int cx, int cz, long now) {
+        Long at = fullDone.get(key(cx, cz));
+        return at != null && (at > 0 || now + at < FULL_AGAIN_MS);
     }
 
     /** Der nächste fällige Chunk um dich, Ring für Ring: Wartende gibt es beim Fliegen Hunderte, die meisten zu weit weg. */

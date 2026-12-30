@@ -405,6 +405,9 @@ public class MilosMapClientTest implements FabricClientGameTest {
             case "Geruest" -> GeruestScene::run;
             case "Wegpunkt" -> WegpunktScene::run;
             case "Klick" -> KlickScene::run;
+            case "Tief" -> TiefScene::run;
+            case "Stein" -> SteinScene::run;
+            case "Streifen" -> StreifenScene::run;
             case "Meldung" -> MeldungScene::run;
             case "Minimap" -> MinimapScene::run;
             case "Radar" -> RadarScene::run;

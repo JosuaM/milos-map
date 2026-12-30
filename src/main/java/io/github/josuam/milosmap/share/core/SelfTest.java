@@ -926,6 +926,12 @@ public final class SelfTest {
             for (int i = 0; i < 200 && server.bundled.isEmpty(); i++) Thread.sleep(50);
             check(server.bundled.equals(List.of("[{\"saeulen\":1},{\"saeulen\":2}]")) && System.currentTimeMillis() - asked >= 1500,
                     "what is not urgent waits a moment and goes out as one message");
+            server.bundled.clear();
+            for (int i = 0; i < 500; i++) sender.sayPillars("{\"saeulen\":" + i + "}");
+            java.util.function.IntSupplier arrived = () -> server.bundled.stream().mapToInt(b -> JsonParser.parseString(b).getAsJsonArray().size()).sum();
+            for (int i = 0; i < 200 && arrived.getAsInt() < 500; i++) Thread.sleep(50);
+            check(arrived.getAsInt() == 500 && server.bundled.stream().allMatch(b -> JsonParser.parseString(b).getAsJsonArray().size() <= Bundle.MAX),
+                    "a great many go out in several messages the server takes");
             sender.close(2000);
         }
         states.clear();

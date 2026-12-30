@@ -43,6 +43,8 @@ final class PillarJob {
     final Set<Long> targets;
     final Eye eye;
     final boolean inside = insideAllowed();
+    /** Statt dessen, was man sieht: alle Hohlräume der Ziele, nur für die eigene Karte. */
+    final boolean whole;
     final ClientLevel world = level;
     final MapStore map = store;
     final int bottom = level.getMinY();
@@ -53,7 +55,8 @@ final class PillarJob {
     /** Es fehlen noch Blockarten: Der Spielthread sieht sie an und schickt den Auftrag dann weiter. */
     volatile boolean waits;
 
-    PillarJob(String dim, int cx, int cz, int wide, Set<Long> targets, Eye eye) {
+    PillarJob(String dim, int cx, int cz, int wide, Set<Long> targets, Eye eye, boolean whole) {
+        this.whole = whole;
         this.dim = dim;
         this.cx = cx;
         this.cz = cz;
@@ -104,6 +107,7 @@ final class PillarJob {
     /** Die unterste Höhe, die dieser Auftrag ansieht. */
     private int floor() {
         // Von innen geschaut: auch so tief, wie der Blick nach unten reicht (ein Kraterboden unter einem Dach).
+        if (whole) return bottom;
         return Math.max(bottom, eye == null ? lowest - DEEP : Math.min(eye.y() - Pillars.VIEW, lowest - DEEP));
     }
 
@@ -112,7 +116,7 @@ final class PillarJob {
         for (int dx = -1; dx <= 1; dx++) {
             for (int dz = -1; dz <= 1; dz++) {
                 long k = key(x + dx, z + dz);
-                if (targets.remove(k)) done.remove(k);
+                if (targets.remove(k)) (whole ? fullDone : done).remove(k);
             }
         }
     }
@@ -193,6 +197,7 @@ final class PillarJob {
         }
         Volume v = new Volume(cx * 16, y0, cz * 16, side, high, all, palette, missing);
         byte[] seen = Pillars.seen(v, inside, inside ? eye : null);
+        if (whole) Pillars.everywhere(v, seen);
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
         Pillars.Tints tints = (x, y, z, kind) -> {
             PillarCells.Tinter t = known.tinters.get(kind);
@@ -202,6 +207,12 @@ final class PillarJob {
         PillarStore pillars = map.pillars;
         for (long k : targets) {
             int x = (int) (k >> 32), z = (int) k;
+            if (whole) {
+                // Der Minecraft-Server kann die Höhlenansicht inzwischen verboten haben.
+                byte[] packed = inside ? Pillars.encode(Pillars.chunk(v, seen, x, z, true, null, tints)) : null;
+                if (packed != null) pillars.putAll(dim, x, z, packed);
+                continue;
+            }
             if (eye == null) put(pillars, x, z, false, Pillars.chunk(v, seen, x, z, false, null, tints));
             if (!inside) continue;
             // In einem, wie die Übernahme aus Xaero: Keiner überschreibt, was der andere gerade dazugelegt hat.

@@ -305,6 +305,16 @@ public final class Pillars {
         return seen;
     }
 
+    /** Jede freie Stelle, die nicht außen liegt, zählt als innen: für die eigene Karte mit allen Höhlen. */
+    public static void everywhere(Volume v, byte[] seen) {
+        boolean[] full = new boolean[v.palette.size()];
+        for (int i = 0; i < full.length; i++) full[i] = v.palette.get(i).closed == Cell.ALL;
+        int layer = v.wide * v.wide;
+        for (int i = 0; i < seen.length; i++) {
+            if (seen[i] == 0 && !full[v.cells[i]] && !v.missing[i % layer]) seen[i] = INSIDE;
+        }
+    }
+
     /** So weit reicht der Blick in gerader Linie: In großen Hohlräumen (Vulkan, Halle) sieht man weiter, als die Schritte reichen. */
     public static final int VIEW = 64;
     private static final int RAYS = 24_000;

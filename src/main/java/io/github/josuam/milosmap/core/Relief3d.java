@@ -18,7 +18,7 @@ public final class Relief3d {
     private static final int FLOOR = 6, CROWN = 2;
     /** Mehr Blöcke tief wird eine Wand nicht einzeln belegt. */
     private static final int DEEPEST = 40;
-    private static final float LIGHT_SOUTH = 0.80f, LIGHT_EAST = 0.62f, UNDER = 0.55f;
+    private static final float LIGHT_SOUTH = 0.84f, LIGHT_EAST = 0.72f, UNDER = 0.55f;
     public static final byte SOLID = 0, LEAVES = 1, WATER = 2;
 
     /**

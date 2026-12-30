@@ -20,8 +20,9 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Die Blocksäulen ({@link Pillars}) einer Welt, je Gegend aus 8 × 8 Chunks: die selbst gesehenen ({@code saeulen/eigene/…}) und die vom
- * Kartenserver ({@code saeulen/<Karte>/…}). Dimensionen heißen wie dort. Liest von der Platte: nie auf dem Spielthread aufrufen.
+ * Die Blocksäulen ({@link Pillars}) einer Welt, je Gegend aus 8 × 8 Chunks: die selbst gesehenen ({@code saeulen/eigene/…}), die vom
+ * Kartenserver ({@code saeulen/<Karte>/…}) und alle Hohlräume dessen, was dein Spiel geladen hatte ({@code saeulen/alles/…}). Die letzten
+ * bleiben immer auf diesem Rechner. Dimensionen heißen wie dort. Liest von der Platte: nie auf dem Spielthread aufrufen.
  */
 public final class PillarStore {
     public static final int CHUNKS = 8, BLOCKS = CHUNKS * 16;
@@ -192,6 +193,28 @@ public final class PillarStore {
         }
         store.pillarsChanged(dim, cx, cz);
         return true;
+    }
+
+    private static String allKey(String dim, int cx, int cz) { return "alles/" + dim + "/" + (cx >> 3) + "_" + (cz >> 3); }
+
+    /** Alle Hohlräume eines geladenen Chunks, auch die, in denen du noch nicht warst. Nur für deine Karte: Das geht nie hinaus. */
+    public void putAll(String dim, int cx, int cz, byte[] packed) {
+        synchronized (this) {
+            String key = allKey(dim, cx, cz);
+            Area area = area(key, true);
+            int at = place(cx, cz);
+            if (area == null || Arrays.equals(area.packed[1][at], packed)) return;
+            area.packed[1][at] = packed;
+            area.dirty = true;
+            stale(key + "/1/" + at);
+        }
+        store.cavesChanged(dim, cx, cz);
+    }
+
+    /** Die Hohlräume dieses Chunks aus {@link #putAll}; {@code null}: keine. */
+    public synchronized byte[] all(String dim, int cx, int cz) {
+        Area area = area(allKey(dim, cx, cz), false);
+        return area == null ? null : area.packed[1][place(cx, cz)];
     }
 
     /** Ein Chunk mit Räumen und Höhlen aus Xaeros Karte. */
@@ -444,10 +467,17 @@ public final class PillarStore {
     // ----- Zum Zeichnen ---------------------------------------------------------------------------------------------------------
 
     private synchronized Raw raw(boolean own, String dim, int cx, int cz, int kind) {
-        String area = key(own, dim, cx >> 3, cz >> 3), key = area + "/" + kind + "/" + place(cx, cz);
+        return unpacked(key(own, dim, cx >> 3, cz >> 3) + "/" + kind + "/" + place(cx, cz), () -> packed(own, dim, cx, cz, kind == 1));
+    }
+
+    private synchronized Raw rawAll(String dim, int cx, int cz) {
+        return unpacked(allKey(dim, cx, cz) + "/1/" + place(cx, cz), () -> all(dim, cx, cz));
+    }
+
+    private Raw unpacked(String key, java.util.function.Supplier<byte[]> from) {
         Raw raw = raws.get(key);
         if (raw != null) return raw;
-        byte[] packed = packed(own, dim, cx, cz, kind == 1);
+        byte[] packed = from.get();
         if (packed == null) return null;
         try {
             raw = Raw.read(packed);
@@ -473,11 +503,14 @@ public final class PillarStore {
     public final class View {
         private final String dim;
         private final boolean shared;
+        /** Nur die aufgeschnittene Karte braucht alle Höhlen; von oben wären sie unsichtbar und kosteten nur. */
+        private final boolean cut;
         private long at = Long.MIN_VALUE;
         /** Je Chunk: das Bevorzugte zuerst, je außen und innen. */
         private final Raw[][] found = new Raw[2][2];
 
-        private View(String dim, boolean shared) {
+        private View(String dim, boolean shared, boolean cut) {
+            this.cut = cut;
             this.dim = dim;
             this.shared = shared;
         }
@@ -493,6 +526,16 @@ public final class PillarStore {
             }
             // Die geteilte Karte zeigt, was die Webseite zeigt. Nur was du eben erst gesehen hast und noch hinausgeht, steht schon da.
             if (shared && found[1][1] != null && unsent(dim, cx, cz, true) != null) found[0][1] = found[1][1];
+            // Was dein Spiel selbst geladen hatte, ist vollständig: Es zählt vor dem, was nur gesehen wurde.
+            Raw full = cut ? rawAll(dim, cx, cz) : null;
+            if (full == null) return;
+            boolean any = false;
+            for (int n = 0; n < 2; n++) {
+                if (found[n][0] == null && found[n][1] == null) continue;
+                found[n][1] = full;
+                any = true;
+            }
+            if (!any) found[0][1] = full;
         }
 
         /** Räume und Höhlen, die zu der Seite {@code n} gehören, sonst die der anderen. */
@@ -555,6 +598,8 @@ public final class PillarStore {
     /** {@code null}: Diese Ebene hat keine Säulen. */
     public View view(String layer) {
         String dim = dimensionOf(layer);
-        return dim == null ? null : new View(dim, layer.endsWith(MapStore.SHARED));
+        if (dim == null) return null;
+        boolean shared = layer.endsWith(MapStore.SHARED);
+        return new View(dim, shared, Names.isCut(layer));
     }
 }

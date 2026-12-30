@@ -623,7 +623,7 @@ public final class Sender implements AutoCloseable {
                         if (from == null) outbox.take(flying, now);
                         pace.used(now, flying.stream().anyMatch(Outbox.Item::background));
                         byte[] part = Part.encode(flying, known, from != null);
-                        if (bundles && !unsent.isEmpty()) {
+                        if (bundles && !unsent.isEmpty() && unsent.size() <= Bundle.MAX) {
                             part = Bundle.encode(unsent, part);
                             unsent.clear();
                             unsentSince = 0;
@@ -636,7 +636,7 @@ public final class Sender implements AutoCloseable {
                 }
                 if (flying != null && now - sentAt > ACK_TIMEOUT_MS) throw new TimeoutException("no answer to a part");
                 if (now - heardAt > SILENCE_MS) throw new TimeoutException("the map server has gone silent");
-                if (!unsent.isEmpty() && (!bundles || urgent || unsentChars >= BUNDLE_CHARS || now - unsentSince >= BUNDLE_MS)) {
+                if (!unsent.isEmpty() && (!bundles || urgent || unsent.size() >= Bundle.MAX || unsentChars >= BUNDLE_CHARS || now - unsentSince >= BUNDLE_MS)) {
                     flush(socket, unsent);
                     unsentSince = 0;
                     unsentChars = 0;
@@ -752,12 +752,15 @@ public final class Sender implements AutoCloseable {
     }
 
     private void flush(WebSocket socket, List<String> unsent) throws ExecutionException, TimeoutException, InterruptedException {
-        if (bundles && unsent.size() > 1) {
-            byte[] all = Bundle.encode(unsent, new byte[0]);
-            socket.sendBinary(ByteBuffer.wrap(all), true).get(20, TimeUnit.SECONDS);
-            NetStats.up(all.length);
-        } else {
-            for (String message : unsent) say(socket, message);
+        for (int from = 0; from < unsent.size(); from += Bundle.MAX) {
+            List<String> some = unsent.subList(from, Math.min(from + Bundle.MAX, unsent.size()));
+            if (bundles && some.size() > 1) {
+                byte[] all = Bundle.encode(some, new byte[0]);
+                socket.sendBinary(ByteBuffer.wrap(all), true).get(20, TimeUnit.SECONDS);
+                NetStats.up(all.length);
+            } else {
+                for (String message : some) say(socket, message);
+            }
         }
         unsent.clear();
     }

@@ -17,9 +17,9 @@ final class PillarMesh {
     static final float FREE = 9, DRY = -1000;
     /** So hoch steht Wasser im Spiel unter Luft. */
     private static final float SURFACE = 0.89f;
-    private static final float LIGHT_SOUTH = 0.80f, LIGHT_EAST = 0.62f;
+    private static final float LIGHT_SOUTH = 0.84f, LIGHT_EAST = 0.72f;
     /** Boden unter einem Dach liegt im Schatten; vor einer Wand unter einem Dach wird es je Block weiter hinein dunkler. */
-    private static final float SHADE = 0.74f, PER_SHADE = 0.05f, PER_ROOF = 0.09f;
+    private static final float SHADE = 0.80f, PER_SHADE = 0.04f, PER_ROOF = 0.09f;
     private static final int ROOF = 4;
     /** Ausladung der gekreuzten Flächen; so viel größer ist eine stehende Fackel von oben. */
     private static final float ARM = 0.45f, TORCH = 2.5f;

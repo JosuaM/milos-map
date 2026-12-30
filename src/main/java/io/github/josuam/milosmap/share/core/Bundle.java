@@ -9,6 +9,9 @@ import java.util.List;
  * Aufbau: "MMB1", Laenge u32 (little-endian), die Meldungen als JSON-Liste, danach ein Aenderungsteil oder nichts.
  */
 final class Bundle {
+    /** Mehr Meldungen in einer Nachricht lehnt der Kartenserver ab (er nimmt 256) und trennt. */
+    static final int MAX = 200;
+
     private Bundle() {}
 
     static byte[] encode(List<String> messages, byte[] part) {

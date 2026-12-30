@@ -1,5 +1,10 @@
 # Änderungen
 
+## 0.63.1
+**Fehlerbehebung**
+
+- Bei sehr vielen Meldungen auf einmal bleibt die Verbindung zum Kartenserver bestehen
+
 ## 0.63.0
 **Fehlerbehebung**
 

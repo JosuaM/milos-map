@@ -3,7 +3,7 @@ package io.github.josuam.milosmap.core;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Liest {@code CHANGELOG.md} der Mod: je Fassung eine Überschrift {@code ## 1.2.3}, darunter die Art und Stichpunkte. */
+/** Liest {@code CHANGELOG.md} der Mod: je Fassung eine Überschrift {@code ## 1.2.3}, darunter die Art und Stichpunkte. Ein Abschnitt {@code ###} ist nur für die Webseite. */
 public final class Changelog {
     /** Die Kennzeichnung der Fassungen mit neuen Funktionen; reine Fehlerbehebungen zeigt {@code /map changelog} nicht. */
     public static final String MAJOR = "**Großes Update**";
@@ -17,12 +17,16 @@ public final class Changelog {
         String version = null;
         boolean major = false;
         List<String> lines = new ArrayList<>();
+        boolean web = false; // ab „### “ bis zur nächsten Fassung
         for (String line : text.split("\n")) {
             line = line.strip();
             if (line.startsWith("## ")) {
                 if (major) break;
                 version = line.substring(3).strip();
                 lines.clear();
+                web = false;
+            } else if (web || line.startsWith("### ")) {
+                web = true;
             } else if (line.equals(MAJOR)) {
                 major = version != null;
             } else if (line.startsWith("- ")) {

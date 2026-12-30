@@ -87,6 +87,20 @@ public final class PillarsSelfTest {
         byte[] seen = Pillars.seen(v, true, null);
         Chunk out = Pillars.chunk(v, seen, 0, 0, false, null, NO_TINT), in = Pillars.chunk(v, seen, 0, 0, true, null, NO_TINT);
 
+        // Die eigene Karte hält auch die Höhle ohne Zugang fest; was der Kartenserver bekäme, kennt sie weiter nicht.
+        byte[] every = seen.clone();
+        Pillars.everywhere(v, every);
+        Chunk complete = Pillars.chunk(v, every, 0, 0, true, null, NO_TINT);
+        require(column(in, 6, 6).length == 0 || column(in, 6, 6)[column(in, 6, 6).length - 1].top() > 48, "a closed cave is not shared");
+        require(java.util.Arrays.stream(column(complete, 6, 6)).anyMatch(r -> r.top() == 44 && (r.faces() & Pillars.UP) != 0), "the floor of a closed cave is kept");
+        MapStore own = new MapStore(folder.resolve("all-" + System.nanoTime()), 4);
+        own.pillars.putAll("overworld", 0, 0, Pillars.encode(complete));
+        require(own.pillars.view(Names.CUT + "46").all(6, 6) != null, "the cut map shows it");
+        require(own.pillars.view("minecraft_overworld").all(6, 6) == null, "the map from above does not need it");
+        require(own.pillars.unsent("overworld", 0, 0, true) == null && own.pillars.packed(true, "overworld", 0, 0, true) == null, "it never leaves this computer");
+        own.pillars.save();
+        require(new MapStore(own.root(), 4).pillars.all("overworld", 0, 0) != null, "kept after a restart");
+
         // Freies Feld: nur der Grasblock mit seiner Oberseite.
         Run[] field = column(out, 0, 14);
         require(field.length == 1 && field[0].top() == 63 && field[0].size() == 1 && field[0].faces() == Pillars.UP && field[0].tint() == 0x55AA33, "field");
