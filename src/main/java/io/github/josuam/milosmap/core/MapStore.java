@@ -635,7 +635,8 @@ public final class MapStore {
      */
     public long changes(String dim, int x0, int z0, int x1, int z1) {
         if (Names.isCut(dim)) {
-            return changes(underCut(dim)[0], x0, z0, x1, z1) + changes(underCut(dim)[1], x0, z0, x1, z1) + pillarChanges(dim, x0, z0, x1, z1);
+            // Auch neue Blockbilder ändern sie: Bis dahin steht dort ein Platzhalter in der mittleren Farbe ({@link #idOf}).
+            return skinRevision + changes(underCut(dim)[0], x0, z0, x1, z1) + changes(underCut(dim)[1], x0, z0, x1, z1) + pillarChanges(dim, x0, z0, x1, z1);
         }
         if (dim.endsWith(SHARED)) return changes(own(dim), x0, z0, x1, z1) + changes(sharedLayer(own(dim)), x0, z0, x1, z1);
         long sum = 0;

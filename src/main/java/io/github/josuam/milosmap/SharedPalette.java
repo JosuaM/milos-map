@@ -68,7 +68,8 @@ final class SharedPalette {
     /** 1 = opaque, 2 = water, 4 = leaves. */
     int flagsOf(int number) {
         if (number < SharedFormat.BLOCKS_FROM) {
-            JsonArray f = assets.index.getAsJsonArray("flags");
+            // Die index.js einer fremden Grundkarte hat vielleicht keine: dann haben ihre Nummern keine Eigenschaften.
+            if (!(assets.index.get("flags") instanceof JsonArray f)) return 0;
             return number < f.size() ? f.get(number).getAsInt() : 1;
         }
         int place = listed(number);

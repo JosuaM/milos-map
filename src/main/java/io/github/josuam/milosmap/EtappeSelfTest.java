@@ -29,6 +29,13 @@ public final class EtappeSelfTest {
         boards();
         tasks();
         places();
+        baseWithoutFlags();
+    }
+
+    private static void baseWithoutFlags() {
+        SharedAssets assets = new SharedAssets(null, "", "", () -> {});
+        assets.index = new JsonObject();
+        require(new SharedPalette(null, assets, "").flagsOf(3) == 0, "a base map without flags");
     }
 
     private static void drafts(Path file) throws IOException {

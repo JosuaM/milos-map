@@ -1,5 +1,12 @@
 # Änderungen
 
+## 0.59.2
+
+**Fehlerbehebung**
+
+- Die 3D-Minimap zeigt in Räumen keine einfarbigen Flächen ohne Textur mehr.
+- Eine fremde Grundkarte mit unvollständigen Angaben schaltet die geteilte Karte nicht mehr ab.
+
 ## 0.59.1
 **Fehlerbehebung**
 

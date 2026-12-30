@@ -382,6 +382,14 @@ public final class PillarsSelfTest {
                 && "overworld".equals(PillarStore.dimensionOf(fixed)) && Names.recorded(Names.CUT + "5").equals("minecraft_overworld")
                 && !Names.isCut("minecraft_overworld") && Names.fixed("minecraft_the_end").equals("minecraft_the_end"), "a cut with a fixed height");
         MapStore.cutY(before);
+
+        // Nachgelieferte Blockbilder ändern eine aufgeschnittene Ebene: Sonst blieben die Platzhalter ohne Textur im Bild stehen.
+        MapStore skinned = new MapStore(Files.createTempDirectory("saeulen-bilder"), 4);
+        String cut = Names.CUT + "5";
+        long cutBefore = skinned.changes(cut, 0, 0, 511, 511), wholeBefore = skinned.changes("minecraft_overworld", 0, 0, 511, 511);
+        skinned.skinsChanged(3);
+        require(skinned.changes(cut, 0, 0, 511, 511) != cutBefore && skinned.changes("minecraft_overworld", 0, 0, 511, 511) == wholeBefore,
+                "new block pictures redraw the cut layer");
     }
 
     private static void each(Run[] column, int[] faces) {
