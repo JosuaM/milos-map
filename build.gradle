@@ -118,6 +118,14 @@ if (hasProperty('netz')) {
     tasks.matching { it.name == 'runClientGameTest' }.configureEach { systemProperty 'milosmap.netz', 'true' }
 }
 
+// -Pe2e -Pweb together with -PmapShareLine: how long from a placed block to the website (test/WebZeitScene), result in build/messen/web.json.
+if (hasProperty('web')) {
+    tasks.matching { it.name == 'runClientGameTest' }.configureEach {
+        systemProperty 'milosmap.web', 'true'
+        systemProperty 'milosmap.webErgebnis', file('build/messen/web.json').absolutePath
+    }
+}
+
 // The game test plays in singleplayer, which the mod otherwise never shares.
 tasks.matching { it.name == 'runClientGameTest' }.configureEach { systemProperty 'milosmap.test', 'true' }
 
@@ -290,7 +298,8 @@ if (hasProperty('radar')) {
 
 // Vergleich mit Xaero, jede Karten-Mod für sich in einem eigenen Spiel: ./gradlew runVergleich -Pmit=milo|xaero|nichts
 // (für xaero dazu -PxaeroMods=<Ordner mit dessen JARs>). Die jeweils andere Mod liegt dann gar nicht im Klassenpfad;
-// der Lauf bricht ab, wenn doch (Vergleich.java).
+// der Lauf bricht ab, wenn doch (Vergleich.java). -PzusatzMods=<Ordner> lädt die JARs darin wie ein Modpack dazu.
+// Der ganze Vergleich samt Dokument: node tools/karte/messen.mjs (Home).
 sourceSets {
     vergleich {
         compileClasspath += sourceSets.main.compileClasspath
@@ -324,6 +333,8 @@ loom {
             vmArg "-Xmx${findProperty('heap') ?: '4g'}"
             if (findProperty('kerne')) vmArg "-XX:ActiveProcessorCount=${findProperty('kerne')}"
             if (findProperty('sicht')) vmArg "-Dvergleich.sicht=${findProperty('sicht')}"
+            if (findProperty('zusatzMods')) vmArg "-Dfabric.addMods=${file(findProperty('zusatzMods')).absolutePath}"
+            if (findProperty('resize') != null) vmArg '-Dvergleich.resize=true'
             if (findProperty('sparkerne') != null) vmArg '-Dvergleich.sparkerne=true'
             vmArg "-Dvergleich.mit=${mit}"
             // -Pjfr=<Datei>: womit die Threads ihre Zeit verbringen (danach: jfr view hot-methods <Datei>)

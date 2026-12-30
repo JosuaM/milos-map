@@ -12,6 +12,8 @@
   "milosmap_minimap.marks.off": "off",
   "milosmap_minimap.marks.inside": "in view",
   "milosmap_minimap.marks.edge": "also at edge",
+  "milosmap_minimap.text": "Text size below: %s %%",
+  "milosmap_minimap.box": "Box behind text: %s",
   "milosmap_minimap.coords": "Coordinates: %s",
   "milosmap_minimap.reset": "Reset",
   "milosmap_minimap.help": "/map minimap – set up the minimap (assign keys under Options → Controls)",

@@ -66,6 +66,7 @@ public class ShareClientTest implements FabricClientGameTest {
         if (file != null && System.getProperty("milosmap.e2e") != null) {
             if (System.getProperty("milosmap.saeulen") != null) SaeulenScene.server(ctx, Path.of(file));
             else if (System.getProperty("milosmap.netz") != null) NetzScene.run(ctx, Path.of(file));
+            else if (System.getProperty("milosmap.web") != null) WebZeitScene.run(ctx, Path.of(file));
             else if (System.getProperty("milosmap.hoehlen") != null) CaveScene.run(ctx, Path.of(file));
             else if (System.getProperty("milosmap.waypoints") != null) WaypointScene.run(ctx, Path.of(file));
             else if (System.getProperty("milosmap.m5") != null) PostScene.run(ctx, Path.of(file));

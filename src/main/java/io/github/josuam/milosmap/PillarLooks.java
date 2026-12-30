@@ -4,7 +4,9 @@ import io.github.josuam.milosmap.core.MapStore;
 import io.github.josuam.milosmap.core.Pillars;
 import io.github.josuam.milosmap.share.PillarWatcher;
 import io.github.josuam.milosmap.share.core.Tex;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
@@ -77,7 +79,10 @@ public final class PillarLooks implements Pillars.Skins {
             var block = BuiltInRegistries.BLOCK.getOptional(Identifier.parse(plain));
             if (block.isEmpty()) return new Pillars.Skin(0, null, null); // aus einer Mod, die hier fehlt
             state = block.get().defaultBlockState();
-            var states = block.get().getStateDefinition().getPossibleStates();
+            // Der Grundzustand zuerst: In der Liste des Spiels steht „true“ vor „false“, ein geschlossenes Zauntor fände sonst ein offenes.
+            List<BlockState> states = new ArrayList<>();
+            states.add(state);
+            states.addAll(block.get().getStateDefinition().getPossibleStates());
             boolean named = !plain.equals(kind.name());
             // Bei Formen zählt auch, dass die Quader stimmen (Zaun mit Ecke, Treppe nach Norden); sonst der erste passende Name.
             for (BlockState other : states) {

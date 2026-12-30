@@ -1,5 +1,6 @@
 package io.github.josuam.milosmap.core;
 
+import io.github.josuam.milosmap.share.core.Tex;
 import java.io.BufferedOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
@@ -18,6 +19,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Callable;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -546,6 +548,7 @@ public final class ImageRenderer {
             Ground ground = ground(layer, x0, z0, blocks, MAX_SHADOW_REACH, past);
             int side = blocks * px;
             Scratch k = new Scratch(px);
+            k.map = true;
             Light light = null;
             if (lit) {
                 // Die Höhen einmal vorab: die Beleuchtung fragt jede Stelle viele Male.
@@ -571,13 +574,6 @@ public final class ImageRenderer {
                     Pillars.Run[] s = stand == null ? null : stand[beside];
                     int skip = s == null || region == null ? 0 : standing(region, Region.index(x0 + bx, z0 + bz), s, ponds[beside], ground.height(x0 + bx, z0 + bz));
                     if (!drawBlock(store.palette, textures, ground, region, x0 + bx, z0 + bz, px, 0, px, shadow, shadowLength, light, x0, z0, skip, k)) continue;
-                    // Weit herausgezoomt ergäbe das wiederholte Muster auf großen gleichen Flächen ein Raster: dort eine Farbe.
-                    if (px <= FLAT_UP_TO && uniform(store.palette, ground, x0 + bx, z0 + bz)) {
-                        flatten(k, px * px);
-                        int plain = argb(k, 0), at = bz * px * side + bx * px;
-                        for (int py = 0; py < px; py++, at += side) Arrays.fill(out, at, at + px, plain);
-                        continue;
-                    }
                     for (int py = 0; py < px; py++) {
                         for (int q = 0; q < px; q++) out[(bz * px + py) * side + bx * px + q] = argb(k, py * px + q);
                     }
@@ -585,54 +581,6 @@ public final class ImageRenderer {
             }
             return out;
         }
-    }
-
-    /** Bis zu so vielen Bildpunkten je Block werden große gleichförmige Flächen ohne Blockmuster gezeichnet. */
-    private static final int FLAT_UP_TO = 8;
-
-    /** Bewuchs (Felder, Gras, Blumen): etwas Durchsichtiges über dem Boden, das kein Wasser ist. */
-    private static boolean overgrown(Palette palette, Region region, int i) {
-        for (int layer = 0; layer < Region.LAYERS - 1; layer++) {
-            Palette.Entry entry = region.paletteId[layer][i] == 0 ? null : palette.get(region.paletteId[layer][i]);
-            if (entry != null && !entry.isWater() && !entry.isOpaque() && !entry.isLeaves()) return true;
-        }
-        return false;
-    }
-
-    /**
-     * Ob der Block samt seinen acht Nachbarn aus denselben Schichten in derselben Höhe besteht. Bewuchs zählt nie dazu: ein
-     * dichtes Weizenfeld bliebe sonst eine einzige Farbe.
-     */
-    private static boolean uniform(Palette palette, Ground ground, int x, int z) {
-        Region middle = ground.full(x, z);
-        if (middle == null) return false;
-        int i = Region.index(x, z);
-        if (overgrown(palette, middle, i)) return false;
-        for (int dz = -1; dz <= 1; dz++) {
-            for (int dx = -1; dx <= 1; dx++) {
-                Region other = ground.full(x + dx, z + dz);
-                if (other == null) return false;
-                int j = Region.index(x + dx, z + dz);
-                for (int layer = 0; layer < Region.LAYERS; layer++) {
-                    if (other.paletteId[layer][j] != middle.paletteId[layer][i] || other.height[layer][j] != middle.height[layer][i]) return false;
-                }
-            }
-        }
-        return true;
-    }
-
-    /** Alle Bildpunkte des Blocks bekommen ihren Mittelwert. */
-    private static void flatten(Scratch k, int count) {
-        flatten(k.pr, count);
-        flatten(k.pg, count);
-        flatten(k.pb, count);
-        flatten(k.pa, count);
-    }
-
-    private static void flatten(float[] channel, int count) {
-        float sum = 0;
-        for (int p = 0; p < count; p++) sum += channel[p];
-        Arrays.fill(channel, 0, count, sum / count);
     }
 
     // ----- Tiles for a website ---------------------------------------------------------------------------------------------
@@ -672,9 +620,42 @@ public final class ImageRenderer {
         };
     }
 
+    /**
+     * Blöcke, deren Oberseite das Spiel zufällig dreht. Ohne das ergäbe dasselbe Bild über große Flächen ein Raster; mit ihm darf die
+     * Textur auch weit herausgezoomt bleiben.
+     */
+    private static final Set<String> TURNED = Set.of("grass_block", "dirt", "coarse_dirt", "rooted_dirt", "podzol", "mycelium", "dirt_path",
+            "sand", "red_sand", "stone", "deepslate", "netherrack", "bedrock");
+
+    /** Je Name einmal gerechnet: gefragt wird für jeden Block jeder gezeichneten Kachel. */
+    private static final Map<String, Boolean> TURNS = new ConcurrentHashMap<>();
+
+    private static boolean turns(String blockName) {
+        return blockName != null && TURNS.computeIfAbsent(blockName, ImageRenderer::turnable);
+    }
+
+    private static boolean turnable(String blockName) {
+        String plain = Tex.plain(blockName).split("#", 2)[0];
+        return TURNED.contains(plain.substring(plain.indexOf(':') + 1));
+    }
+
+    /** 0 bis 3, für dieselbe Stelle immer gleich. */
+    private static int turn(int x, int z) {
+        int h = x * 73428767 ^ z * 9122719;
+        return (h ^ h >>> 13) * 0x5bd1e995 >>> 30;
+    }
+
+    /** Der Bildpunkt, der nach {@code turn} Vierteldrehungen bei {@code p} liegt, in einem Bild mit {@code s × s} Punkten. */
+    private static int turned(int p, int s, int turn) {
+        int x = p % s, y = p / s;
+        return turn == 1 ? (s - 1 - x) * s + y : turn == 2 ? (s - 1 - y) * s + s - 1 - x : x * s + s - 1 - y;
+    }
+
     /** Work buffers of one worker for one block (s × s, premultiplied). */
     private static final class Scratch {
         final float[] pr, pg, pb, pa;
+        /** Ein Stück der Karte am Bildschirm, kein gespeichertes Bild: mit Körnung und gedrehten Böden. */
+        boolean map;
         Scratch(int s) { pr = new float[s * s]; pg = new float[s * s]; pb = new float[s * s]; pa = new float[s * s]; }
     }
 
@@ -772,7 +753,8 @@ public final class ImageRenderer {
             if (id == 0 || (skip >> layer & 1) != 0) continue;
             Palette.Entry entry = palette.get(id);
             if (entry == null || Hidden.hides(entry.blockName())) continue;
-            int[] tex = textures.scaled(id, s);
+            int[] tex = k.map ? textures.grainy(id, s) : textures.scaled(id, s);
+            int turn = k.map && turns(entry.blockName()) ? turn(bx, bz) : 0;
             int tint = Tints.blended(terrain, region, bx, bz, layer);
             float tr = ((tint >> 16) & 255) / 255f, tg = ((tint >> 8) & 255) / 255f, tb = (tint & 255) / 255f;
             float alphaFactor = 1f;
@@ -787,7 +769,7 @@ public final class ImageRenderer {
                 darkness = (float) Math.max(0.40, Math.pow(0.94, depth));
             }
             for (int p = from; p < to; p++) {
-                int c = tex[p];
+                int c = tex[turn == 0 ? p : turned(p, s, turn)];
                 float alpha = (c >>> 24) / 255f * alphaFactor;
                 if (alpha <= 0f) continue;
                 float r = ((c >> 16) & 255) * tr, g = ((c >> 8) & 255) * tg, b = (c & 255) * tb;

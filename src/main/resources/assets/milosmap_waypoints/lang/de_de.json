@@ -2,6 +2,7 @@
   "milosmap_waypoints.lifetime.left": "Selbst löschen: in %s h",
   "milosmap_waypoints.title": "Wegpunkte",
   "milosmap_waypoints.shown": "Wegpunkte auf der Karte (alle Sets)",
+  "milosmap_waypoints.pictures": "Bildersymbole auf der Karte",
   "milosmap_waypoints.not_connected": "Wegpunkte gibt es, sobald du mit dem Kartenserver verbunden bist (Teilen an).",
   "milosmap_waypoints.no_xaero": "Dafür braucht es Xaeros Minimap.",
   "milosmap_waypoints.fetch": "Set in Xaero holen",

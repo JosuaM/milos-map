@@ -17,12 +17,13 @@ import java.util.Set;
 import java.util.TreeMap;
 
 /**
- * Übernimmt die Höhlenschichten aus Xaeros Weltkarte in die eigenen Blocksäulen ({@link PillarStore}, Art innen). Xaero kennt je Säule und
+ * Übernimmt die Höhenschichten aus Xaeros Weltkarte (Höhlen, Keller, Räume) in die eigenen Blocksäulen ({@link PillarStore}, Art innen). Xaero kennt je Säule und
  * Schicht nur den ersten Boden unter der Höhe, auf der seine Höhlenansicht stand: keine Wände und keine Decken. Was die Mod oder der
  * Kartenserver dort schon gesehen haben, bleibt. Xaeros Dateien werden nur gelesen.
  */
 public final class XaeroCaves {
-    private static final String DONE = "xaero-caves.txt", SURFACE = "minecraft_overworld", DIM = "overworld";
+    /** „-2“: Bis 0.58.0 fielen fast alle Böden in Häusern weg; darum wird jede Schicht noch einmal gelesen. */
+    private static final String DONE = "xaero-caves-2.txt", COMPLETE = "fertig", SURFACE = "minecraft_overworld", DIM = "overworld";
     /** Boden unter einer Baumkrone ist keine Höhle. */
     private static final int CROWN = 24;
     /** So nah an einem bekannten Block derselben Säule ist es derselbe Boden, nur von einem anderen Tag. */
@@ -35,8 +36,19 @@ public final class XaeroCaves {
 
     private XaeroCaves() {}
 
-    /** Zurück: wie viele Chunks etwas dazubekamen. */
-    public static int run(MapStore store, Path profiles, String chosen, Blocks blocks, XaeroImport.Listener listener) throws IOException {
+    /** Ob hier schon einmal aus Xaero übernommen wurde, die Höhenschichten aber noch nicht vollständig. */
+    public static boolean missing(MapStore store) {
+        if (!XaeroImport.imported(store)) return false;
+        Path done = store.root().resolve(DONE);
+        try {
+            return !Files.isRegularFile(done) || !Files.readAllLines(done, StandardCharsets.UTF_8).contains(COMPLETE);
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    /** Zurück: wie viele Chunks etwas dazubekamen. Nie zweimal gleichzeitig (Knopf und Nachholen). */
+    public static synchronized int run(MapStore store, Path profiles, String chosen, Blocks blocks, XaeroImport.Listener listener) throws IOException {
         Map<String, List<Path>> regions = XaeroImport.caveFiles(store, store.root().getFileName().toString(), profiles, chosen);
         Path doneFile = store.root().resolve(DONE);
         Set<String> done = new HashSet<>(Files.isRegularFile(doneFile) ? Files.readAllLines(doneFile, StandardCharsets.UTF_8) : List.of());
@@ -54,6 +66,9 @@ public final class XaeroCaves {
             store.pillars.save();
             marks.removeIf(done::contains);
             Files.write(doneFile, marks, StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+        }
+        if (!listener.cancelled() && !done.contains(COMPLETE)) {
+            Files.write(doneFile, List.of(COMPLETE), StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
         }
         return added;
     }
@@ -190,17 +205,19 @@ public final class XaeroCaves {
     }
 
     /**
-     * {@code before} und dazu die Böden aus {@code floors}, wo niemand hingesehen hat. Hat dort jemand einen Raum mit seiner Decke gesehen (das kann
-     * Xaero nicht), zählt im ganzen Chunk auf diesen 16 Höhen nur das Gesehene; so Gesehenes in {@code floors} bleibt ebenso. Gibt es nichts Neues, kommt {@code before} selbst zurück.
+     * {@code before} und dazu die Böden aus {@code floors}, wo niemand hingesehen hat. Gesehenes geht Säule für Säule vor: Wo dort ein Block
+     * auf dieser Höhe bekannt ist oder unter einer gesehenen Decke Luft war, kommt nichts dazu. Selbst Gesehenes in {@code floors} bleibt.
+     * Gibt es nichts Neues, kommt {@code before} selbst zurück.
      */
     static Chunk add(Chunk before, Chunk outside, Chunk floors) {
-        Set<Integer> seen = rooms(before), own = rooms(floors);
         Run[][] fresh = new Run[256][];
         boolean any = false;
         for (int i = 0; i < 256; i++) {
             List<Run> keep = new ArrayList<>();
-            for (Run r : floors.columns()[i]) {
-                if (!own.contains(r.top() >> 4) && (seen.contains(r.top() >> 4) || near(before, i, r) || near(outside, i, r))) continue;
+            Run[] column = floors.columns()[i];
+            for (Run r : column) {
+                boolean measured = (r.faces() & Pillars.DOWN) != 0 || inRoom(column, r.top() + 1);
+                if (!measured && (before != null && inRoom(before.columns()[i], r.top()) || near(before, i, r) || near(outside, i, r))) continue;
                 keep.add(r);
             }
             any |= !keep.isEmpty();
@@ -209,19 +226,20 @@ public final class XaeroCaves {
         return any ? Pillars.merge(before, new Chunk(fresh)) : before == null ? new Chunk(fresh) : before;
     }
 
-    /** Die Höhen (je 16 Blöcke), auf denen jemand einen Raum mit seiner Decke gesehen hat. */
-    private static Set<Integer> rooms(Chunk chunk) {
-        Set<Integer> seen = new HashSet<>();
-        if (chunk != null) for (Run[] column : chunk.columns()) for (int k = 0; k < column.length; k++) {
+    /** Ob auf der Höhe {@code y} dieser Säule gesehene Luft ist: unter einer Decke bis zum nächsten Block darunter. */
+    private static boolean inRoom(Run[] column, int y) {
+        for (int k = 0; k < column.length; k++) {
             if ((column[k].faces() & Pillars.DOWN) == 0) continue;
-            int low = k + 1 < column.length ? Math.max(column[k + 1].top(), column[k].bottom() - 32) : column[k].bottom() - 1;
-            for (int s = low >> 4; s <= column[k].bottom() >> 4; s++) seen.add(s);
+            int high = column[k].bottom() - 1;
+            int low = k + 1 < column.length ? Math.max(column[k + 1].top() + 1, column[k].bottom() - 32) : high;
+            if (y >= low && y <= high) return true;
         }
-        return seen;
+        return false;
     }
 
+    /** Derselbe Boden ist schon da. Ein Dach darüber zählt nicht: Zwischen ihm und dem Boden ist Luft. */
     private static boolean near(Chunk chunk, int i, Run floor) {
-        if (chunk != null) for (Run r : chunk.columns()[i]) if (r.top() >= floor.top() - SAME && r.bottom() <= floor.top() + SAME) return true;
+        if (chunk != null) for (Run r : chunk.columns()[i]) if (r.top() >= floor.top() - SAME && r.bottom() <= floor.top() + 1) return true;
         return false;
     }
 }

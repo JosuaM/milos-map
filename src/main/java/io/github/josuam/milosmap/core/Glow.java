@@ -137,6 +137,52 @@ public final class Glow {
         return out;
     }
 
+    /** Farbe der Stellen, an denen ein Monster erscheinen kann. */
+    private static final int SPAWN = 0x78FF2828;
+
+    /**
+     * Wo auf einer Kachel nachts (und unter Dächern immer) ein Monster erscheinen kann, ein Bildpunkt je Block: rot auf tragfähigem Boden
+     * ohne jedes Blocklicht (seit 1.18 reicht Stufe 1 zum Verhindern), sonst durchsichtig. {@code null}: nirgends.
+     */
+    public static int[] spawn(MapStore store, String layer, int rx, int rz) {
+        Region region = store.viewRegion(layer, rx, rz);
+        if (region == null) return null;
+        float[] levels = levels(of(store, layer), rx * Region.SIZE, rz * Region.SIZE, Region.SIZE, Region.SIZE, 1);
+        int[] out = null;
+        for (int i = 0; i < Region.CELLS; i++) {
+            if (levels != null && levels[i] > 0 || !standable(region, i, store.palette)) continue;
+            if (out == null) out = new int[Region.CELLS];
+            out[i] = SPAWN;
+        }
+        return out;
+    }
+
+    /** Ein voller, deckender Boden, auf dem nichts liegt, das das Erscheinen verhindert. */
+    private static boolean standable(Region region, int i, Palette palette) {
+        if (!region.isKnown(i) || region.waterLayer(i, palette) >= 0) return false;
+        int ground = Region.LAYERS - 1;
+        Palette.Entry floor = palette.get(region.paletteId[ground][i] & 0xFFFF);
+        if (floor == null || floor.isLeaves() || bare(floor.blockName())) return false;
+        for (int l = 0; l < ground; l++) {
+            // Nur was unmittelbar darauf liegt: ein Glasdach weiter oben stört nicht.
+            if (region.paletteId[l][i] == 0 || region.height[l][i] != region.height[ground][i] + 1) continue;
+            Palette.Entry on = palette.get(region.paletteId[l][i] & 0xFFFF);
+            if (on != null && bare(on.blockName())) return false;
+        }
+        return true;
+    }
+
+    /** Blöcke, auf oder in denen kein Monster erscheint. */
+    private static boolean bare(String blockName) {
+        if (blockName == null) return false;
+        int colon = blockName.indexOf(':'), slash = blockName.indexOf('/');
+        String name = blockName.substring(colon + 1, slash < 0 ? blockName.length() : slash);
+        return name.contains("glass") || name.contains("leaves") || name.endsWith("_slab") || name.endsWith("_stairs") || name.endsWith("carpet")
+                || name.endsWith("rail") || name.endsWith("_button") || name.endsWith("_pressure_plate") || name.equals("ice")
+                || name.equals("frosted_ice") || name.equals("farmland") || name.equals("dirt_path") || name.equals("bedrock")
+                || name.equals("barrier") || name.equals("lava") || name.equals("magma_block") || name.equals("cactus");
+    }
+
     /** Helligkeit (0 bis 1) einer Lichtstufe, mit der Kurve des Spiels, etwas kräftiger: von oben sieht man den hellen Kern sonst kaum. */
     public static float brightness(float level) {
         float l = Math.max(0, Math.min(1, level / MOST));

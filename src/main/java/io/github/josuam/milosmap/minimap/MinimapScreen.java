@@ -1,5 +1,7 @@
 package io.github.josuam.milosmap.minimap;
 
+import java.text.DecimalFormat;
+import java.text.DecimalFormatSymbols;
 import java.util.Locale;
 import io.github.josuam.milosmap.CompatScreen;
 import io.github.josuam.milosmap.GuiStyle;
@@ -58,6 +60,11 @@ public final class MinimapScreen extends CompatScreen {
             toggle(right, row, "milosmap_minimap.clock", MinimapSettings::clock, () -> MinimapSettings.clock(!MinimapSettings.clock()));
             row += H + GAP;
             toggle(left, row, "milosmap_minimap.caves", MinimapSettings::caves, () -> MinimapSettings.caves(!MinimapSettings.caves()));
+            slider(right, row, () -> text("milosmap_minimap.text", MinimapSettings.text()),
+                    share(MinimapSettings.text(), MinimapSettings.TEXT_LEAST, MinimapSettings.TEXT_MOST),
+                    v -> MinimapSettings.text(pick(v, MinimapSettings.TEXT_LEAST, MinimapSettings.TEXT_MOST)));
+            row += H + GAP;
+            toggle(left, row, "milosmap_minimap.box", MinimapSettings::box, () -> MinimapSettings.box(!MinimapSettings.box()));
             row = top + 5 * (H + GAP);
             button(middle - W / 2, row, text("gui.back"), () -> {
                 more = false;
@@ -72,9 +79,10 @@ public final class MinimapScreen extends CompatScreen {
         row += H + GAP;
         slider(left, row, () -> text("milosmap_minimap.round", MinimapSettings.roundness()), MinimapSettings.roundness() / 100.0,
                 v -> MinimapSettings.roundness(pick(v, 0, 100)));
-        int zooms = MinimapSettings.ZOOMS.length - 1;
-        slider(right, row, () -> text("milosmap_minimap.zoom", zoomText()), MinimapSettings.zoomStep() / (double) zooms,
-                v -> MinimapSettings.zoomStep(pick(v, 0, zooms)));
+        // Logarithmisch: nah und weit bekommen gleich viel Weg am Regler.
+        double span = Math.log(MinimapSettings.ZOOM_MOST / MinimapSettings.ZOOM_LEAST);
+        slider(right, row, () -> text("milosmap_minimap.zoom", zoomText()), Math.log(MinimapSettings.zoom() / MinimapSettings.ZOOM_LEAST) / span,
+                v -> MinimapSettings.zoom(MinimapSettings.ZOOM_LEAST * Math.exp(v * span)));
         row += H + GAP;
         toggle(left, row, "milosmap_minimap.border", MinimapSettings::border, () -> MinimapSettings.border(!MinimapSettings.border()));
         slider(right, row, () -> text("milosmap_minimap.thickness", MinimapSettings.thickness()),
@@ -104,8 +112,7 @@ public final class MinimapScreen extends CompatScreen {
     }
 
     private static String zoomText() {
-        double z = MinimapSettings.zoom();
-        return (z == Math.floor(z) ? Integer.toString((int) z) : Double.toString(z)) + "×";
+        return new DecimalFormat("0.##", DecimalFormatSymbols.getInstance(Locale.ROOT)).format(MinimapSettings.zoom()) + "×";
     }
 
     private static Component text(String key, Object... args) {
@@ -199,7 +206,7 @@ public final class MinimapScreen extends CompatScreen {
     @Override
     public boolean mouseScrolled(double x, double y, double horizontal, double vertical) {
         if (vertical == 0 || !MinimapSettings.on() || !over(x, y)) return super.mouseScrolled(x, y, horizontal, vertical);
-        MinimapSettings.zoomStep(MinimapSettings.zoomStep() + (vertical > 0 ? 1 : -1));
+        MinimapSettings.zoom(MinimapSettings.zoom() * Math.pow(1.1, vertical));
         rebuildWidgets();
         return true;
     }

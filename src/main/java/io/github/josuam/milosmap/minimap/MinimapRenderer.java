@@ -70,7 +70,11 @@ public final class MinimapRenderer {
         if (MinimapSettings.biome()) lines++;
         if (MinimapSettings.light()) lines++;
         if (MinimapSettings.clock()) lines++;
-        return lines * 12;
+        return Math.round(lines * lineHeight());
+    }
+
+    private static float lineHeight() {
+        return 12 * MinimapSettings.text() / 100f;
     }
 
     /** Ob es gerade etwas zu zeigen gibt. */
@@ -334,8 +338,9 @@ public final class MinimapRenderer {
         }
         if (MinimapSettings.clock() && mc.level != null) words.add(DayNightFeature.clock(mc.level.getOverworldClockTime()));
         if (words.isEmpty()) return;
-        int top = Math.round(y + size) + 2;
-        if (top + words.size() * 12 > g.guiHeight()) top = Math.round(y) - words.size() * 12;
+        float scale = MinimapSettings.text() / 100f, height = lineHeight();
+        float top = Math.round(y + size) + 2;
+        if (top + words.size() * height > g.guiHeight()) top = Math.round(y - words.size() * height);
         Font font = mc.font;
         if (!words.equals(written)) {
             written = words;
@@ -343,10 +348,14 @@ public final class MinimapRenderer {
         }
         for (FormattedCharSequence line : texts) {
             int w = font.width(line) + 6;
-            int left = Math.max(2, Math.min(g.guiWidth() - w - 2, Math.round(x + size / 2) - w / 2));
-            g.fill(left, top, left + w, top + 11, 0xA0101820);
-            g.text(font, line, left + 3, top + 2, 0xFFFFFFFF);
-            top += 12;
+            float left = Math.max(2, Math.min(g.guiWidth() - w * scale - 2, x + size / 2 - w * scale / 2));
+            g.pose().pushMatrix();
+            g.pose().translate(Math.round(left), Math.round(top));
+            g.pose().scale(scale, scale);
+            if (MinimapSettings.box()) g.fill(0, 0, w, 11, 0xA0101820);
+            g.text(font, line, 3, 2, 0xFFFFFFFF);
+            g.pose().popMatrix();
+            top += height;
         }
     }
 }

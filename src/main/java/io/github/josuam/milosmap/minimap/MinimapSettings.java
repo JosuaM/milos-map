@@ -8,14 +8,18 @@ public final class MinimapSettings {
     /** Wer außerhalb des Ausschnitts liegt: gar nicht, nur wenn sichtbar, oder auch als Randmarke. */
     public enum Marks { OFF, INSIDE, EDGE }
 
-    /** Bildpunkte der Oberfläche je Block. */
+    /** Bildpunkte der Oberfläche je Block: die Rasten der Tasten; Regler und Mausrad stellen stufenlos dazwischen. */
     public static final double[] ZOOMS = {0.25, 0.375, 0.5, 0.75, 1, 1.5, 2, 3, 4, 6, 8};
+    public static final double ZOOM_LEAST = ZOOMS[0], ZOOM_MOST = ZOOMS[ZOOMS.length - 1];
     public static final int SIZE_LEAST = 48, SIZE_MOST = 256, THICK_MOST = 10;
+    /** Schriftgröße der Zeilen darunter in Prozent. */
+    public static final int TEXT_LEAST = 50, TEXT_MOST = 200;
 
     private static boolean loaded;
-    private static boolean on = true, border, coords = true, rotate, grid, slime, biome, light, clock;
+    private static boolean on = true, border, coords = true, box = true, rotate, grid, slime, biome, light, clock;
     private static boolean caves = true;
-    private static int size = 76, roundness = 20, thickness = 3, zoom = 4;
+    private static int size = 76, roundness = 20, thickness = 3, text = 100;
+    private static double zoom = 1;
     private static double x = 0, y = 0;
     private static Marks players = Marks.EDGE, points = Marks.EDGE;
 
@@ -37,7 +41,10 @@ public final class MinimapSettings {
         size = number("minimap.size", size, SIZE_LEAST, SIZE_MOST);
         roundness = number("minimap.round", roundness, 0, 100);
         thickness = number("minimap.thickness", thickness, 1, THICK_MOST);
-        zoom = number("minimap.zoom", zoom, 0, ZOOMS.length - 1);
+        // Bis 0.58.0 war eine der Rasten gespeichert.
+        zoom = within(decimal("minimap.magnification", ZOOMS[number("minimap.zoom", 4, 0, ZOOMS.length - 1)]));
+        text = number("minimap.text", text, TEXT_LEAST, TEXT_MOST);
+        box = !"off".equals(Settings.option("minimap.box", "on"));
         x = share("minimap.x", x);
         y = share("minimap.y", y);
         players = marks("minimap.players", players);
@@ -53,12 +60,20 @@ public final class MinimapSettings {
     }
 
     private static double share(String key, double fallback) {
+        return Math.max(0, Math.min(1, decimal(key, fallback)));
+    }
+
+    private static double decimal(String key, double fallback) {
         try {
             double value = Double.parseDouble(Settings.option(key, Double.toString(fallback)));
-            return Double.isFinite(value) ? Math.max(0, Math.min(1, value)) : fallback;
+            return Double.isFinite(value) ? value : fallback;
         } catch (NumberFormatException e) {
             return fallback;
         }
+    }
+
+    private static double within(double zoom) {
+        return Math.max(ZOOM_LEAST, Math.min(ZOOM_MOST, zoom));
     }
 
     private static Marks marks(String key, Marks fallback) {
@@ -73,8 +88,9 @@ public final class MinimapSettings {
     public static int size() { load(); return size; }
     public static int roundness() { load(); return roundness; }
     public static int thickness() { load(); return thickness; }
-    public static int zoomStep() { load(); return zoom; }
-    public static double zoom() { load(); return ZOOMS[zoom]; }
+    public static double zoom() { load(); return zoom; }
+    public static int text() { load(); return text; }
+    public static boolean box() { load(); return box; }
     public static double x() { load(); return x; }
     public static double y() { load(); return y; }
     public static Marks players() { load(); return players; }
@@ -106,7 +122,18 @@ public final class MinimapSettings {
     public static void size(int value) { load(); size = Math.max(SIZE_LEAST, Math.min(SIZE_MOST, value)); keep("minimap.size", Integer.toString(size)); }
     public static void roundness(int value) { load(); roundness = Math.max(0, Math.min(100, value)); keep("minimap.round", Integer.toString(roundness)); }
     public static void thickness(int value) { load(); thickness = Math.max(1, Math.min(THICK_MOST, value)); keep("minimap.thickness", Integer.toString(thickness)); }
-    public static void zoomStep(int value) { load(); zoom = Math.max(0, Math.min(ZOOMS.length - 1, value)); keep("minimap.zoom", Integer.toString(zoom)); }
+    public static void zoom(double value) { load(); zoom = within(value); keep("minimap.magnification", Double.toString(zoom)); }
+    /** Eine der Rasten. */
+    public static void zoomStep(int value) { zoom(ZOOMS[Math.max(0, Math.min(ZOOMS.length - 1, value))]); }
+    /** Zur nächsten Raste näher ({@code direction > 0}) oder weiter, auch von einem Wert dazwischen. */
+    public static void zoomKey(int direction) {
+        double now = zoom();
+        int step = direction > 0 ? 0 : ZOOMS.length - 1;
+        while (step >= 0 && step < ZOOMS.length && (direction > 0 ? ZOOMS[step] <= now * 1.001 : ZOOMS[step] >= now / 1.001)) step += direction > 0 ? 1 : -1;
+        zoomStep(step);
+    }
+    public static void text(int value) { load(); text = Math.max(TEXT_LEAST, Math.min(TEXT_MOST, value)); keep("minimap.text", Integer.toString(text)); }
+    public static void box(boolean value) { load(); box = value; keep("minimap.box", value ? "on" : "off"); }
     public static void players(Marks value) { load(); players = value; keep("minimap.players", value.name().toLowerCase(Locale.ROOT)); }
     public static void points(Marks value) { load(); points = value; keep("minimap.points", value.name().toLowerCase(Locale.ROOT)); }
 
@@ -128,6 +155,8 @@ public final class MinimapSettings {
         on(true);
         border(false);
         coords(true);
+        box(true);
+        text(100);
         rotate(false);
         grid(false);
         slime(false);
@@ -137,7 +166,7 @@ public final class MinimapSettings {
         size(76);
         roundness(20);
         thickness(3);
-        zoomStep(4);
+        zoom(1);
         players(Marks.EDGE);
         points(Marks.EDGE);
         place(0, 0);

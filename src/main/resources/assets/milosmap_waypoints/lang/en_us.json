@@ -2,6 +2,7 @@
   "milosmap_waypoints.lifetime.left": "Auto-delete: in %s h",
   "milosmap_waypoints.title": "Waypoints",
   "milosmap_waypoints.shown": "Show waypoints on the map (all sets)",
+  "milosmap_waypoints.pictures": "Show picture icons on the map",
   "milosmap_waypoints.not_connected": "Waypoints are there once you are connected to the map server (sharing on).",
   "milosmap_waypoints.no_xaero": "This needs Xaero's Minimap.",
   "milosmap_waypoints.fetch": "Get this set into Xaero",

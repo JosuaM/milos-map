@@ -42,7 +42,7 @@ import java.util.function.Supplier;
 public final class Sender implements AutoCloseable {
     public enum State {
         CONNECTING, CONNECTED, UNREACHABLE, WRONG_ADDRESS, WRONG_KEY,
-        NO_CERTIFICATE, CERTIFICATE_EXPIRED, CERTIFICATE_NOT_MOJANG, CERTIFICATE_SIGNATURE, CERTIFICATE_REFUSED, BANNED,
+        NO_CERTIFICATE, CERTIFICATE_EXPIRED, CERTIFICATE_NOT_MOJANG, CERTIFICATE_SIGNATURE, CERTIFICATE_REFUSED, BANNED, NOT_ORIGINAL,
         MOD_TOO_OLD, SERVER_TOO_OLD, PROTOCOL, TOO_MANY, WRONG_WORLD, AREAS_CHANGED, MAP_FULL, REFUSED_DATA, STOPPED
     }
 
@@ -521,6 +521,7 @@ public final class Sender implements AutoCloseable {
             where.addProperty("kennung", world);
             if (ip != null) where.addProperty("ip", ip);
             answer.add("welt", where);
+            Original.add(answer, random);
             boolean shown = positions;
             if (speaking >= 4) answer.addProperty("positionen", shown);
             say(socket, answer.toString());
@@ -790,7 +791,11 @@ public final class Sender implements AutoCloseable {
                 return new Later(State.TOO_MANY, detail);
             }
             case 4006 -> throw new Final(State.WRONG_WORLD, detail);
-            case 1012 -> throw new Final(State.AREAS_CHANGED, detail);
+            case 1012 -> {
+                // Der Server kann die Original-Fassungen gerade nicht prüfen: mit Pause noch einmal, sonst liefe es im Kreis.
+                if (reason.startsWith("Originale")) return new Later(State.CONNECTING, detail);
+                throw new Final(State.AREAS_CHANGED, detail);
+            }
             case 4000 -> throw new Final(State.PROTOCOL, detail);
             case 4005 -> throw new Final(reason.endsWith("server") ? State.SERVER_TOO_OLD : State.MOD_TOO_OLD, detail);
             default -> {
@@ -804,6 +809,7 @@ public final class Sender implements AutoCloseable {
         if (reason.endsWith("mojang")) return State.CERTIFICATE_NOT_MOJANG;
         if (reason.endsWith("unterschrift")) return State.CERTIFICATE_SIGNATURE;
         if (reason.endsWith("gesperrt")) return State.BANNED;
+        if (reason.endsWith("original")) return State.NOT_ORIGINAL;
         return State.CERTIFICATE_REFUSED;
     }
 

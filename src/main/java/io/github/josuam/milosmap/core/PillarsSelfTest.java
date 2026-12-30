@@ -257,12 +257,22 @@ public final class PillarsSelfTest {
         Run[] both = Pillars.merge(new Run[] {new Run(70, 1, stone.kind(), Pillars.UP, Pillars.UNTINTED)}, deep);
         require(Pillars.cut(both, 5) == Cut.OPEN && Pillars.cut(both, -5) == Cut.BLOCK && Pillars.cut(both, 40) == Cut.ROCK && Pillars.cut(both, -9) == Cut.ROCK, "cut above a xaero floor");
 
-        // Ein gesehener Raum (mit Decke) bleibt, wie er ist; auf anderen Höhen kommt Xaeros Boden dazu.
+        // Ein gesehener Raum (mit Decke) bleibt, wie er ist; in den Säulen daneben kommt Xaeros Boden dazu.
         Run[][] seen = new Run[256][];
         java.util.Arrays.fill(seen, Pillars.NONE);
         seen[0] = new Run[] {new Run(4, 1, stone.kind(), Pillars.DOWN, Pillars.UNTINTED), new Run(-3, 1, stone.kind(), Pillars.UP, Pillars.UNTINTED)};
         Chunk room = new Chunk(seen), with = XaeroCaves.add(room, null, got);
-        require(column(with, 5, 5).length == 0 && column(with, 0, 0).length == 2 && column(with, 1, 1)[0].top() == 30, "what was seen goes first");
+        require(column(with, 5, 5)[0].top() == -5 && column(with, 0, 0).length == 2 && column(with, 1, 1)[0].top() == 30, "what was seen goes first, column by column");
+        Run[][] stale = new Run[256][];
+        java.util.Arrays.fill(stale, Pillars.NONE);
+        stale[0] = new Run[] {new Run(1, 1, stone.kind(), Pillars.UP, Pillars.UNTINTED)};
+        require(XaeroCaves.add(room, null, new Chunk(stale)) == room, "nothing in the air of a seen room");
+        // Ein Dach drei Blöcke über dem Boden ist nicht derselbe Boden.
+        stale[0] = new Run[] {new Run(30, 1, stone.kind(), Pillars.UP, Pillars.UNTINTED)};
+        Run[][] roof = new Run[256][];
+        java.util.Arrays.fill(roof, Pillars.NONE);
+        roof[0] = new Run[] {new Run(34, 1, stone.kind(), Pillars.UP, Pillars.UNTINTED)};
+        require(column(XaeroCaves.add(null, new Chunk(roof), new Chunk(stale)), 0, 0).length == 1, "a floor below a roof");
         require(XaeroCaves.add(got, null, got) == got, "nothing new");
 
         // Der Kartenserver kennt dort den Raum: Erst holen, dann geht nur zusammen hinaus, was ihm fehlt.
@@ -276,7 +286,7 @@ public final class PillarsSelfTest {
         pillars.fetched("", "overworld", 0, 0, "3.7", answer.array());
         require(pillars.settled("overworld", 0, 0), "the area is there");
         Chunk sent = Pillars.decode(pillars.unsent("overworld", 0, 0, true));
-        require(java.util.Arrays.equals(column(sent, 0, 0), seen[0]) && column(sent, 5, 5).length == 0 && column(sent, 1, 1)[0].top() == 30, "nobody's view is overwritten");
+        require(java.util.Arrays.equals(column(sent, 0, 0), seen[0]) && column(sent, 5, 5)[0].top() == -5 && column(sent, 1, 1)[0].top() == 30, "nobody's view is overwritten");
         // Ohne etwas von innen dort geht es gleich hinaus; selbst Gesehenes wartet nie.
         pillars.putImported("overworld", 9, 9, Pillars.encode(got));
         pillars.versions(Map.of("overworld/1_1", "4.0"), false, true);

@@ -106,6 +106,9 @@ final class SaeulenScene {
         ctx.runOnClient(mc -> { Settings.selection = null; MinimapSettings.grid(false); });
         world.getServer().runCommand("time set 18000");
         shot(ctx, "saeulen-nacht", 16 / scale, x + 4, z - 12);
+        // Verschoben: Der Schein der Lichter muss an seinem Block bleiben.
+        shot(ctx, "saeulen-nacht-links", 16 / scale, x - 2, z - 15);
+        shot(ctx, "saeulen-nacht-rechts", 16 / scale, x + 14, z - 15);
         ctx.setScreen(() -> null);
         ctx.runOnClient(mc -> {
             MinimapSettings.reset();

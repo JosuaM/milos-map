@@ -43,8 +43,8 @@ public final class MinimapFeature implements Feature {
     @Override
     public void tick(Minecraft mc) {
         while (toggle.consumeClick()) MinimapSettings.on(!MinimapSettings.on());
-        while (closer.consumeClick()) MinimapSettings.zoomStep(MinimapSettings.zoomStep() + 1);
-        while (farther.consumeClick()) MinimapSettings.zoomStep(MinimapSettings.zoomStep() - 1);
+        while (closer.consumeClick()) MinimapSettings.zoomKey(1);
+        while (farther.consumeClick()) MinimapSettings.zoomKey(-1);
         MinimapRenderer.enlarged = mc.gui.screen() == null && enlarge.isDown();
         if (openSettings) {
             openSettings = false;

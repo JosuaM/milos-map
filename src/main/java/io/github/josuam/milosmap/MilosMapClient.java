@@ -680,15 +680,22 @@ public final class MilosMapClient implements ClientModInitializer {
         Biomes.save();
     }
 
-    /** Wer vor dieser Fassung importiert hat, bekommt die Biome still nachgereicht. */
-    public static void catchUpXaeroBiomes(MapStore s) {
-        if (s != store || !XaeroImport.biomesMissing(s)) return;
+    /** Wer früher importiert hat, bekommt still nachgereicht, was es damals nicht oder nicht ganz gab: Biome und Höhenschichten. */
+    public static void catchUpXaero(MapStore s) {
+        if (s != store) return;
+        boolean biomes = XaeroImport.biomesMissing(s);
+        boolean heights = XaeroCaves.missing(s) && XaeroTables.ready(s) && !ServerRules.caveBlocked(false);
+        if (!biomes && !heights) return;
         Path profiles = xaeroProfiles();
-        Thread.ofPlatform().daemon().priority(Thread.MIN_PRIORITY).name("milosmap-xaero-biomes").start(() -> {
+        Thread.ofPlatform().daemon().priority(Thread.MIN_PRIORITY).name("milosmap-xaero-nachholen").start(() -> {
             try {
-                takeXaeroBiomes(s, profiles, () -> store != s);
+                if (biomes) takeXaeroBiomes(s, profiles, () -> store != s);
+                if (heights && XaeroCaves.run(s, profiles, Settings.xaeroMap, PillarWatcher::cells, new XaeroImport.Listener() {
+                    @Override public void report(int done, int total, String text) {}
+                    @Override public boolean cancelled() { return store != s || ServerRules.caveBlocked(false); }
+                }) > 0) Minecraft.getInstance().execute(PillarWatcher::imported);
             } catch (IOException | RuntimeException e) {
-                LOG.warn("Could not take the biomes from Xaero", e);
+                LOG.warn("Could not take the rest from Xaero", e);
             }
         });
     }

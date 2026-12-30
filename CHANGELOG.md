@@ -1,5 +1,18 @@
 # Änderungen
 
+## 0.59.0
+**Großes Update**
+
+- Neu: „Spawn-Licht“ in den Karteneinstellungen zeigt rot, wo im Dunkeln Monster erscheinen können (nicht im Nether).
+- Der Zoom der Minimap ist stufenlos.
+- Die Zeilen unter der Minimap lassen sich größer und kleiner stellen, auch ohne Kasten.
+- Die Bildersymbole auf der Karte sind ein schlichter Fotoapparat und lassen sich bei den Wegpunkten ausblenden.
+- Weit herausgezoomt behalten Blöcke ihre Körnung, die 3D-Ansicht ist schärfer.
+- Gebietsrahmen erscheinen erst, wenn das Gebiet ins Bild passt, und zittern nicht mehr.
+- Der Xaero-Import übernimmt auch die Böden in Häusern. Wer schon importiert hat, bekommt sie von selbst nachgereicht.
+- Geschlossene Zauntore stehen auf der 3D-Karte nicht mehr offen.
+- Gemeinschaftskarten können so eingestellt werden, dass nur die unveränderte Original-Mod senden darf.
+
 ## 0.58.0
 **Großes Update**
 

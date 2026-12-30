@@ -14,12 +14,10 @@ import io.github.josuam.milosmap.GuiStyle;
 import io.github.josuam.milosmap.Icons;
 import io.github.josuam.milosmap.MilosMapClient;
 import io.github.josuam.milosmap.PictureViewScreen;
-import io.github.josuam.milosmap.Quads;
 import io.github.josuam.milosmap.Settings;
 import io.github.josuam.milosmap.SidePanel;
 import io.github.josuam.milosmap.commands.Cmd;
 import io.github.josuam.milosmap.core.MapStore;
-import io.github.josuam.milosmap.drawing.DrawingFeature;
 import io.github.josuam.milosmap.feature.Feature;
 import io.github.josuam.milosmap.feature.MapMenu;
 import io.github.josuam.milosmap.feature.MapPoint;
@@ -305,7 +303,7 @@ public final class PhotoFeature implements Feature {
     private static List<Mark> marks(MapView view) {
         String dimension = Points.dimensionOf(view.layer());
         List<Mark> marks = new ArrayList<>();
-        if (dimension == null) return marks;
+        if (dimension == null || !marksShown()) return marks;
         Set<String> markers = Waypoints.keys(dimension);
         Set<String> onServer = new HashSet<>();
         Integer world = Members.world();
@@ -326,6 +324,15 @@ public final class PhotoFeature implements Feature {
         return marks;
     }
 
+    /** Die Bildersymbole auf der Karte; abschalten lassen sie sich im Feld der Wegpunkte. */
+    public static boolean marksShown() {
+        return !"off".equals(Settings.option("photos.marks", "on"));
+    }
+
+    public static void toggleMarks() {
+        Settings.setOption("photos.marks", marksShown() ? "off" : null);
+    }
+
     private static Mark at(List<Mark> marks, MapView view, double x, double y) {
         for (Mark m : marks) {
             double[] at = view.place(m.x + 0.5, m.z + 0.5);
@@ -343,15 +350,10 @@ public final class PhotoFeature implements Feature {
             int x = (int) Math.round(at[0]), y = (int) Math.round(at[1]);
             if (x < -20 || y < -20 || x > view.width() + 20 || y > view.height() + 20) continue;
             boolean marked = hovered != null && m.picture.equals(hovered.picture);
-            int rim = marked ? GuiStyle.WHITE : m.object == null ? 0xFF9FB0C0 : GuiStyle.ACCENT;
-            // Die Blickrichtung als kurzer Zeiger.
-            double angle = Math.toRadians(m.yaw);
-            Quads frame = Quads.within(g, x - 16, y - 16, 32, 32);
-            DrawingFeature.segment(frame, view, new double[] {x, y}, new double[] {x - Math.sin(angle) * 13, y + Math.cos(angle) * 13}, 2, rim);
-            frame.rect(x - 7, y - 7, x + 7, y + 7, rim);
-            frame.rect(x - 6, y - 6, x + 6, y + 6, 0xFF202020);
-            frame.draw(g);
-            Icons.draw(g, "image", x - 6, y - 6);
+            int color = marked ? GuiStyle.WHITE : m.object == null ? 0xFFD5DEE6 : GuiStyle.ACCENT;
+            // Nur der Fotoapparat, ohne Kasten; der Schatten hält ihn auf hellem Gelände lesbar.
+            Icons.draw(g, "camera", x - 5, y - 5, 0xFF101010);
+            Icons.draw(g, "camera", x - 6, y - 6, color);
         }
     }
 

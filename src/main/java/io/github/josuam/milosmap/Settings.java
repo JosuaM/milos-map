@@ -80,6 +80,11 @@ public final class Settings {
 
     public static void relief(boolean on) { setOption("relief", on ? null : "off"); }
 
+    /** Ob die Karte rot zeigt, wo Monster erscheinen können (kein Blocklicht). */
+    public static boolean spawnLight() { return "on".equals(option("spawn_light", "off")); }
+
+    public static void spawnLight(boolean on) { if (on != spawnLight()) setOption("spawn_light", on ? "on" : null); }
+
     /** Der Höhenregler ist an deiner Höhe eingerastet. */
     public static boolean followHeight() { return "on".equals(option("height.follow", "off")); }
 

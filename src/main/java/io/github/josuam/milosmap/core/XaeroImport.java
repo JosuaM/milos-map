@@ -170,9 +170,14 @@ public final class XaeroImport {
 
     private static final String BIOMES_DONE = "xaero-biome.txt";
 
+    /** Ob in diese Karte schon einmal aus Xaero übernommen wurde. */
+    static boolean imported(MapStore store) {
+        return Files.exists(store.root().resolve(DONE));
+    }
+
     /** Ob es zu diesem Import noch keine Biome gibt: er stammt aus einer Fassung, die sie nicht übernommen hat. */
     public static boolean biomesMissing(MapStore store) {
-        return Files.exists(store.root().resolve(DONE)) && !Files.exists(store.root().resolve(BIOMES_DONE));
+        return imported(store) && !Files.exists(store.root().resolve(BIOMES_DONE));
     }
 
     /**

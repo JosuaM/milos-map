@@ -685,7 +685,8 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
             }
         }
 
-        boolean raised = Settings.reliefShown(pixels, Minecraft.getInstance().getWindow().getHeight());
+        // Die Licht-Anzeige liegt flach auf den Blöcken: Solange sie an ist, bleibt die Karte flach.
+        boolean raised = !Settings.spawnLight() && Settings.reliefShown(pixels, Minecraft.getInstance().getWindow().getHeight());
         if (!raised) {
             CAMERA.reset();
             coarse += drawPieces(g, store, dimension, left, right, topEdge, bottomEdge, pixels);
@@ -698,8 +699,10 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
         float dark = clock == null ? 0 : DayNightFeature.darkness(clock);
         int shade = Math.round(dark * 255), tone = 0xFF000000 | shade * 0x010101;
         boolean lamps = shade > 0 && pixels >= 0.25 && Settings.lightingOn();
+        // Erst ab einem halben Bildpunkt je Block: Weiter draußen wären es hunderte Bilder und nur noch Rauschen.
+        boolean spawns = Settings.spawnLight() && pixels >= 0.5 && !Names.dimensionOf(dimension).equals("minecraft_the_nether");
+        if (lamps || spawns) NightVeil.newFrame();
         if (lamps) {
-            NightVeil.newFrame();
             for (int rz = (int) Math.floor(topEdge / Region.SIZE); rz * (double) Region.SIZE <= bottomEdge; rz++) {
                 for (int rx = (int) Math.floor(left / Region.SIZE); rx * (double) Region.SIZE <= right; rx++) {
                     int x0 = rx * Region.SIZE - anchorX, z0 = rz * Region.SIZE - anchorZ;
@@ -707,6 +710,12 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
                     if (veil != null) Compat.darken(g, veil, x0, z0, Region.SIZE, Region.SIZE, NightVeil.SIDE, NightVeil.SIDE, tone);
                     else Compat.darken(g, NightVeil.plain(), x0, z0, Region.SIZE, Region.SIZE, 1, 1, tone);
                 }
+            }
+        }
+        if (spawns) {
+            for (int[] r : shown) {
+                Identifier mark = NightVeil.spawn(store, dimension, r[0], r[1]);
+                if (mark != null) Compat.blit(g, mark, r[0] * Region.SIZE - anchorX, r[1] * Region.SIZE - anchorZ, Region.SIZE, Region.SIZE, Region.SIZE, Region.SIZE);
             }
         }
         g.pose().popMatrix();
@@ -1144,26 +1153,42 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
         return "on".equals(Settings.option("areas.frames", "off"));
     }
 
-    /** The areas the server takes blocks from: a green frame and, when there is room, their name. */
+    /**
+     * The areas the server takes blocks from: a green frame and, when there is room, their name. Erst sichtbar, wenn so weit herausgezoomt
+     * ist, dass das Gebiet ungefähr ins Bild passt; nah dran wären es nur eine einzelne Linie und ein Name, der am Rand klebt.
+     */
     private void drawLiveAreas(GuiGraphicsExtractor g, String layer) {
         Worlds.World world = liveWorld;
         if (world == null || !areaFrames()) return;
+        double fine = Minecraft.getInstance().getWindow().getGuiScale();
         for (Worlds.Area area : world.areas()) {
             if (!areaOnLayer(area, layer) || nested(area, world.areas())) continue;
-            int sx0 = (int) Math.round(blockToScreenX(Math.min(area.x1(), area.x2())));
-            int sx1 = (int) Math.round(blockToScreenX(Math.max(area.x1(), area.x2()) + 1));
-            int sz0 = (int) Math.round(blockToScreenZ(Math.min(area.z1(), area.z2())));
-            int sz1 = (int) Math.round(blockToScreenZ(Math.max(area.z1(), area.z2()) + 1));
-            frame(g, area.x1(), area.z1(), area.x2(), area.z2(), 0xFF40E090);
-            if (!area.name().isEmpty() && sx1 - sx0 > font.width(area.name()) + 8 && sz1 - sz0 > 14) {
-                int w = font.width(area.name()) + 6;
-                // Liegt die Ecke außerhalb des Bildes, rückt der Name an den sichtbaren Rand: eine einzelne grüne Linie erklärt sich so selbst.
-                int x = Math.max(sx0 + 2, Math.min(sx1 - w - 2, 4)), y = Math.max(sz0 + 2, Math.min(sz1 - 13, 34));
-                g.fill(x, y, x + w, y + 11, 0xC0000000);
-                g.text(font, area.name(), x + 3, y + 2, 0xFF80E090);
+            int left = Math.min(area.x1(), area.x2()), top = Math.min(area.z1(), area.z2());
+            double wide = (Math.abs(area.x2() - area.x1()) + 1) * zoom, high = (Math.abs(area.z2() - area.z1()) + 1) * zoom;
+            if (wide > width * AREA_FITS || high > height * AREA_FITS) continue;
+            // Auf Bildschirmpunkte genau und mit dem Bruchteil der Karte: Auf ganze Oberflächenpunkte gerundet zitterte der Rahmen beim Ziehen.
+            g.pose().pushMatrix();
+            g.pose().translate(shiftX(), shiftZ());
+            if (CAMERA.tilt() > 0) {
+                frame(g, area.x1(), area.z1(), area.x2(), area.z2(), 0xFF40E090);
+            } else {
+                g.pose().translate((float) (Math.round(blockToScreenX(left) * fine) / fine), (float) (Math.round(blockToScreenZ(top) * fine) / fine));
+                g.outline(0, 0, Math.max(1, (int) Math.round(wide)), Math.max(1, (int) Math.round(high)), 0xFF40E090);
+            }
+            g.pose().popMatrix();
+            if (!area.name().isEmpty() && wide > font.width(area.name()) + 8 && high > 14) {
+                double[] corner = place(left, top);
+                g.pose().pushMatrix();
+                g.pose().translate((float) (Math.round((corner[0] + shiftX()) * fine) / fine), (float) (Math.round((corner[1] + shiftZ()) * fine) / fine));
+                g.fill(2, 2, font.width(area.name()) + 8, 13, 0xC0000000);
+                g.text(font, area.name(), 5, 4, 0xFF80E090);
+                g.pose().popMatrix();
             }
         }
     }
+
+    /** So viel größer als das Bild darf ein Gebiet sein, damit sein Rahmen gezeigt wird. */
+    private static final double AREA_FITS = 1.25;
 
     /**
      * Ein Gebiet, das ganz in einem gleichnamigen derselben Dimension liegt (etwa mit eigener Höhe von der Verwaltungsseite),

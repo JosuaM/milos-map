@@ -24,7 +24,7 @@ public final class XaeroOffer implements Feature {
 
     private int sinceResume;
     private MapStore seen;
-    private boolean biomes;
+    private boolean caughtUp;
     private int waited;
     private int ticks;
     private CompletableFuture<Boolean> search;
@@ -43,15 +43,15 @@ public final class XaeroOffer implements Feature {
         }
         if (store != seen) {
             seen = store;
-            biomes = false;
+            caughtUp = false;
             waited = 0;
             ticks = 0;
             search = null;
         }
-        // Einmal je Besuch, sobald die Karte steht: ein früherer Import ohne Biome.
-        if (store != null && !biomes && mc.player != null && ++waited >= WAIT && !MilosMapClient.rendering) {
-            biomes = true;
-            MilosMapClient.catchUpXaeroBiomes(store);
+        // Einmal je Besuch, sobald die Karte steht: ein früherer Import ohne Biome oder Höhenschichten.
+        if (store != null && !caughtUp && mc.player != null && ++waited >= WAIT && !MilosMapClient.rendering) {
+            caughtUp = true;
+            MilosMapClient.catchUpXaero(store);
         }
         if (store == null || mc.player == null || !Settings.view || Settings.option(key(store), null) != null) return;
         if (++ticks == WAIT) {

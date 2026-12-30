@@ -143,6 +143,8 @@ public final class SettingsPanel extends PanelTab {
                         () -> Settings.setOption("biome_names", BiomeLayer.names() ? null : "on"));
                 panel.toggle("biome_borders", "milos_map.panel.biome_borders", BiomeLayer::borders,
                         () -> Settings.setOption("biome_borders", BiomeLayer.borders() ? null : "on"));
+                panel.toggle("spawn_light", "milos_map.panel.spawn_light", Settings::spawnLight, () -> Settings.spawnLight(!Settings.spawnLight()),
+                        "milos_map.panel.spawn_light_tip");
                 panel.toggle("age", "milos_map.panel.age", () -> Settings.ageView, () -> { Settings.ageView = !Settings.ageView; Settings.save(); });
                 panel.toggle("seen", "milos_map.panel.seen", Settings::seenShown,
                         () -> Settings.setOption("seen", Settings.seenShown() ? null : "on"));

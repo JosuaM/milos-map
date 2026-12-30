@@ -1,5 +1,6 @@
 package io.github.josuam.milosmap.waypoints;
 
+import io.github.josuam.milosmap.photos.PhotoFeature;
 import io.github.josuam.milosmap.MapBridge;
 import com.google.gson.JsonParseException;
 import com.google.gson.Gson;
@@ -222,6 +223,10 @@ public final class WaypointPanel extends PanelTab {
         panel.divider();
         panel.toggle("wp_shown", "milosmap_waypoints.shown", Waypoints::shown, () -> {
             Settings.setOption("waypoints", Waypoints.shown() ? "off" : null);
+            panel.rebuild();
+        });
+        panel.toggle("wp_pictures", "milosmap_waypoints.pictures", PhotoFeature::marksShown, () -> {
+            PhotoFeature.toggleMarks();
             panel.rebuild();
         });
         if (!Places.homes(Members.objects().of("waypoint")).isEmpty()) {

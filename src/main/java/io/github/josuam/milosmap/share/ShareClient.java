@@ -8,6 +8,7 @@ import io.github.josuam.milosmap.share.core.Backlog;
 import io.github.josuam.milosmap.share.core.Identity;
 import io.github.josuam.milosmap.share.core.Line;
 import io.github.josuam.milosmap.share.core.Maps;
+import io.github.josuam.milosmap.share.core.Original;
 import io.github.josuam.milosmap.share.core.Outbox;
 import io.github.josuam.milosmap.share.core.Reconciler;
 import io.github.josuam.milosmap.share.core.Release;
@@ -41,6 +42,7 @@ import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.loader.api.FabricLoader;
+import net.fabricmc.loader.api.metadata.ModOrigin;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -222,6 +224,10 @@ public final class ShareClient {
     }
 
     public static void init() {
+        FabricLoader.getInstance().getModContainer(MilosMapClient.MOD_ID).ifPresent(mod -> {
+            var files = mod.getOrigin().getKind() == ModOrigin.Kind.PATH ? mod.getOrigin().getPaths() : java.util.List.<Path>of();
+            Original.use(files.size() == 1 ? files.get(0) : null, mod.getMetadata().getVersion().getFriendlyString());
+        });
         ShareConfig.load();
         loadRemote();
         MapSync.register();

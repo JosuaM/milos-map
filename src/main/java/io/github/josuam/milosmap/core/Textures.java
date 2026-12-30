@@ -22,6 +22,7 @@ public final class Textures {
     /** Several drawing threads read at the same time; entries that get computed twice are harmless. */
     private final Map<String, Image> raw = new ConcurrentHashMap<>();
     private final Map<Long, int[]> scaled = new ConcurrentHashMap<>();
+    private final Map<Long, int[]> grainy = new ConcurrentHashMap<>();
 
     public Textures(MapStore store) { this.store = store; }
 
@@ -126,6 +127,31 @@ public final class Textures {
         }
         int[] previous = scaled.putIfAbsent(key, fresh);
         return previous != null ? previous : fresh;
+    }
+
+    /**
+     * Wie {@link #scaled}, aber für die herausgezoomte Karte: gemittelt und zum Teil ein einzelner Bildpunkt des Originals. Nur gemittelt
+     * wird jede Textur zur glatten Fläche; so behält sie ihre Körnung. Gilt nur für deckende Punkte, Durchsichtiges bleibt das Mittel.
+     */
+    int[] grainy(int paletteId, int s) {
+        if (s >= 16) return scaled(paletteId, s);
+        long key = ((long) paletteId << 16) | s;
+        int[] existing = grainy.get(key);
+        if (existing != null) return existing;
+        int[] mean = scaled(paletteId, s), full = scaled(paletteId, 16), out = mean.clone();
+        int step = 16 / s, share = s >= 4 ? 128 : 64; // von 256; bei zwei Punkten je Block halb so viel, sonst rauscht es
+        for (int y = 0; y < s; y++) {
+            for (int x = 0; x < s; x++) {
+                int i = y * s + x, a = mean[i], b = full[(y * step + step / 2) * 16 + x * step + step / 2];
+                if ((a >>> 24) < 255 || (b >>> 24) < 255) continue;
+                int even = (a & 0xFF00FF) * (256 - share) + (b & 0xFF00FF) * share >>> 8 & 0xFF00FF;
+                int green = (a & 0x00FF00) * (256 - share) + (b & 0x00FF00) * share >>> 8 & 0x00FF00;
+                out[i] = 0xFF000000 | even | green;
+            }
+        }
+        // Eine gerade nicht lesbare Textur (nur ihre Durchschnittsfarbe) wird nicht festgehalten.
+        if (scaled.containsKey(key)) grainy.put(key, out);
+        return out;
     }
 
     private int[] computeScaled(int paletteId, int s, boolean plain) throws IOException {

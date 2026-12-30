@@ -49,13 +49,18 @@ final class NightVeil {
     }
 
     /** Das Bild des Schleiers dieser Kachel, oder {@code null}: dort leuchtet nichts (oder es wird noch gerechnet). */
-    static Identifier get(MapStore store, String dimension, int rx, int rz) {
+    static Identifier get(MapStore store, String dimension, int rx, int rz) { return get(store, dimension, rx, rz, false); }
+
+    /** Die Markierung, wo Monster erscheinen können ({@link Glow#spawn}); {@code null}: nirgends oder noch nicht gerechnet. */
+    static Identifier spawn(MapStore store, String dimension, int rx, int rz) { return get(store, dimension, rx, rz, true); }
+
+    private static Identifier get(MapStore store, String dimension, int rx, int rz, boolean spawn) {
         if (store != lastStore) {
             clear();
             lastStore = store;
         }
         for (Runnable upload; (upload = UPLOADS.poll()) != null; ) upload.run();
-        String key = dimension + "/" + rx + "/" + rz;
+        String key = dimension + "/" + rx + "/" + rz + (spawn ? "/spawn" : "");
         Entry e = ENTRIES.computeIfAbsent(key, k -> new Entry());
         e.used = ++clock;
         long all = Region.changes();
@@ -79,7 +84,7 @@ final class NightVeil {
                     if (asked != generation) return;
                     int[] veil = null;
                     try {
-                        veil = Glow.veil(Glow.of(store, dimension), x, z, SIDE, Region.SIZE / SIDE);
+                        veil = spawn ? Glow.spawn(store, dimension, rx, rz) : Glow.veil(Glow.of(store, dimension), x, z, SIDE, Region.SIZE / SIDE);
                     } catch (RuntimeException ex) {
                         MilosMapClient.LOG.warn("Could not compute the night lights", ex);
                     }
@@ -96,8 +101,10 @@ final class NightVeil {
                         } else if (e.image != null) {
                             e.image.update(image);
                         } else {
-                            String name = "night/" + MapStore.folderName(dimension).toLowerCase(Locale.ROOT) + "_" + rx + "_" + rz;
-                            e.image = GpuImage.smooth(Identifier.fromNamespaceAndPath(MilosMapClient.MOD_ID, name), MilosMapClient.MOD_ID + " " + name, SIDE, SIDE, image);
+                            String name = (spawn ? "spawn/" : "night/") + MapStore.folderName(dimension).toLowerCase(Locale.ROOT) + "_" + rx + "_" + rz;
+                            Identifier id = Identifier.fromNamespaceAndPath(MilosMapClient.MOD_ID, name);
+                            e.image = spawn ? new GpuImage(id, MilosMapClient.MOD_ID + " " + name, Region.SIZE, Region.SIZE, image)
+                                    : GpuImage.smooth(id, MilosMapClient.MOD_ID + " " + name, SIDE, SIDE, image);
                         }
                     });
                 });
