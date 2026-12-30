@@ -78,6 +78,29 @@ public final class MobIcons {
     private MobIcons() {}
 
     /** Zeichnet die Kreatur um {@code (0, 0)}, {@code size} Punkte groß, ohne Rahmen; als Punkt in der Farbe ihrer Art. */
+    /** Ab so vielen Blöcken Höhenunterschied steht ein Pfeil an der Kreatur. */
+    public static final int LEVEL_APART = 3;
+
+    /** -1: tiefer als du, 1: höher, 0: etwa auf deiner Höhe (oder ausgeschaltet). Gezeichnet um die Mitte der Kreatur. */
+    public static int level(GuiGraphicsExtractor g, Radar.Spot spot, int size) {
+        var player = Minecraft.getInstance().player;
+        if (player == null || !RadarSettings.levels()) return 0;
+        double apart = spot.entity().getY() - player.getY();
+        if (Math.abs(apart) < LEVEL_APART) return 0;
+        boolean up = apart > 0;
+        // Ein kleines Dreieck rechts neben dem Kopf: oben rechts nach oben, unten rechts nach unten.
+        int x = size / 2 + 3, y = up ? -3 : 0;
+        for (int row = 0; row < 3; row++) {
+            int half = up ? row : 2 - row;
+            g.fill(x - half - 1, y + row - (row == 0 && up ? 1 : 0), x + half + 2, y + row + 1 + (row == 2 && !up ? 1 : 0), 0xFF101010);
+        }
+        for (int row = 0; row < 3; row++) {
+            int half = up ? row : 2 - row;
+            g.fill(x - half, y + row, x + half + 1, y + row + 1, up ? 0xFFFFD060 : 0xFF80C8FF);
+        }
+        return up ? 1 : -1;
+    }
+
     public static void draw(GuiGraphicsExtractor g, Radar.Spot spot, int size) {
         Icon icon = RadarSettings.heads() && spot.kind() != RadarSettings.Kind.ITEMS ? of(spot.entity()) : NONE;
         g.pose().pushMatrix();

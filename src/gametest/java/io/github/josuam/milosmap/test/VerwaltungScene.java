@@ -6,7 +6,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.mojang.blaze3d.platform.InputConstants;
 import io.github.josuam.milosmap.MilosMapClient;
-import io.github.josuam.milosmap.MapScreen;
+import io.github.josuam.milosmap.mapscreen.MapScreen;
 import io.github.josuam.milosmap.Settings;
 import io.github.josuam.milosmap.share.Members;
 import io.github.josuam.milosmap.share.ShareClient;

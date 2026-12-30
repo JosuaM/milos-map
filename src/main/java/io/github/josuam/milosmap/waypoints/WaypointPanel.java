@@ -1,23 +1,25 @@
 package io.github.josuam.milosmap.waypoints;
 
+import io.github.josuam.milosmap.panel.CoordinateBoxes;
+import io.github.josuam.milosmap.mapscreen.MapScreen;
 import io.github.josuam.milosmap.photos.PhotoFeature;
 import io.github.josuam.milosmap.MapBridge;
 import com.google.gson.JsonParseException;
 import com.google.gson.Gson;
 import io.github.josuam.milosmap.Keep;
-import static io.github.josuam.milosmap.SidePanel.INNER;
-import static io.github.josuam.milosmap.SidePanel.PAD;
-import static io.github.josuam.milosmap.SidePanel.ROW;
-import static io.github.josuam.milosmap.SidePanel.GAP;
+import static io.github.josuam.milosmap.mapscreen.SidePanel.INNER;
+import static io.github.josuam.milosmap.mapscreen.SidePanel.PAD;
+import static io.github.josuam.milosmap.mapscreen.SidePanel.ROW;
+import static io.github.josuam.milosmap.mapscreen.SidePanel.GAP;
 
 import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
-import io.github.josuam.milosmap.GuiStyle;
-import io.github.josuam.milosmap.Icons;
+import io.github.josuam.milosmap.mapscreen.GuiStyle;
+import io.github.josuam.milosmap.mapscreen.Icons;
 import io.github.josuam.milosmap.MilosMapClient;
 import io.github.josuam.milosmap.ServerRules;
 import io.github.josuam.milosmap.Settings;
-import io.github.josuam.milosmap.SidePanel;
+import io.github.josuam.milosmap.mapscreen.SidePanel;
 import io.github.josuam.milosmap.feature.MapView;
 import io.github.josuam.milosmap.feature.PanelTab;
 import io.github.josuam.milosmap.feature.Text;
@@ -30,6 +32,7 @@ import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.network.chat.Component;
 
 /**
@@ -60,6 +63,27 @@ public final class WaypointPanel extends PanelTab {
     private static String key(Form form) {
         if (form.spot == null) return "wp.new";
         return "wp.edit." + (form.spot.server() != null ? form.spot.server().id() : form.dimension + ":" + form.spot.x() + ":" + form.spot.z());
+    }
+
+    /** Ein Entwurf, der einen Absturz, eine Trennung oder Schaden überstanden hat. */
+    record Ghost(String dimension, int fromX, int fromZ, String title, int x, int z) {}
+
+    private static String ghostText = "";
+    private static Ghost ghost;
+
+    static Ghost ghost() {
+        String stored = Keep.get("wp.new");
+        if (stored.equals(ghostText)) return ghost;
+        ghostText = stored;
+        ghost = null;
+        try {
+            Typed typed = new Gson().fromJson(stored, Typed.class);
+            if (typed != null) ghost = new Ghost(typed.dimension(), typed.fromX(), typed.fromZ(), typed.title(), Integer.parseInt(typed.x().trim()),
+                    Integer.parseInt(typed.z().trim()));
+        } catch (JsonParseException | NumberFormatException | NullPointerException e) {
+            ghost = null;
+        }
+        return ghost;
     }
 
     private void keep() {
@@ -133,7 +157,11 @@ public final class WaypointPanel extends PanelTab {
 
     @Override
     public void leave(SidePanel panel) {
-        keep();
+        if (form != null && Minecraft.getInstance().level != null && !(panel.screen() instanceof MapScreen map && map.interrupted())) {
+            Keep.put(key(form), "");
+        } else {
+            keep();
+        }
         form = null;
         history = false;
         people = false;
@@ -325,11 +353,13 @@ public final class WaypointPanel extends PanelTab {
         if (points.isEmpty()) panel.note(SidePanel.text("milosmap_waypoints.empty"));
         for (OwnPoints.Own point : points) {
             Waypoints.Spot spot = spotOf(point);
-            row(panel, spot, point.dimension(), point.dimension().equals(shownDimension(panel)), 1);
-            panel.icon("wp_edit_" + point.name(), PAD + INNER - 20, "edit", "milosmap_waypoints.menu.edit", () -> {
+            row(panel, spot, point.dimension(), point.dimension().equals(shownDimension(panel)), 2);
+            panel.icon("wp_edit_" + point.name(), PAD + INNER - 43, "edit", "milosmap_waypoints.menu.edit", () -> {
                 edit(new Waypoints.Edit(spot, point.dimension(), point.x(), point.z()));
                 panel.rebuild();
             });
+            panel.icon("wp_delete_" + point.name(), PAD + INNER - 20, "delete", "milosmap_waypoints.menu.delete",
+                    () -> Waypoints.delete(spot, panel.screen()));
             panel.gap(ROW + GAP);
         }
         keyToggle(panel, id);
@@ -667,15 +697,20 @@ public final class WaypointPanel extends PanelTab {
         panel.heading("milosmap_waypoints.dim." + form.dimension);
         panel.textBox("milosmap_waypoints.name", form.title, 80, value -> form.title = value);
         int third = (INNER - 2 * GAP) / 3;
-        panel.field(panel.box("milosmap_waypoints.x", form.x, 9, panel.x(PAD), third, value -> form.x = value));
-        panel.field(panel.box("milosmap_waypoints.y", form.y, 5, panel.x(PAD + third + GAP), third, value -> form.y = value));
-        panel.field(panel.box("milosmap_waypoints.z", form.z, 9, panel.x(PAD + 2 * (third + GAP)), third, value -> form.z = value));
+        EditBox x = panel.box("milosmap_waypoints.x", form.x, 9, panel.x(PAD), third, value -> form.x = value);
+        EditBox y = panel.box("milosmap_waypoints.y", form.y, 5, panel.x(PAD + third + GAP), third, value -> form.y = value);
+        EditBox z = panel.box("milosmap_waypoints.z", form.z, 9, panel.x(PAD + 2 * (third + GAP)), third, value -> form.z = value);
+        CoordinateBoxes.link(x, value -> form.x = value, y, value -> form.y = value, z, value -> form.z = value);
+        panel.field(x);
+        panel.field(y);
+        panel.field(z);
         panel.gap(ROW + GAP);
         if (point == null) {
             List<Choice> choices = choices(form);
             Choice chosen = choices.stream().filter(c -> c.id().equals(form.set)).findFirst().orElse(choices.getFirst());
             form.set = chosen.id();
-            panel.button("wp_form_set", form.set.startsWith(OwnPoints.PRIVATE) ? "lock" : "people", chosen.name(), () -> {
+            // Ohne Kartenserver und eigene Sets gibt es nichts zu wählen.
+            if (choices.size() > 1) panel.button("wp_form_set", form.set.startsWith(OwnPoints.PRIVATE) ? "lock" : "people", chosen.name(), () -> {
                 form.set = choices.get((choices.indexOf(chosen) + 1) % choices.size()).id();
                 panel.rebuild();
             });

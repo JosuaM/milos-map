@@ -3,10 +3,10 @@
   "milosmap_stats.title": "Clan-Stats",
   "milosmap_stats.menu": "Clan-Stats",
   "milosmap_stats.help": "/mapstats – Ranglisten, Events und Meldungen des Clans (ja / nein: eigene Zahlen teilen)",
-  "milosmap_stats.ask": "Darf die Mod beim Spielen für die Clan-Stats mitzählen? Die CastCrafter-Zahlen stehen dort ohnehin; bei „nein“ nur dein Name.",
-  "milosmap_stats.consent_text": "Die Clan-Stats zeigen jedes Mitglied mit den Zahlen aus der öffentlichen CastCrafter-Statistik. Darf die Mod auch mitzählen, was du beim Spielen machst (fehlst du bei CastCrafter: auch deinen Statistik-Bildschirm übernehmen)? Das sehen die Mitglieder der Insel. Mit /mapstats nein steht nur noch dein Name da und Gezähltes wird gelöscht.",
-  "milosmap_stats.yes": "Ja, hochladen",
-  "milosmap_stats.no": "Nein",
+  "milosmap_stats.ask": "Darf die Mod für die Clan-Stats mitzählen, was du spielst?",
+  "milosmap_stats.consent_text": "Darf die Mod mitzählen, was du beim Spielen machst, und es den Insel-Mitgliedern in den Clan-Stats zeigen? Die Zahlen von CastCrafter stehen dort ohnehin. Bei „Nein“ steht nur dein Name da, Gezähltes wird gelöscht. Ändern geht jederzeit: /mapstats ja oder /mapstats nein.",
+  "milosmap_stats.yes": "Ja, mitzählen",
+  "milosmap_stats.no": "Nein, nicht mitzählen",
   "milosmap_stats.thanks": "Danke! Deine Zahlen sind jetzt dabei: /mapstats",
   "milosmap_stats.declined": "Die Mod zählt nichts, Gezähltes ist gelöscht, in den Clan-Stats steht nur dein Name. Später doch: /mapstats ja",
   "milosmap_stats.no_member": "Die Clan-Stats sind nur für Mitglieder der Insel.",
@@ -78,5 +78,6 @@
   "milosmap_stats.length.hours": "%s Stunden",
   "milosmap_stats.length.day": "%s Tag",
   "milosmap_stats.length.days": "%s Tage",
-  "milosmap_stats.unknown_target": "Diesen Block, Gegenstand oder Mob gibt es nicht. Wähle aus der Liste."
+  "milosmap_stats.unknown_target": "Diesen Block, Gegenstand oder Mob gibt es nicht. Wähle aus der Liste.",
+  "milosmap_stats.kept": "Antwort gemerkt. Sie wird von selbst gesendet, sobald der Stats-Server erreichbar ist."
 }

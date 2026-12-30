@@ -1,7 +1,7 @@
 package io.github.josuam.milosmap.report;
 
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
-import io.github.josuam.milosmap.SidePanel;
+import io.github.josuam.milosmap.mapscreen.SidePanel;
 import io.github.josuam.milosmap.commands.Cmd;
 import io.github.josuam.milosmap.feature.Feature;
 import io.github.josuam.milosmap.share.Diagnostics;

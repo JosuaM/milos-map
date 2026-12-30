@@ -1,6 +1,6 @@
 package io.github.josuam.milosmap.tasks;
 
-import io.github.josuam.milosmap.CompatScreen;
+import io.github.josuam.milosmap.mapscreen.CompatScreen;
 import io.github.josuam.milosmap.Settings;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;

@@ -2,6 +2,7 @@ package io.github.josuam.milosmap.radar;
 
 import io.github.josuam.milosmap.ServerRules;
 import io.github.josuam.milosmap.Settings;
+import io.github.josuam.milosmap.minimap.MinimapSettings;
 
 /** Was man an den Kreaturen auf Karte und Minimap einstellt, je Wert einzeln gespeichert. */
 public final class RadarSettings {
@@ -35,7 +36,7 @@ public final class RadarSettings {
     private RadarSettings() {}
 
     private static int read = -1, size, height;
-    private static boolean on, onMap, onMinimap, heads;
+    private static boolean on, onMap, heads, levels;
 
     private static void refresh() {
         int now = Settings.optionsRevision();
@@ -43,8 +44,8 @@ public final class RadarSettings {
         read = now;
         on = flag("on", true);
         onMap = flag("map", true);
-        onMinimap = flag("minimap", true);
         heads = flag("heads", true);
+        levels = flag("levels", true);
         size = Math.max(SIZE_LEAST, Math.min(SIZE_MOST, number("size", SIZE_MOST)));
         height = Math.max(0, number("height", 20));
         for (Kind kind : Kind.values()) kind.shown = flag(kind.key(), kind.standard);
@@ -70,10 +71,13 @@ public final class RadarSettings {
     public static void on(boolean value) { set("on", value); }
     public static boolean onMap() { refresh(); return onMap; }
     public static void onMap(boolean value) { set("map", value); }
-    public static boolean onMinimap() { refresh(); return onMinimap; }
-    public static void onMinimap(boolean value) { set("minimap", value); }
+    public static boolean onMinimap() { return MinimapSettings.creatures() != MinimapSettings.Marks.OFF; }
+    public static void onMinimap(boolean value) { MinimapSettings.creatures(value ? MinimapSettings.Marks.INSIDE : MinimapSettings.Marks.OFF); }
     public static boolean heads() { refresh(); return heads; }
     public static void heads(boolean value) { set("heads", value); }
+    /** Ein Pfeil an Kreaturen, die höher oder tiefer sind als du. */
+    public static boolean levels() { refresh(); return levels; }
+    public static void levels(boolean value) { set("levels", value); }
     public static boolean shows(Kind kind) { refresh(); return kind.shown; }
     public static void shows(Kind kind, boolean value) { set(kind.key(), value); }
     public static int size() { refresh(); return size; }

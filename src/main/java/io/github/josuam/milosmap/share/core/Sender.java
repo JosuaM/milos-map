@@ -723,10 +723,15 @@ public final class Sender implements AutoCloseable {
                             pace.refused(System.currentTimeMillis());
                         }
                         case "voll" -> {
-                            if (from != null) from.back(flying);
-                            else outbox.putBack(flying);
-                            report(State.MAP_FULL, "voll");
-                            notBefore = System.currentTimeMillis() + FULL_PAUSE_MS;
+                            if (from != null) {
+                                // Nur der Nachtrag (etwa ein Xaero-Import) ist zu viel: Er wartet, die eigenen Änderungen gehen weiter.
+                                from.back(flying);
+                                bulkAt = System.currentTimeMillis() + FULL_PAUSE_MS;
+                            } else {
+                                outbox.putBack(flying);
+                                report(State.MAP_FULL, "voll");
+                                notBefore = System.currentTimeMillis() + FULL_PAUSE_MS;
+                            }
                         }
                         // Sending the same again would be refused again: these columns are dropped.
                         default -> {

@@ -1,6 +1,6 @@
 package io.github.josuam.milosmap.share;
 
-import io.github.josuam.milosmap.SharedMap;
+import io.github.josuam.milosmap.sharedmap.SharedMap;
 import io.github.josuam.milosmap.share.core.Sender;
 import io.github.josuam.milosmap.share.core.Worlds;
 import net.minecraft.client.Minecraft;

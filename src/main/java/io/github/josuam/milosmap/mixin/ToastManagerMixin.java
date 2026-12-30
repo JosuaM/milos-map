@@ -1,6 +1,6 @@
 package io.github.josuam.milosmap.mixin;
 
-import io.github.josuam.milosmap.MapScreen;
+import io.github.josuam.milosmap.mapscreen.MapScreen;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.toasts.ToastManager;

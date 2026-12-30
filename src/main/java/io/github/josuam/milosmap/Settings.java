@@ -1,5 +1,7 @@
 package io.github.josuam.milosmap;
 
+import io.github.josuam.milosmap.mapimage.NightVeil;
+import io.github.josuam.milosmap.mapimage.ReliefPainter;
 import io.github.josuam.milosmap.core.SafeFile;
 import io.github.josuam.milosmap.core.Hidden;
 import io.github.josuam.milosmap.core.Light;
@@ -66,7 +68,7 @@ public final class Settings {
     public static boolean lightingOn() { return lighting && !mini; }
 
     /** Kennzeichen für alles, was das Aussehen eines Kartenbilds bestimmt: ändert es sich, wird neu gezeichnet. */
-    static int look() {
+    public static int look() {
         int drawn = (lightingOn() ? 1_000_000 + Light.sun() * 10_000_000 : 0) + shadowStrength * 1000 + shadowLength;
         return 31 * drawn + Hidden.revision();
     }
@@ -96,7 +98,7 @@ public final class Settings {
     public static void followHeight(boolean on) { if (on != followHeight()) setOption("height.follow", on ? "on" : null); }
 
     /** Ob die Karte bei so vielen Bildschirmpunkten je Block räumlich ist. */
-    static boolean reliefShown(double pixels, double screen) {
+    public static boolean reliefShown(double pixels, double screen) {
         return relief() && ReliefPainter.works() && !ServerRules.blocked(ServerRules.Block.RELIEF) && Camera3d.shown(pixels, screen);
     }
     /** Below a ceiling (Nether): the ground is recorded from this height downwards. */
@@ -188,7 +190,6 @@ public final class Settings {
         sliceFrom = Math.max(-2048, Math.min(2047, number(p, "sliceFrom", -64)));
         sliceTo = Math.max(sliceFrom + 1, Math.min(2048, number(p, "sliceTo", 62)));
         name = p.getProperty("name", "");
-        selection = area(p.getProperty("selection"));
         xaeroMap = p.getProperty(XaeroImport.MAP_SETTING, "");
         target = p.getProperty("target", "");
         enabled = Boolean.parseBoolean(p.getProperty("enabled", "true"));
@@ -268,8 +269,6 @@ public final class Settings {
         p.setProperty("mini", Boolean.toString(mini));
         p.setProperty("autojoin", autojoin);
         options.forEach((key, value) -> p.setProperty("opt." + key, value));
-        int[] s = selection;
-        if (s != null) p.setProperty("selection", s[0] + "," + s[1] + "," + s[2] + "," + s[3]);
         for (int i = 0; i < presets.size(); i++) {
             Preset preset = presets.get(i);
             String key = "preset." + i + ".";
@@ -358,7 +357,7 @@ public final class Settings {
     }
 
     /** Kennzahl aller Höhen-Ausschnitte: eine andere heißt, dass irgendwo ein anderer Teil der Welt zu sehen ist. */
-    static synchronized int cuts() {
+    public static synchronized int cuts() {
         int hash = 1;
         for (Preset p : presets) if (p.sliced()) hash = hash * 31 + p.hashCode();
         return hash;
@@ -367,6 +366,26 @@ public final class Settings {
     public static synchronized void removePreset(int index) {
         if (index >= 0 && index < presets.size()) presets.remove(index);
         save();
+    }
+
+    /** {@code /map reset settings}: alles zurück auf den Anfang; die eigenen Gebiete und der Name bleiben. */
+    public static synchronized void forgetAll() {
+        save();
+        Properties p = new Properties();
+        try (InputStream in = Files.newInputStream(file())) {
+            p.load(in);
+        } catch (IOException e) {
+            MilosMapClient.LOG.warn("Could not reset the settings", e);
+            return;
+        }
+        p.stringPropertyNames().stream().filter(k -> !k.startsWith("preset.") && !k.equals("version") && !k.equals("name")).forEach(p::remove);
+        try (var out = Files.newOutputStream(file())) {
+            p.store(out, null);
+        } catch (IOException e) {
+            MilosMapClient.LOG.warn("Could not reset the settings", e);
+            return;
+        }
+        load();
     }
 
     /** Resolution, shadows and height; your name, selection and presets stay. */

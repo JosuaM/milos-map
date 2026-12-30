@@ -1,6 +1,24 @@
 package io.github.josuam.milosmap;
 
+import io.github.josuam.milosmap.core.FreshStart;
 import com.mojang.blaze3d.platform.InputConstants;
+import io.github.josuam.milosmap.mapscreen.EnableScreen;
+import io.github.josuam.milosmap.mapscreen.MapLayers;
+import io.github.josuam.milosmap.mapscreen.MapScreen;
+import io.github.josuam.milosmap.mapscreen.MapTerrain;
+import io.github.josuam.milosmap.mapscreen.OnboardingScreen;
+import io.github.josuam.milosmap.mapimage.MapTextures;
+import io.github.josuam.milosmap.mapimage.PackLooks;
+import io.github.josuam.milosmap.mapimage.PillarLooks;
+import io.github.josuam.milosmap.capture.ChunkScanner;
+import io.github.josuam.milosmap.capture.PaletteBuilder;
+import io.github.josuam.milosmap.capture.WorldFolder;
+import io.github.josuam.milosmap.capture.WorldGuard;
+import io.github.josuam.milosmap.capture.XaeroTables;
+import io.github.josuam.milosmap.capture.XaeroTransfer;
+import io.github.josuam.milosmap.gallery.GalleryScreen;
+import io.github.josuam.milosmap.gallery.ImageExport;
+import io.github.josuam.milosmap.sharedmap.SharedMap;
 import io.github.josuam.milosmap.core.Migration;
 import io.github.josuam.milosmap.minimap.MinimapSettings;
 import io.github.josuam.milosmap.core.ChunkTimes;
@@ -18,6 +36,7 @@ import io.github.josuam.milosmap.share.Activity;
 import io.github.josuam.milosmap.share.Diagnostics;
 import io.github.josuam.milosmap.search.SearchScreen;
 import io.github.josuam.milosmap.share.ShareClient;
+import io.github.josuam.milosmap.update.Updater;
 import java.io.IOException;
 import java.nio.channels.FileChannel;
 import java.nio.file.StandardOpenOption;
@@ -54,11 +73,11 @@ import org.slf4j.LoggerFactory;
 public final class MilosMapClient implements ClientModInitializer {
     public static final String MOD_ID = "milos_map";
     public static final Logger LOG = LoggerFactory.getLogger(MOD_ID);
-    static KeyMapping openKey;
+    public static KeyMapping openKey;
     /** Die Gruppe in der Tastenbelegung, für alle Tasten der Mod. */
     public static KeyMapping.Category keyCategory;
     /** Öffnet die Karte mit fokussiertem Suchfeld; von Haus aus J. */
-    static KeyMapping searchKey;
+    public static KeyMapping searchKey;
     /** Set by a command: the map opens on the next tick with this section of the panel ({@code gallery}: the gallery). */
     private static String openRequested;
     /** Just switched on in the question screen: the map opens as soon as the world is recognised. */
@@ -70,7 +89,7 @@ public final class MilosMapClient implements ClientModInitializer {
     private static final int MAX_TILES_IN_MEMORY = 12;
 
     private static volatile MapStore store;
-    static volatile ChunkScanner scanner;
+    public static volatile ChunkScanner scanner;
     private static volatile ChunkTimes times;
     private static volatile Thread lastSaver;
     private static String worldKey = "";
@@ -82,9 +101,9 @@ public final class MilosMapClient implements ClientModInitializer {
 
     // State of the running or last finished image job (shown in the map screen).
     public static volatile boolean rendering;
-    static volatile double renderProgress;
+    public static volatile double renderProgress;
     /** When the running job started (milliseconds), for the remaining time. */
-    static volatile long renderStarted;
+    public static volatile long renderStarted;
     public static volatile Component renderStatus = Component.empty();
     public static volatile boolean renderFailed;
     public static volatile Path lastExport;
@@ -94,8 +113,15 @@ public final class MilosMapClient implements ClientModInitializer {
         // Zuerst: alles aus der Zeit als „High Resolution Map Picture“ an seinen neuen Platz.
         for (String problem : Migration.run(FabricLoader.getInstance().getGameDir(), FabricLoader.getInstance().getConfigDir()))
             LOG.warn("Could not move old data: {}", problem);
+        try {
+            var aside = FreshStart.run(FabricLoader.getInstance().getGameDir(), FabricLoader.getInstance().getConfigDir());
+            if (aside != null) LOG.info("Reset: the old map and settings are in {}", aside);
+        } catch (IOException e) {
+            LOG.warn("Could not reset to a fresh start", e);
+        }
         PaletteBuilder.warmUp();
         Settings.load();
+        Updater.started();
         MapTextures.registerImageReaders();
         ShareClient.init();
         ServerRules.init();
@@ -186,6 +212,8 @@ public final class MilosMapClient implements ClientModInitializer {
         Settings.setOption("taskInventory", null);
         Settings.setOption("tasksPinned", null);
         MinimapSettings.on(false);
+        // Wie beim ersten Start: Die Karte begrüßt beim nächsten Öffnen wieder und fragt nach der Minimap.
+        Settings.setOption("welcome", null);
         chat(prefixed(Component.translatable("milos_map.msg.restarted")));
     }
 
@@ -209,23 +237,23 @@ public final class MilosMapClient implements ClientModInitializer {
     /** The layer of the map that belongs to where you are, see {@link MapLayers}. */
     public static String currentLayer() { return MapLayers.currentLayer(); }
 
-    static String netherLayer(String dim) { return MapLayers.netherLayer(dim); }
+    public static String netherLayer(String dim) { return MapLayers.netherLayer(dim); }
 
-    static String sliceLayer(String dim) { return MapLayers.sliceLayer(dim); }
+    public static String sliceLayer(String dim) { return MapLayers.sliceLayer(dim); }
 
     private static String lastDimension = "";
     private static PillarLooks pillarLooks;
 
     /** The layer you picked in the map screen; {@code null} follows you. */
-    static volatile String pickedLayer;
+    public static volatile String pickedLayer;
 
     public static String viewedLayer() { return MapLayers.viewedLayer(); }
 
     static String nearLayer() { return MapLayers.nearLayer(); }
 
-    static boolean cutAllowed() { return MapLayers.cutAllowed(); }
+    public static boolean cutAllowed() { return MapLayers.cutAllowed(); }
 
-    static List<String> layers(List<String> recorded) { return MapLayers.layers(recorded); }
+    public static List<String> layers(List<String> recorded) { return MapLayers.layers(recorded); }
 
     public static Path dataRoot() { return FabricLoader.getInstance().getGameDir().resolve("milos-map"); }
 
@@ -314,6 +342,7 @@ public final class MilosMapClient implements ClientModInitializer {
         recording = false; // erst wieder, wenn dieser Tick bis zur Aufnahme kommt
         ServerRules.tick(mc);
         AutoJoin.tick(mc);
+        if (mc.level != null) Updater.tick();
         Features.each(feature -> feature.tick(mc));
         Activity.tick(mc);
         KeyMemory.watch(openKey);
@@ -433,7 +462,7 @@ public final class MilosMapClient implements ClientModInitializer {
     }
 
     /** Whether the map of the world that was left is still being written. */
-    static boolean saving() {
+    public static boolean saving() {
         Thread t = lastSaver;
         return t != null && t.isAlive();
     }
@@ -461,15 +490,13 @@ public final class MilosMapClient implements ClientModInitializer {
     }
 
     /**
-     * What Mod Menu opens: in a world the map screen (with the question first if the map is off), without one the same screen
-     * with sharing, settings and help. {@code parent}: where closing it leads back to.
+     * What Mod Menu opens ("Configure"): the settings of the mod (with the question first if the map is off). {@code parent}: where closing it leads back to.
      */
     public static Screen homeScreen(Screen parent) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.level != null && Settings.enabled && !Settings.view) return new EnableScreen();
         // Wo der Server die Karte verbietet, bleiben die Einstellungen.
-        boolean map = mc.level != null && store != null && Settings.enabled && !ServerRules.blocked(ServerRules.Block.MAP);
-        MapScreen screen = new MapScreen(map ? "menu" : "settings");
+        MapScreen screen = new MapScreen("settings");
         screen.parent(parent);
         return screen;
     }
@@ -482,7 +509,9 @@ public final class MilosMapClient implements ClientModInitializer {
     private static void openMap(String section) {
         Minecraft mc = Minecraft.getInstance();
         if (!Settings.enabled) {
+            // In den Einstellungen steht „Mod einschalten“: Ausgeschaltet käme man sonst nicht mehr dorthin.
             chat(prefixed(Component.translatable("milos_map.msg.is_off")));
+            mc.setScreenAndShow(new MapScreen("settings"));
             return;
         }
         if (mc.level != null && !Settings.view) {

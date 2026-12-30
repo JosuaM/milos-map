@@ -1,7 +1,7 @@
 package io.github.josuam.milosmap.test;
 
 import io.github.josuam.milosmap.MilosMapClient;
-import io.github.josuam.milosmap.MapScreen;
+import io.github.josuam.milosmap.mapscreen.MapScreen;
 import io.github.josuam.milosmap.Messung;
 import io.github.josuam.milosmap.Settings;
 import io.github.josuam.milosmap.core.MapStore;
@@ -39,6 +39,8 @@ final class TempoScene {
             } catch (IOException e) {
                 throw new AssertionError(e);
             }
+            // -Psparmodus: dieselbe Messung mit /map lite, zum Vergleich.
+            if (System.getProperty("milosmap.sparmodus") != null) ctx.runOnClient(mc -> MilosMapClient.setMini(true));
             System.out.println("[Tempo] Bildschirm " + ctx.computeOnClient(mc -> mc.getWindow().getGuiScaledWidth() + "×"
                     + mc.getWindow().getGuiScaledHeight() + " bei Skalierung " + mc.getWindow().getGuiScale()));
             open(ctx);
@@ -79,6 +81,7 @@ final class TempoScene {
             bildzeit(ctx, "10 Bild ohne Objekte", 1.2 / scale);
             objekte(ctx);
             bildzeit(ctx, "11 Bild mit Objekten", 1.2 / scale);
+            ctx.runOnClient(mc -> MilosMapClient.setMini(false));
         }
     }
 
@@ -228,7 +231,7 @@ final class TempoScene {
 
     private static void invoke(String name) {
         try {
-            var method = Class.forName("io.github.josuam.milosmap.MapTextures").getDeclaredMethod(name);
+            var method = Class.forName("io.github.josuam.milosmap.mapimage.MapTextures").getDeclaredMethod(name);
             method.setAccessible(true);
             method.invoke(null);
         } catch (ReflectiveOperationException e) {

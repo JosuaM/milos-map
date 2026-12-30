@@ -22,8 +22,8 @@ public final class Room {
     public static final int REACH = 20, HIGH = 16;
     /** Weniger überdachte Stellen sind kein Raum (ein Vordach, ein Türsturz). */
     private static final int LEAST = 4;
-    /** So viele Stufen geht es vom Standort aus hinauf oder hinab mit. */
-    private static final int STEPS = 2;
+    /** So viele Stufen geht es vom Standort aus hinauf oder hinab mit; ohne Himmel (Höhle) weiter, damit man sie ganz sieht. */
+    private static final int STEPS = 2, DARK_STEPS = 12;
     private static final int SIDE = 2 * REACH + 3;
     private static final short NONE = Short.MIN_VALUE;
 
@@ -63,7 +63,7 @@ public final class Room {
         Arrays.fill(cuts, NONE);
         boolean[] seen = new boolean[SIDE * SIDE];
         int[] heights = new int[SIDE * SIDE];
-        int found = 0, included = 0;
+        int found = 0, included = 0, steps = dark ? DARK_STEPS : STEPS;
         ArrayDeque<int[]> next = new ArrayDeque<>();
         next.add(new int[] {x, z, head});
         seen[(REACH + 1) * SIDE + REACH + 1] = true;
@@ -80,8 +80,8 @@ public final class Room {
                 if (Math.abs(nx - x) > REACH || Math.abs(nz - z) > REACH || seen[(nz - z0) * SIDE + nx - x0]) continue;
                 int to;
                 if (!walls.solid(nx, level, nz)) to = level;
-                else if (level - head < STEPS && !walls.solid(at[0], level + 1, at[1]) && !walls.solid(nx, level + 1, nz)) to = level + 1;
-                else if (head - level < STEPS && !walls.solid(at[0], level - 1, at[1]) && !walls.solid(nx, level - 1, nz)) to = level - 1;
+                else if (level - head < steps && !walls.solid(at[0], level + 1, at[1]) && !walls.solid(nx, level + 1, nz)) to = level + 1;
+                else if (head - level < steps && !walls.solid(at[0], level - 1, at[1]) && !walls.solid(nx, level - 1, nz)) to = level - 1;
                 else continue;
                 seen[(nz - z0) * SIDE + nx - x0] = true;
                 next.add(new int[] {nx, nz, to});

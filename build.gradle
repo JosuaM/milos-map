@@ -201,6 +201,9 @@ if (project.hasProperty('nurStats')) {
 // -Ptempo: statt des normalen Tests die Tempo-Messung mit großen Kartendaten (test/TempoScene).
 if (hasProperty('tempo')) {
     tasks.matching { it.name == 'runClientGameTest' }.configureEach { systemProperty 'milosmap.tempo', 'true' }
+    if (hasProperty('sparmodus')) { // zum Vergleich: dieselbe Messung mit /map lite
+        tasks.matching { it.name == 'runClientGameTest' }.configureEach { systemProperty 'milosmap.sparmodus', 'true' }
+    }
     if (hasProperty('ohnelicht')) { // zum Vergleich: dieselbe Messung ohne Beleuchtung
         tasks.matching { it.name == 'runClientGameTest' }.configureEach { systemProperty 'milosmap.ohnelicht', 'true' }
     }

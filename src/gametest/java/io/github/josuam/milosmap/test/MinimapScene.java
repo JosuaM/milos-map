@@ -1,9 +1,9 @@
 package io.github.josuam.milosmap.test;
 
 import io.github.josuam.milosmap.MilosMapClient;
-import io.github.josuam.milosmap.MapScreen;
+import io.github.josuam.milosmap.mapscreen.MapScreen;
 import io.github.josuam.milosmap.Settings;
-import io.github.josuam.milosmap.SharedMap;
+import io.github.josuam.milosmap.sharedmap.SharedMap;
 import io.github.josuam.milosmap.minimap.MinimapSettings;
 import io.github.josuam.milosmap.waypoints.Marks;
 import java.util.List;
@@ -64,6 +64,11 @@ final class MinimapScene {
             });
             ctx.waitTicks(20);
             ctx.takeScreenshot("minimap-settings");
+            for (String tab : new String[] {"show", "lines", "keys"}) {
+                ctx.setScreen(() -> new io.github.josuam.milosmap.minimap.MinimapScreen(null, tab));
+                ctx.waitTicks(5);
+                ctx.takeScreenshot("minimap-settings-" + tab);
+            }
             ctx.setScreen(() -> new MapScreen("settings"));
             ctx.waitTicks(10);
             ctx.takeScreenshot("minimap-panel");

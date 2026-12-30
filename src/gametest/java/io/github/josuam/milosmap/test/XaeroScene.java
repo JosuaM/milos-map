@@ -1,7 +1,7 @@
 package io.github.josuam.milosmap.test;
 
 import com.mojang.blaze3d.platform.InputConstants;
-import io.github.josuam.milosmap.MapScreen;
+import io.github.josuam.milosmap.mapscreen.MapScreen;
 import io.github.josuam.milosmap.Settings;
 import java.lang.management.ManagementFactory;
 import java.util.ArrayList;

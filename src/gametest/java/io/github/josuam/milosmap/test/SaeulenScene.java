@@ -1,10 +1,10 @@
 package io.github.josuam.milosmap.test;
 
 import com.google.gson.JsonParser;
-import io.github.josuam.milosmap.MapScreen;
+import io.github.josuam.milosmap.mapscreen.MapScreen;
 import io.github.josuam.milosmap.MilosMapClient;
 import io.github.josuam.milosmap.Settings;
-import io.github.josuam.milosmap.SharedMap;
+import io.github.josuam.milosmap.sharedmap.SharedMap;
 import io.github.josuam.milosmap.core.MapStore;
 import io.github.josuam.milosmap.minimap.MinimapSettings;
 import io.github.josuam.milosmap.waypoints.OwnPoints;

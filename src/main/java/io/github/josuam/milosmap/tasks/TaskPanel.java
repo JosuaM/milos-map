@@ -1,18 +1,19 @@
 package io.github.josuam.milosmap.tasks;
 
-import static io.github.josuam.milosmap.SidePanel.GAP;
-import static io.github.josuam.milosmap.SidePanel.INNER;
-import static io.github.josuam.milosmap.SidePanel.PAD;
-import static io.github.josuam.milosmap.SidePanel.ROW;
+import static io.github.josuam.milosmap.mapscreen.SidePanel.GAP;
+import static io.github.josuam.milosmap.mapscreen.SidePanel.INNER;
+import static io.github.josuam.milosmap.mapscreen.SidePanel.PAD;
+import static io.github.josuam.milosmap.mapscreen.SidePanel.ROW;
 
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
-import io.github.josuam.milosmap.GuiStyle;
-import io.github.josuam.milosmap.Icons;
+import io.github.josuam.milosmap.panel.CoordinateBoxes;
+import io.github.josuam.milosmap.mapscreen.GuiStyle;
+import io.github.josuam.milosmap.mapscreen.Icons;
 import io.github.josuam.milosmap.Keep;
-import io.github.josuam.milosmap.PictureViewScreen;
-import io.github.josuam.milosmap.SidePanel;
+import io.github.josuam.milosmap.gallery.PictureViewScreen;
+import io.github.josuam.milosmap.mapscreen.SidePanel;
 import io.github.josuam.milosmap.feature.MapView;
 import io.github.josuam.milosmap.feature.PanelTab;
 import io.github.josuam.milosmap.feature.Requests;
@@ -23,6 +24,7 @@ import io.github.josuam.milosmap.waypoints.SymbolPicker;
 import io.github.josuam.milosmap.waypoints.Waypoints;
 import java.util.ArrayList;
 import java.util.List;
+import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
@@ -320,10 +322,14 @@ public final class TaskPanel extends PanelTab {
         if (at.dimension() != null) panel.heading("milosmap_waypoints.dim." + at.dimension());
         panel.textBox(T + "form.title", draft.title, Tasks.TITLE, v -> draft.title = v);
         int third = (INNER - 2 * GAP) / 3;
-        panel.field(panel.box("milosmap_waypoints.x", Integer.toString(at.x()), 9, panel.x(PAD), third, v -> move(v, 0)));
-        panel.field(panel.box("milosmap_waypoints.y", draft.y != null ? draft.y : Integer.toString(at.y()), 5, panel.x(PAD + third + GAP), third,
-                v -> move(v, 1)));
-        panel.field(panel.box("milosmap_waypoints.z", Integer.toString(at.z()), 9, panel.x(PAD + 2 * (third + GAP)), third, v -> move(v, 2)));
+        EditBox x = panel.box("milosmap_waypoints.x", Integer.toString(at.x()), 9, panel.x(PAD), third, v -> move(v, 0));
+        EditBox y = panel.box("milosmap_waypoints.y", draft.y != null ? draft.y : Integer.toString(at.y()), 5, panel.x(PAD + third + GAP), third,
+                v -> move(v, 1));
+        EditBox z = panel.box("milosmap_waypoints.z", Integer.toString(at.z()), 9, panel.x(PAD + 2 * (third + GAP)), third, v -> move(v, 2));
+        CoordinateBoxes.link(x, v -> move(v, 0), y, v -> move(v, 1), z, v -> move(v, 2));
+        panel.field(x);
+        panel.field(y);
+        panel.field(z);
         panel.gap(ROW + GAP);
         if (fresh) {
             panel.button("task_visible", draft.privat ? "lock" : "people", SidePanel.text(T + (draft.privat ? "form.private" : "form.shared")), () -> {

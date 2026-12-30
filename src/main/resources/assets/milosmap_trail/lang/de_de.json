@@ -4,7 +4,7 @@
   "milosmap_trail.server": "Kartenserver",
   "milosmap_trail.record": "Aufzeichnen",
   "milosmap_trail.show": "Auf der Karte zeigen",
-  "milosmap_trail.local.note": "Wege, Blöcke, Kisten und Tode. Bleibt auf diesem PC.",
+  "milosmap_trail.local.note": "Deine Wege, gesetzte und abgebaute Blöcke, Kisten und Tode. Die Liste liegt nur auf diesem PC.",
   "milosmap_trail.export": "Als CSV speichern",
   "milosmap_trail.exported": "Gespeichert: %s",
   "milosmap_trail.clear": "Alles löschen",

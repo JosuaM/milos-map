@@ -1,12 +1,12 @@
 package io.github.josuam.milosmap.test;
 
-import io.github.josuam.milosmap.MapScreen;
+import io.github.josuam.milosmap.mapscreen.MapScreen;
 import io.github.josuam.milosmap.MilosMapClient;
 import io.github.josuam.milosmap.ServerRules;
 import io.github.josuam.milosmap.Settings;
 import io.github.josuam.milosmap.minimap.MinimapSettings;
 import io.github.josuam.milosmap.radar.Radar;
-import io.github.josuam.milosmap.radar.RadarScreen;
+import io.github.josuam.milosmap.minimap.MinimapScreen;
 import io.github.josuam.milosmap.radar.RadarSettings;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
@@ -48,7 +48,7 @@ final class RadarScene {
             ctx.setScreen(() -> new MapScreen());
             ctx.waitTicks(60);
             ctx.takeScreenshot("kreaturen-karte");
-            ctx.setScreen(() -> new RadarScreen(null));
+            ctx.setScreen(() -> new MinimapScreen(null, "creatures"));
             ctx.waitTicks(10);
             ctx.takeScreenshot("kreaturen-einstellungen");
             ctx.setScreen(() -> null);
@@ -60,7 +60,7 @@ final class RadarScene {
             say(world, ServerRules.code("fairxaero"));
             ctx.waitTicks(10);
             expect(ctx, 0);
-            ctx.setScreen(() -> new RadarScreen(null));
+            ctx.setScreen(() -> new MinimapScreen(null, "creatures"));
             ctx.waitTicks(10);
             ctx.takeScreenshot("kreaturen-gesperrt");
             ctx.setScreen(() -> null);

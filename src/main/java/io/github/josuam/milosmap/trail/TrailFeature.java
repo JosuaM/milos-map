@@ -5,10 +5,10 @@ import static io.github.josuam.milosmap.commands.Cmd.hidden;
 import io.github.josuam.milosmap.feature.Text;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import io.github.josuam.milosmap.waypoints.Points;
-import io.github.josuam.milosmap.GuiStyle;
+import io.github.josuam.milosmap.mapscreen.GuiStyle;
 import io.github.josuam.milosmap.MilosMapClient;
-import io.github.josuam.milosmap.MapScreen;
-import io.github.josuam.milosmap.Quads;
+import io.github.josuam.milosmap.mapscreen.MapScreen;
+import io.github.josuam.milosmap.mapimage.Quads;
 import io.github.josuam.milosmap.Settings;
 import io.github.josuam.milosmap.core.MapStore;
 import io.github.josuam.milosmap.core.Names;
@@ -28,12 +28,15 @@ import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientLifecycleEvents;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.Identifier;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.world.level.Level;
@@ -58,6 +61,7 @@ public final class TrailFeature implements Feature {
     private static LocalTrail local;
     /** Das vom Kartenserver gelesene Stück, das auf der Karte liegt, oder {@code null}. */
     private static List<History.Entry> read;
+    private final TrailMarks marks = new TrailMarks();
     private static List<List<History.Entry>> routes;
     /** Wofür die Wege berechnet sind. */
     private static Object routesOf;
@@ -225,10 +229,8 @@ public final class TrailFeature implements Feature {
             }
             lines.draw(g);
         }
-        for (History.Entry e : entries) {
-            if (e.type().equals(History.MOVE) || !here(e, view)) continue;
-            dot(g, view, at(view, e), color(e), e.unsure());
-        }
+        marks.update(entries, of, changes, view.zoom() * Minecraft.getInstance().getWindow().getGuiScale(), e -> here(e, view));
+        marks.draw(g, view);
     }
 
     private static double[] at(MapView view, History.Entry e) {
@@ -239,12 +241,8 @@ public final class TrailFeature implements Feature {
     public void drawOver(GuiGraphicsExtractor g, MapView view, int mouseX, int mouseY) {
         List<History.Entry> entries = shown();
         if (entries == null || view instanceof MapScreen screen && screen.covered(mouseX, mouseY)) return;
-        History.Entry pointed = null;
-        for (History.Entry e : entries) {
-            if (e.type().equals(History.MOVE) || !here(e, view)) continue;
-            double[] at = at(view, e);
-            if (Math.abs(at[0] - mouseX) <= 4 && Math.abs(at[1] - mouseY) <= 4) pointed = e;
-        }
+        double[] ground = view.pointed(mouseX, mouseY);
+        History.Entry pointed = marks.at(ground[0], ground[1]);
         if (pointed != null) GuiStyle.tooltip(g, view.font(), words(pointed), mouseX + 8, mouseY + 8, view.width(), view.height());
     }
 
@@ -281,12 +279,29 @@ public final class TrailFeature implements Feature {
             case History.ACTION -> "action";
             default -> "other";
         };
-        String block = e.block() == null ? "" : e.block().startsWith("minecraft:") ? e.block().substring(10) : e.block();
+        String block = e.block() == null ? "" : name(e.block(), true);
         StringBuilder words = new StringBuilder(when(e.time())).append(' ')
                 .append(Component.translatable("milosmap_trail.entry." + key, block).getString());
-        if (e.details() != null && !e.details().isEmpty()) words.append(": ").append(Text.plain(e.details(), 120));
+        if (e.details() != null && !e.details().isEmpty()) words.append(": ").append(Text.plain(items(e.details()), 120));
         if (e.unsure()) words.append(' ').append(Component.translatable("milosmap_trail.unsure").getString());
         return words.toString();
+    }
+
+    /** Der Name eines Blocks oder Gegenstands in der Sprache des Spiels; Unbekanntes bleibt, wie es ist. */
+    private static String name(String id, boolean isBlock) {
+        Identifier key = Identifier.tryParse(id);
+        if (key == null) return id;
+        if (isBlock && BuiltInRegistries.BLOCK.containsKey(key)) return BuiltInRegistries.BLOCK.getValue(key).getName().getString();
+        if (!isBlock && BuiltInRegistries.ITEM.containsKey(key))
+            return Component.translatable(BuiltInRegistries.ITEM.getValue(key).getDescriptionId()).getString();
+        return id;
+    }
+
+    private static final Pattern MOVED = Pattern.compile("([+-]?\\d+ )([a-z0-9_.:/-]+)");
+
+    /** „+3 diamond, -2 cobblestone“ (so ist es gespeichert) mit den Namen aus dem Spiel. */
+    static String items(String details) {
+        return MOVED.matcher(details).replaceAll(found -> Matcher.quoteReplacement(found.group(1) + name(found.group(2), false)));
     }
 
     /** Die Blöcke, Kisten und Tode, die neuesten zuerst. */

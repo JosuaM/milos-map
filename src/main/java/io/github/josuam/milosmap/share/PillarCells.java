@@ -57,7 +57,7 @@ public final class PillarCells {
 
     static volatile Known known = new Known();
     static final Set<BlockState> unknown = ConcurrentHashMap.newKeySet();
-    /** Ein Blockzustand, der so heißt: Damit findet die Karte seine Bilder ({@link io.github.josuam.milosmap.PillarLooks}). */
+    /** Ein Blockzustand, der so heißt: Damit findet die Karte seine Bilder ({@link io.github.josuam.milosmap.mapimage.PillarLooks}). */
     private static final Map<String, BlockState> examples = new ConcurrentHashMap<>();
 
     private PillarCells() {}

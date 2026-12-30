@@ -1,6 +1,6 @@
 package io.github.josuam.milosmap.waypoints;
 
-import io.github.josuam.milosmap.Quads;
+import io.github.josuam.milosmap.mapimage.Quads;
 import java.util.List;
 import java.util.Locale;
 import java.util.regex.Pattern;

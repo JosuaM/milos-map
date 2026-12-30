@@ -1,5 +1,8 @@
 package io.github.josuam.milosmap.core;
 
+import static io.github.josuam.milosmap.core.BasicSelfTest.*;
+import static io.github.josuam.milosmap.core.StoreSelfTest.*;
+import static io.github.josuam.milosmap.core.LightSelfTest.*;
 import java.awt.image.BufferedImage;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -12,64 +15,15 @@ import javax.imageio.ImageIO;
  * draws it. Run with {@code ./gradlew selfTest}, or {@code java -cp build/classes/java/main io.github.josuam.milosmap.core.SelfTest <folder>}.
  */
 public final class SelfTest {
-    private static void require(boolean ok, String what) {
+    static void require(boolean ok, String what) {
         if (!ok) throw new IllegalStateException("Failed: " + what);
-    }
-
-    /** Umzug vom alten Namen: nichts überschreiben, nichts verlieren, Tasten behalten. */
-    private static void migration(java.nio.file.Path folder) throws Exception {
-        var game = folder.resolve("profiles/a");
-        var config = game.resolve("config");
-        java.nio.file.Files.createDirectories(game.resolve("high-resolution-map-picture/server_x"));
-        java.nio.file.Files.createDirectories(config);
-        java.nio.file.Files.writeString(config.resolve("high-resolution-map-picture-share.properties"), "line=1");
-        java.nio.file.Files.writeString(config.resolve("hrmp-stats.json"), "{}");
-        java.nio.file.Files.writeString(folder.resolve("profiles/high-resolution-map-picture-key.txt"), "key.keyboard.m");
-        java.nio.file.Files.writeString(game.resolve("options.txt"), "key_key.high_resolution_map_picture.open:key.keyboard.m\nkey_key.hrmp_minimap.zoom:key.keyboard.n\n");
-        require(Migration.run(game, config).isEmpty(), "migration without problems");
-        require(java.nio.file.Files.isDirectory(game.resolve("milos-map/server_x")), "map folder moved");
-        require(java.nio.file.Files.isRegularFile(config.resolve("milos-map-share.properties")), "share line moved");
-        require(java.nio.file.Files.isRegularFile(config.resolve("milosmap-stats.json")), "stats moved");
-        require(java.nio.file.Files.isRegularFile(folder.resolve("profiles/milos-map-key.txt")), "key memory moved");
-        require(java.nio.file.Files.readString(game.resolve("options.txt")).equals("key_key.milos_map.open:key.keyboard.m\nkey_key.milosmap_minimap.zoom:key.keyboard.n\n"), "keys renamed");
-        java.nio.file.Files.writeString(config.resolve("high-resolution-map-picture-share.properties"), "line=old");
-        Migration.run(game, config);
-        require(java.nio.file.Files.readString(config.resolve("milos-map-share.properties")).equals("line=1"), "never overwrites");
-    }
-
-    private static void rooms() {
-        // Ein Zimmer 7×7 innen, Boden 64, Decke 69, mit offener Tür ins Freie.
-        Room.Walls house = (x, y, z) -> y <= 63 || x >= -1 && x <= 7 && z >= -1 && z <= 7
-                && (y == 69 || y < 69 && (x == -1 || x == 7 || z == -1 || z == 7) && !(x == 3 && z == 7 && y < 66));
-        if (!Integer.valueOf(68).equals(Room.cut(house, 2, 64, 2))) throw new IllegalStateException("The room is cut below its ceiling");
-        if (Room.cut(house, 20, 64, 20) != null) throw new IllegalStateException("No room under the open sky");
-        // Halle (x 0..5, Decke 70), daneben eine 2 hohe Nische (x 6..9, Decke 66) und ein 1 hoher Kriechgang (x 10..16, Decke 65).
-        Room.Walls mixed = (x, y, z) -> y <= 63 || z < 0 || z > 4 || x < 0 || x > 16 || y >= (x <= 5 ? 70 : x <= 9 ? 66 : 65);
-        Room.Found found = Room.find(mixed, 2, 64, 2, false);
-        require(found != null && found.at(2, 2, 0) == 69, "the hall is cut below its own ceiling");
-        require(found.at(7, 2, 0) == 65 && found.at(12, 2, 0) == 64, "lower parts are cut below their lower ceilings, not at the hall's");
-        require(found.at(2, -1, 0) == 69 && found.at(7, 5, 0) == 65, "walls are cut like the room next to them");
-        require(found.at(30, 30, 7) == 7, "outside the room the usual height holds");
-        // Im 1 hohen Gang selbst: geschnitten auf Fußhöhe, die Decke bleibt weg.
-        Room.Found crawl = Room.find(mixed, 13, 64, 2, false);
-        require(crawl != null && crawl.at(13, 2, 0) == 64 && crawl.at(2, 2, 0) == 69, "a passage one block high is a room too");
-        // Stufen: Der Boden steigt um einen Block, die Decke mit.
-        Room.Walls stairs = (x, y, z) -> z < 0 || z > 2 || x < 0 || x > 11 || y <= (x <= 5 ? 63 : 64) || y >= (x <= 5 ? 67 : 69);
-        Room.Found up = Room.find(stairs, 2, 64, 1, false);
-        require(up != null && up.at(2, 1, 0) == 66 && up.at(9, 1, 0) == 68, "the room goes on over a step");
-        // Große Höhle ohne Himmel und ohne erreichbare Decke.
-        Room.Walls cavern = (x, y, z) -> y <= 63 || Math.abs(x) > 8 || Math.abs(z) > 8;
-        require(Room.find(cavern, 0, 64, 0, false) == null && Room.find(cavern, 0, 64, 0, true) != null, "a cavern without a near ceiling counts in the dark");
-        // Am Fenster und unter einem Loch in der Decke bleibt die Karte drinnen, erst draußen nach einer Weile nicht mehr.
-        RoomHold hold = new RoomHold();
-        if (!Integer.valueOf(68).equals(hold.look(68, false, 64, 3, 1000)) || !Integer.valueOf(68).equals(hold.look(null, false, 64, 3, 1500))
-                || !Integer.valueOf(68).equals(hold.look(null, true, 64, 3, 9000)) || hold.look(null, false, 64, 3, 9100) == null
-                || hold.look(null, false, 64, 3, 10700) != null) throw new IllegalStateException("The minimap flickers in rooms");
     }
 
     public static void main(String[] args) throws Exception {
         // Sharing first: it ends the program by itself if something fails.
         rooms();
+        freshStart();
+        linkTrouble();
         PillarsSelfTest.run(Files.createTempDirectory("milosmap-saeulen"));
         io.github.josuam.milosmap.share.core.SelfTest.main(args);
         Path folder = Path.of(args.length > 0 ? args[0] : "selftest");
@@ -93,8 +47,13 @@ public final class SelfTest {
         io.github.josuam.milosmap.minimap.MinimapSelfTest.run();
         io.github.josuam.milosmap.stats.StatsSelfTest.run();
         io.github.josuam.milosmap.EtappeSelfTest.run(folder.resolve("etappe-" + System.nanoTime()));
-        io.github.josuam.milosmap.WebGallery.selfTest();
-        io.github.josuam.milosmap.SharedMap.selfTest();
+        require(Coordinates.parse("12 64 -30").equals(java.util.List.of(12, 64, -30)), "coordinates with spaces");
+        require(Coordinates.parse("12, 64,-30").equals(java.util.List.of(12, 64, -30)), "coordinates with commas");
+        require(Coordinates.parse("-12,5 64 30,2").equals(java.util.List.of(-13, 64, 30)), "coordinates with decimal commas");
+        require(Coordinates.parse("/execute in minecraft:overworld run tp @s -30.50 64.00 12.00 90.0 5.0").equals(java.util.List.of(-31, 64, 12)), "F3+C");
+        require(Coordinates.parse("12").equals(java.util.List.of(12)) && Coordinates.parse("-").isEmpty() && Coordinates.parse("12 ~ 5").isEmpty(), "single or odd input");
+        io.github.josuam.milosmap.gallery.WebGallery.selfTest();
+        io.github.josuam.milosmap.sharedmap.SharedMap.selfTest();
         measures();
         savingDoesNotBlock(folder);
         storeKeepsTrack();
@@ -403,566 +362,13 @@ public final class SelfTest {
         System.out.println("Self test passed: " + folder.toAbsolutePath());
     }
 
-    /** Spielerköpfe gleiten ruhig zwischen den Meldungen, ziehen nach Stillstand kurz nach und springen bei großen Sprüngen. */
-    private static void movement() {
-        Tracks tracks = new Tracks();
-        for (int i = 0; i <= 3; i++) tracks.heard("a", "overworld", 10 * i, 0, 2000L * i);
-        if (Math.abs(tracks.at("a", 2000 + 3000).x() - 15) > 0.01) throw new IllegalStateException("No calm movement: " + tracks.at("a", 5000).x());
-        if (tracks.at("a", 100_000).x() != 30) throw new IllegalStateException("Does not stop at the last place");
-        tracks.heard("a", "overworld", 30, 0, 9000); // unverändert: zählt nicht
-        tracks.heard("a", "overworld", 40, 0, 60_000); // nach langem Stillstand
-        if (tracks.at("a", 59_000).x() != 30) throw new IllegalStateException("Glides slowly after standing still");
-        if (tracks.at("a", 62_000).x() != 40) throw new IllegalStateException("Does not catch up within one step");
-        tracks.heard("a", "overworld", 500, 0, 61_000);
-        if (tracks.at("a", 61_100).x() != 500) throw new IllegalStateException("A jump is not set directly");
-        tracks.heard("a", "the_nether", 501, 0, 62_000);
-        if (tracks.at("a", 62_100).x() != 501) throw new IllegalStateException("A dimension change is not set directly");
-        tracks.keep(java.util.Set.of());
-        if (tracks.at("a", 62_000) != null) throw new IllegalStateException("A player who left stays");
-    }
-
-    /** {@code /map changelog} zeigt die neueste Fassung mit neuen Funktionen; reine Fehlerbehebungen nicht. */
-    private static void changelog() throws java.io.IOException {
-        Changelog.Entry entry = Changelog.latestMajor("# Änderungen\n\n## 3\n**Fehlerbehebung**\n\n- c\n\n## 2\n**Großes Update**\n\n- b lang\n  umbrochen\n- b2\n\n### Ausführlich\n\nLanger Text.\n\n- nur Web\n\n## 1\n**Großes Update**\n- a\n");
-        if (entry == null || !entry.version().equals("2") || !entry.lines().equals(java.util.List.of("b lang umbrochen", "b2"))) {
-            throw new IllegalStateException("Changelog read wrong: " + entry);
-        }
-        if (Changelog.latestMajor("## 3\n**Fehlerbehebung**\n- c\n") != null) throw new IllegalStateException("A bugfix counts as major");
-        Path real = Path.of("CHANGELOG.md");
-        if (Files.exists(real) && Changelog.latestMajor(Files.readString(real)) == null) throw new IllegalStateException("The real changelog has no major entry");
-    }
-
-    /** Die Beleuchtung: eben bleibt unverändert, Türme werfen Schatten nach Südosten, Gruben sind dunkler, auch über Kachelränder. */
-    private static void lighting() throws Exception {
-        Light flat = new Light((x, z) -> 64, 40, 100);
-        flat.at(0, 0, 64, false, true);
-        if (flat.light(0.5f, 0.5f, 0.1f) != 1 || flat.shade(0.5f, 0.5f) != 0) throw new IllegalStateException("Flat ground is not neutral");
-        Light tower = new Light((x, z) -> x == 0 && z == 0 ? 72 : 64, 40, 100);
-        tower.at(2, 1, 64, false, true);
-        float behind = tower.shade(0.5f, 0.5f);
-        tower.at(-2, -1, 64, false, true);
-        if (behind <= 0.05f || tower.shade(0.5f, 0.5f) != 0) throw new IllegalStateException("The shadow falls the wrong way");
-        tower.at(0, 0, 72, false, true);
-        if (tower.light(0.02f, 0.5f, 0.1f) <= tower.light(0.98f, 0.5f, 0.1f)) throw new IllegalStateException("A raised block has no edges");
-        Light pit = new Light((x, z) -> Math.abs(x) < 2 && Math.abs(z) < 2 ? 58 : 64, 40, 100);
-        pit.at(0, 0, 58, false, false);
-        if (pit.light(0.5f, 0.5f, 0) >= 0.95f) throw new IllegalStateException("A pit is not darker");
-        // Schnee brennt nicht aus: Aufhellen nähert sich Weiß nur an, Abdunkeln multipliziert, eben bleibt die Farbe.
-        if (Light.lit(250, 1.15f, 255) > 255 || Light.lit(250, 1, 255) != 250 || Light.lit(200, 0.5f, 255) != 100) throw new IllegalStateException("Light clips");
-        Light missing = new Light((x, z) -> Short.MIN_VALUE, 40, 100);
-        missing.at(0, 0, 64, false, true);
-        if (missing.light(0.5f, 0.5f, 0.1f) != 1 || missing.shade(0.5f, 0.5f) != 0) throw new IllegalStateException("Unknown heights change the light");
-        // Über einem Höhenfeld (Kartenbilder) und über die Schnittstelle (Export) kommt dasselbe heraus.
-        int side = 64, margin = 21;
-        short[] ground = new short[side * side];
-        java.util.Random rough = new java.util.Random(11);
-        for (int i = 0; i < ground.length; i++) ground[i] = rough.nextInt(20) == 0 ? Short.MIN_VALUE : (short) (60 + rough.nextInt(12));
-        Light quick = new Light(ground, side, margin, 40, 100);
-        Light general = new Light((x, z) -> x + margin < 0 || z + margin < 0 || x + margin >= side || z + margin >= side
-                ? Short.MIN_VALUE : ground[(z + margin) * side + x + margin], 40, 100);
-        for (int z = -margin; z < side - margin; z++) {
-            for (int x = -margin; x < side - margin; x++) {
-                quick.at(x, z, 64, false, true);
-                general.at(x, z, 64, false, true);
-                if (quick.light(0.1f, 0.9f, 0.1f) != general.light(0.1f, 0.9f, 0.1f) || quick.shade(0.3f, 0.6f) != general.shade(0.3f, 0.6f)) {
-                    throw new IllegalStateException("The two ways light differently at " + x + " " + z);
-                }
-            }
-        }
-        // Übersicht einer Kachel: Eine Mauer am Ostrand der westlichen Nachbarkachel beschattet ihren Westrand.
-        Path folder = Files.createTempDirectory("milosmap-light");
-        MapStore store = new MapStore(folder, 8);
-        short stone = (short) store.palette.idFor("minecraft/block/stone", Palette.OPAQUE, 0xFF808080, "stone");
-        Region west = new Region(-1, 0), here = new Region(0, 0);
-        for (int z = 0; z < Region.SIZE; z++) {
-            for (int x = 0; x < Region.SIZE; x++) {
-                west.set(Region.index(x, z), new short[] {0, 0, stone}, new short[] {0, 0, (short) (x == Region.SIZE - 1 ? 74 : 64)}, new int[] {0, 0, 0xFFFFFF});
-                here.set(Region.index(x, z), new short[] {0, 0, stone}, new short[] {0, 0, 64}, new int[] {0, 0, 0xFFFFFF});
-            }
-        }
-        store.keep("minecraft_overworld", west);
-        store.keep("minecraft_overworld", here);
-        Textures textures = new Textures(store);
-        Overview.Shading shading = new Overview.Shading(40, 100, (dx, dz) -> store.heights("minecraft_overworld", dx, dz));
-        int[] lit = Overview.colors(here, textures, 1, shading), plain = Overview.colors(here, textures);
-        int edge = 100 * Region.SIZE + 2, middle = 100 * Region.SIZE + 200;
-        if ((lit[edge] & 255) >= (lit[middle] & 255) - 8) throw new IllegalStateException("No shadow across the tile edge");
-        if (lit[middle] != plain[middle]) throw new IllegalStateException("Light changed flat ground");
-        if ((Overview.colors(here, textures, 4, new Overview.Shading(40, 100, null))[0] & 0xFF000000) == 0) {
-            throw new IllegalStateException("The coarse lit picture is empty");
-        }
-        long before = store.surroundingStamp("minecraft_overworld", 0, 0);
-        west.set(0, new short[] {0, 0, stone}, new short[] {0, 0, 90}, new int[] {0, 0, 0xFFFFFF});
-        west.write(folder.resolve("minecraft_overworld").resolve("r.-1.0.hrm"));
-        if (new MapStore(folder, 8).surroundingStamp("minecraft_overworld", 0, 0) == before) {
-            throw new IllegalStateException("A changed neighbour keeps the old lit image");
-        }
-    }
-
-    /** Hänge verlaufen weich, um Plattformen liegt kein Saum, und die Morgensonne wirft die Schatten nach Westen. */
-    private static void softLightAndSun() {
-        java.util.Random rough = new java.util.Random(3);
-        int[] hill = new int[40];
-        for (int i = 1; i < hill.length; i++) hill[i] = hill[i - 1] + rough.nextInt(2); // Stufen von höchstens einem Block
-        Light slope = new Light((x, z) -> 64 + hill[Math.floorMod(x + z / 2, 40)], 0, 100);
-        for (int x = 8; x < 30; x++) {
-            slope.at(x, 0, 64 + hill[x], false, true);
-            float east = slope.light(1, 0.5f, 0.1f);
-            slope.at(x + 1, 0, 64 + hill[x + 1], false, true);
-            float west = slope.light(0, 0.5f, 0.1f);
-            require(Math.abs(east - west) < 0.02f, "no hard edge on a slope at " + x + ": " + east + " / " + west);
-        }
-        Light platform = new Light((x, z) -> x < 0 ? 72 : 64, 0, 100);
-        for (int x = 2; x < 12; x++) { // direkt an der Wand darf es etwas dunkler sein, weiter weg gar nicht
-            platform.at(x, 0, 64, false, true);
-            float beside = platform.light(0.5f, 0.5f, 0.1f);
-            require(x < 6 ? beside > 0.8f : beside == 1, "no rim of shade beside a platform at " + x + ": " + beside);
-        }
-        // Ein Baum (schmaler als das Gelände) ändert das Relief ringsum nicht, ein langer Hang wird eine ruhige Fläche.
-        Light tree = new Light((x, z) -> Math.abs(x) < 2 && Math.abs(z) < 2 ? 70 : 64, 0, 100);
-        tree.at(-6, -6, 64, false, false);
-        require(tree.light(0.5f, 0.5f, 0) == 1, "a tree does not shade the ground around it");
-        Light ramp = new Light((x, z) -> 64 + Math.floorDiv(x, 3), 0, 100);
-        ramp.at(40, 0, 64 + 13, false, false);
-        float one = ramp.light(0.5f, 0.5f, 0);
-        ramp.at(41, 0, 64 + 13, false, false);
-        require(one > 1.02f && Math.abs(one - ramp.light(0.5f, 0.5f, 0)) < 0.03f, "a slope towards the light is evenly brighter: " + one);
-        require(Light.sunStep(0) == Light.SUN_MORNING && Light.sunStep(23500) == Light.SUN_MORNING && Light.sunStep(6000) == Light.SUN_NOON
-                && Light.sunStep(10000) == Light.SUN_EVENING && Light.sunStep(18000) == Light.SUN_FIXED, "sun steps");
-        Light.Heights tower = (x, z) -> x == 0 && z == 0 ? 72 : 64;
-        Light morning = new Light(tower, 40, 100, Light.SUN_MORNING), evening = new Light(tower, 40, 100, Light.SUN_EVENING);
-        morning.at(-3, 2, 64, false, true);
-        evening.at(-3, 2, 64, false, true);
-        require(morning.shade(0.5f, 0.5f) > 0.05f && evening.shade(0.5f, 0.5f) == 0, "the morning shadow falls to the west");
-        // Zeitmaß: ein Detailstück bei 8 Bildpunkten je Block über rauem Gelände.
-        int side = 32 + 2 * Light.margin(100), margin = Light.margin(100);
-        short[] ground = new short[side * side];
-        for (int i = 0; i < ground.length; i++) ground[i] = (short) (60 + rough.nextInt(4));
-        float sum = 0;
-        long best = Long.MAX_VALUE;
-        for (int run = 0; run < 20; run++) {
-            long start = System.nanoTime();
-            Light light = new Light(ground, side, margin, 40, 100);
-            for (int z = 0; z < 32; z++) for (int x = 0; x < 32; x++) {
-                light.at(x, z, ground[(z + margin) * side + x + margin], false, true);
-                for (int p = 0; p < 64; p++) sum += light.light((p % 8 + 0.5f) / 8, (p / 8 + 0.5f) / 8, 0.125f) + light.shade((p % 8 + 0.5f) / 8, (p / 8 + 0.5f) / 8);
-            }
-            best = Math.min(best, System.nanoTime() - start);
-        }
-        require(sum > 0, "light computed");
-        System.out.println("  light  piece of 32 blocks at 8 px: " + best / 1000 + " µs");
-    }
-
-    /** Ein Haus und ein Baum auf flachem Boden: alle Wände da, Oberseiten lückenlos, die Maus trifft das Dach. */
-    private static void relief() {
-        int n = 32, wide = n + 2 * Relief3d.MARGIN;
-        float[] heights = new float[wide * wide];
-        byte[] kind = new byte[wide * wide];
-        Arrays.fill(heights, 64);
-        for (int z = 10; z < 20; z++) for (int x = 8; x < 20; x++) heights[(z + Relief3d.MARGIN) * wide + x + Relief3d.MARGIN] = 70;
-        Relief3d.Mesh house = Relief3d.mesh(heights, kind, n, (x, z, part, depth) -> 5);
-        int blocks = 0, walls = 0;
-        float[] corners = house.corners();
-        for (int i = 0, last = 3 * Relief3d.Mesh.NUMBERS; i < corners.length; i += 4 * Relief3d.Mesh.NUMBERS) {
-            if (corners[i + 5] == Relief3d.FLAT) blocks += Math.round((corners[i + last] - corners[i]) * (corners[i + last + 1] - corners[i + 1]));
-            else if (corners[i + 5] != Relief3d.BEHIND) walls++;
-        }
-        require(blocks == n * n && walls == 2 * (10 + 12) * 6, "house walls down to the ground");
-        require(house.over()[12 * n + 10] == 70 && house.over()[0] == 64 && house.terrain()[0] == 64 && house.peaks()[3 * n / 4 + 3] == 70 && house.lows()[0] == 64, "heights of a piece");
-        for (int z = 24; z < 29; z++) for (int x = 24; x < 29; x++) {
-            heights[(z + Relief3d.MARGIN) * wide + x + Relief3d.MARGIN] = 70;
-            kind[(z + Relief3d.MARGIN) * wide + x + Relief3d.MARGIN] = Relief3d.LEAVES;
-        }
-        int[] seen = new int[Relief3d.Part.values().length];
-        Relief3d.mesh(heights, kind, n, (x, z, part, depth) -> { seen[part.ordinal()]++; return 0; });
-        require(seen[Relief3d.Part.FLOOR.ordinal()] == 25 && seen[Relief3d.Part.TRUNK.ordinal()] == 4 * 5, "floor and one trunk under a tree");
-        require(!Camera3d.shown(6, 1080) && Camera3d.shown(6.1, 1080) && !Camera3d.shown(12, 2160) && Camera3d.tilt(6, 100, 100, 0, 0) == 0 && Camera3d.tilt(9, 100, 100, 0, 0) > 0
-                && Camera3d.tilt(20, 60, 60, 80, 0) < Camera3d.tilt(20, 60, 60, 0, 0) && Camera3d.plants(12, 1080) == 1 && Camera3d.plants(24, 1080) == 0, "camera by zoom and height");
-        // Die Bildmitte liegt weit im Osten: Das Dach rückt nach Westen über den Boden daneben, der Boden bleibt an seinem Platz.
-        Camera3d camera = new Camera3d();
-        camera.fields(java.util.List.of(new Camera3d.Field(0, 0, house), new Camera3d.Field(n, 0, Relief3d.mesh(flat(wide), new byte[wide * wide], n, (x, z, part, depth) -> 0))));
-        camera.follow(40, 15, 20, 1920, 1080, 1920, 1080, 0, 0);
-        require(Math.abs(camera.level() - 64) < 1.5 && camera.tilt() > 0, "camera stands above the ground: " + camera.level());
-        double[] roof = camera.shift(8.5, 15.5), hit = camera.pointed(roof[0], roof[1]), wall = camera.pointed(roof[0] - 0.2, roof[1]);
-        require(roof[0] < 8.5 && Math.abs(hit[0] - 8.5) < 0.01 && Math.abs(hit[1] - 15.5) < 0.01 && wall[0] >= 8, "the pointer hits the leaning roof");
-        double[] ground = camera.pointed(2, 15);
-        require(Math.abs(ground[0] - 2) < 1, "the pointer hits the ground");
-        require(camera.placed(8.5, 15.5, 71)[0] == roof[0] && camera.placed(-500, 3, 90)[0] == -500, "markers stand on the roof, and stay in place where nothing is known");
-        camera.reset();
-        require(camera.shift(8.5, 15.5)[0] == 8.5 && camera.pointed(3, 4)[0] == 3, "flat again");
-        require(Relief3d.below("minecraft:oak_stairs", 1).contains("minecraft:oak_planks") && Relief3d.below("minecraft:grass_block", 2).contains("minecraft:dirt")
-                && Relief3d.below("minecraft:stone", 3).isEmpty() && Relief3d.trunk("minecraft:birch_leaves").equals("minecraft:birch_log"), "what walls are made of");
-    }
-
-    private static float[] flat(int wide) {
-        float[] heights = new float[wide * wide];
-        Arrays.fill(heights, 64);
-        return heights;
-    }
-
-    /** Seerosen und geflutete Pflanzen haben die Höhe der Wasseroberfläche; Felder werden nicht glattgezogen und lassen keine Streifen. */
-    private static void waterAndFields() throws Exception {
-        MapStore store = new MapStore(Files.createTempDirectory("milosmap-water"), 8);
-        short water = (short) store.palette.idFor("t/water", Palette.WATER, 0x3F76E4, "minecraft:water");
-        short lily = (short) store.palette.idFor("t/lily", 0, 0x20801F, "minecraft:lily_pad");
-        short kelp = (short) store.palette.idFor("t/kelp", 0, 0x508030, "minecraft:kelp");
-        short sand = (short) store.palette.idFor("t/sand", Palette.OPAQUE, 0xDBD3A0, "minecraft:sand");
-        Region region = new Region(0, 0);
-        region.set(0, new short[] {lily, water, sand}, new short[] {63, 62, 50}, new int[] {0, 0, 0});
-        region.set(1, new short[] {kelp, 0, sand}, new short[] {62, 0, 50}, new int[] {0, 0, 0});
-        region.set(2, new short[] {water, kelp, sand}, new short[] {62, 62, 50}, new int[] {0, 0, 0});
-        for (int i = 0; i < 3; i++) require(region.surfaceHeight(i, store.palette) == 62, "water surface in column " + i);
-        // Feld: ein dichtes Gewächs behält nah gezeichnet sein Muster.
-        writeNoiseTexture(store, "t/soil", 0x6B3A20, 20);
-        writePlantTexture(store, "t/wheat");
-        short soil = (short) store.palette.idFor("t/soil", Palette.OPAQUE, 0x6B3A20, "minecraft:farmland");
-        short wheat = (short) store.palette.idFor("t/wheat", 0, 0xB0A030, "minecraft:wheat");
-        Region field = new Region(0, 0);
-        for (int z = 0; z < 16; z++) for (int x = 0; x < 16; x++) {
-            field.set(Region.index(x, z), new short[] {wheat, 0, soil}, new short[] {64, 0, 63}, new int[] {0xFFFFFF, 0, 0xFFFFFF});
-        }
-        store.keep("minecraft_overworld", field);
-        int[] near = new ImageRenderer.Piece(store).draw("minecraft_overworld", 4, 4, 4, 8, 0, 100);
-        require(Arrays.stream(near).distinct().count() > 2, "a field is not drawn in one colour");
-        // Gewächs aus zwei quer stehenden Flächen: kein durchsichtiger Streifen am Blockrand.
-        int[] yellow = new int[256];
-        Arrays.fill(yellow, 0xFFC0A030);
-        float[][] uv = {{0, 0}, {0, 1}, {1, 1}, {1, 0}};
-        java.util.List<TopView.Face> crop = new java.util.ArrayList<>();
-        for (float z : new float[] {0.25f, 0.75f}) crop.add(new TopView.Face(new float[][] {{0, 1, z}, {0, 0, z}, {1, 0, z}, {1, 1, z}}, uv, yellow, 16, false));
-        TopView.View grown = TopView.draw(crop);
-        for (int x = 0; x < 16; x++) require((grown.argb()[x] >>> 24) > 0 && (grown.argb()[15 * 16 + x] >>> 24) > 0, "no stripe at the edge of a crop");
-        require(Arrays.stream(grown.argb()).anyMatch(c -> (c >>> 24) < 255), "a crop stays see-through for the map");
-    }
-
-    /** Weit draußen hat jeder Block dieselbe Farbe wie der Durchschnitt des nah gezeichneten: Wasser, Laub, Pflanzen und Glas. */
-    /** Aus Xaero: Seerosen ohne Wasser darunter und Seegras ohne Wasser darum bekommen es beim Laden. */
-    private static void missingWater() throws Exception {
-        MapStore store = new MapStore(Files.createTempDirectory("water"), 2);
-        short water = (short) store.palette.idFor("water", Palette.WATER, 1, "minecraft:water");
-        short lily = (short) store.palette.idFor("lily", 0, 1, "minecraft:lily_pad");
-        short grass = (short) store.palette.idFor("seagrass", 0, 1, "minecraft:seagrass");
-        short sand = (short) store.palette.idFor("sand", Palette.OPAQUE, 1, "minecraft:sand");
-        Region r = store.region("minecraft_overworld", 0, 0, true);
-        r.set(0, new short[] {lily, 0, sand}, new short[] {63, 0, 62}, new int[3]);
-        r.set(1, new short[] {grass, 0, sand}, new short[] {62, 0, 61}, new int[3]);
-        store.keep("minecraft_overworld", r);
-        store.saveAll();
-        Region read = new MapStore(store.root(), 2).readRegion("minecraft_overworld", 0, 0);
-        require(read.paletteId[0][0] == lily && read.paletteId[1][0] == water && read.height[1][0] == 62, "water below a lily pad");
-        require(read.paletteId[0][1] == water && read.paletteId[1][1] == grass && read.paletteId[2][1] == sand, "water above seagrass");
-    }
-
-    private static void farColours() throws Exception {
-        MapStore store = new MapStore(Files.createTempDirectory("milosmap-far"), 8);
-        writeNoiseTexture(store, "t/stone", 0x7F7F7F, 12);
-        writeWaterTexture(store, "t/water", 0xB0B0B0, 180);
-        writeLeavesTexture(store, "t/leaves");
-        writePlantTexture(store, "t/plant");
-        BufferedImage pane = new BufferedImage(16, 16, BufferedImage.TYPE_INT_ARGB);
-        for (int i = 0; i < 16; i++) { pane.setRGB(i, 0, 0xFFE0F0F8); pane.setRGB(0, i, 0xFFE0F0F8); }
-        save(store, "t/glass", pane);
-        String[] names = {"t/water", "t/leaves", "t/plant", "t/glass", "t/stone"};
-        int[] flags = {Palette.WATER, Palette.LEAVES, 0, 0, Palette.OPAQUE};
-        int[] tints = {0x3F76E4, 0x59AE30, 0xFFFFFF, 0xFFFFFF, 0xFFFFFF};
-        short stone = (short) store.palette.idFor("t/stone", Palette.OPAQUE, 0x7F7F7F, "stone");
-        Region region = new Region(0, 0);
-        for (int n = 0; n < names.length; n++) {
-            // Die gemerkte Durchschnittsfarbe ist absichtlich falsch: es zählt das Bild.
-            short id = n == 4 ? stone : (short) store.palette.idFor(names[n], flags[n], 0xFF00FF, names[n]);
-            for (int z = 0; z < 16; z++) for (int x = n * 16; x < n * 16 + 16; x++) {
-                region.set(Region.index(x, z), new short[] {id, 0, stone}, new short[] {64, 0, (short) (n == 0 ? 58 : 64)}, new int[] {tints[n], 0, 0xFFFFFF});
-            }
-        }
-        store.keep("minecraft_overworld", region);
-        int[] far = Overview.colors(region, new Textures(store));
-        for (int n = 0; n < names.length; n++) {
-            int[] near = new ImageRenderer.Piece(store).draw("minecraft_overworld", n * 16 + 8, 8, 1, 16, 0, 100);
-            int seen = far[8 * Region.SIZE + n * 16 + 8];
-            for (int shift = 0; shift <= 16; shift += 8) {
-                int sum = 0;
-                for (int c : near) sum += c >> shift & 255;
-                if (Math.abs(sum / near.length - (seen >> shift & 255)) > 3) {
-                    throw new IllegalStateException(names[n] + " looks different from far away: " + Integer.toHexString(seen) + ", near " + sum / near.length + " at bit " + shift);
-                }
-            }
-        }
-    }
-
-    /** Abgelegte Kartenbilder gelten nur für genau den Stand der Dateien; zum Zeichnen gelesene Kacheln werden geteilt. */
-    private static void keptImagesAndShownTiles(Path folder) throws Exception {
-        if (Files.isDirectory(folder.resolve("kept"))) { // Reste eines früheren Laufs
-            try (var old = Files.walk(folder.resolve("kept"))) {
-                for (Path p : old.sorted(java.util.Comparator.reverseOrder()).toList()) Files.delete(p);
-            }
-        }
-        MapStore store = new MapStore(folder.resolve("kept"), 8);
-        String dim = "minecraft_overworld", both = dim + MapStore.SHARED;
-        short stone = (short) store.palette.idFor("minecraft/block/stone", Palette.OPAQUE, 0xFF808080, "stone");
-        Region region = new Region(0, 0);
-        region.set(0, new short[] {0, 0, stone}, new short[] {0, 0, 64}, new int[] {0, 0, 0xFFFFFF});
-        store.keep(dim, region);
-        MapStore fresh = new MapStore(folder.resolve("kept"), 8);
-        long stamp = fresh.fileStamp(dim, 0, 0);
-        if (stamp == 0 || fresh.fileStamp(dim, 5, 5) != 0 || fresh.fileStamp(both, 0, 0) == 0 || fresh.fileStamp(both, 0, 0) == stamp) {
-            throw new IllegalStateException("File stamps wrong");
-        }
-        Path image = fresh.imageFile(dim, 0, 0, 4);
-        int[] pixels = new int[128 * 128];
-        for (int i = 0; i < pixels.length; i++) pixels[i] = 0xFF000000 | i;
-        ImageCache.write(image, stamp, 128, pixels);
-        if (!java.util.Arrays.equals(ImageCache.read(image, stamp, 128), pixels)) throw new IllegalStateException("Kept image differs");
-        if (ImageCache.read(image, stamp + 1, 128) != null || ImageCache.read(image, stamp, 256) != null) {
-            throw new IllegalStateException("An outdated kept image was used");
-        }
-        Files.write(image, new byte[] {1, 2, 3});
-        if (ImageCache.read(image, stamp, 128) != null) throw new IllegalStateException("A damaged kept image was used");
-        // Zum Zeichnen: dieselbe Kachel nur einmal, eine geänderte Datei neu, für „+shared“ zusammengelegt.
-        Region shown = fresh.viewRegion(dim, 0, 0);
-        if (shown != fresh.viewRegion(dim, 0, 0)) throw new IllegalStateException("The shown tile was read twice");
-        Region combined = fresh.viewRegion(both, 0, 0);
-        if (combined != fresh.viewRegion(both, 0, 0)) throw new IllegalStateException("The combined tile was built twice");
-        Region other = new Region(0, 0);
-        other.set(1, new short[] {0, 0, stone}, new short[] {0, 0, 70}, new int[] {0, 0, 0xFFFFFF});
-        other.write(folder.resolve("kept").resolve(MapStore.sharedLayer(dim)).resolve("r.0.0.hrm"));
-        Region after = fresh.viewRegion(both, 0, 0);
-        if (after == combined || !after.isKnown(1) || !after.isKnown(0)) throw new IllegalStateException("A new shared tile did not show");
-        // Sieht ein Eintrag der Farbtabelle anders aus, gelten alte Bilder nicht mehr, auch nach einem Neustart.
-        long before = fresh.fileStamp(dim, 0, 0);
-        fresh.palette.replace(stone, "minecraft/block/stone", Palette.OPAQUE, 0xFF808080);
-        if (fresh.fileStamp(dim, 0, 0) != before) throw new IllegalStateException("An unchanged colour dropped the images");
-        fresh.palette.replace(stone, "minecraft/block/stone", Palette.OPAQUE, 0xFF707070);
-        if (fresh.fileStamp(dim, 0, 0) == before) throw new IllegalStateException("A changed colour keeps the old images");
-        if (new MapStore(folder.resolve("kept"), 8).fileStamp(dim, 0, 0) != fresh.fileStamp(dim, 0, 0)) {
-            throw new IllegalStateException("The colour revision is not kept");
-        }
-        // Ungeschriebene Änderungen im Speicher: kein abgelegtes Bild darf gelten.
-        Region held = fresh.region(dim, 0, 0, false);
-        held.set(2, new short[] {0, 0, stone}, new short[] {0, 0, 65}, new int[] {0, 0, 0xFFFFFF});
-        if (fresh.fileStamp(dim, 0, 0) != 0 || fresh.fileStamp(both, 0, 0) != 0) throw new IllegalStateException("Unsaved changes are ignored");
-        if (!fresh.viewRegion(both, 0, 0).isKnown(2)) throw new IllegalStateException("A recorded column does not show");
-    }
-
-    /** Die Zahlen der Messanzeige sind, was ihre Namen sagen: je Minute heißt über die letzte Minute gezählt. */
-    private static void measures() {
-        for (int i = 0; i < 120; i++) io.github.josuam.milosmap.Messung.scanChunk(1_000_000L);
-        for (int i = 0; i < 30; i++) io.github.josuam.milosmap.Messung.upload();
-        io.github.josuam.milosmap.Messung.sync(500, 10);
-        io.github.josuam.milosmap.Messung.sync(300, 10);
-        var report = io.github.josuam.milosmap.Messung.bericht();
-        expect("chunks " + report.get("scan_chunks_min").getAsInt(), "chunks 120");
-        expect("uploads " + report.get("uploads_min").getAsInt(), "uploads 30");
-        expect("columns " + report.get("sync_spalten_min").getAsInt(), "columns 800");
-    }
-
-    /**
-     * Writing a tile takes a tenth of a second. The game thread asks the store every frame what is in memory and must not
-     * wait for that.
-     */
-    private static void savingDoesNotBlock(Path folder) throws Exception {
-        MapStore store = new MapStore(folder.resolve("busy"), 8);
-        Region region = new Region(0, 0);
-        Random random = new Random(1);
-        for (int i = 0; i < Region.CELLS; i++) {
-            region.set(i, new short[] {0, 0, (short) (1 + random.nextInt(40))}, new short[] {0, 0, (short) (60 + random.nextInt(12))},
-                    new int[] {0, 0, random.nextInt(8)});
-        }
-        long[] writing = new long[1];
-        Throwable[] failed = new Throwable[1];
-        Thread writer = new Thread(() -> {
-            long from = System.nanoTime();
-            try {
-                for (int i = 0; i < 5; i++) {
-                    region.set(0, new short[] {0, 0, 1}, new short[] {0, 0, (short) (100 + i)}, new int[3]); // Unverändertes schreibt keep nicht
-                    store.keep("minecraft_overworld", region);
-                }
-            } catch (Exception e) {
-                failed[0] = e;
-            }
-            writing[0] = (System.nanoTime() - from) / 5;
-        });
-        writer.start();
-        long worst = 0;
-        while (writer.isAlive()) {
-            long from = System.nanoTime();
-            store.cachedVersion("minecraft_overworld", 0, 0);
-            worst = Math.max(worst, System.nanoTime() - from);
-            Thread.sleep(1);
-        }
-        writer.join();
-        if (failed[0] != null) throw new IllegalStateException("Saving failed", failed[0]);
-        System.out.println("writing a tile " + writing[0] / 1_000_000 + " ms, longest wait of the game thread " + worst / 1_000_000 + " ms");
-        if (worst > writing[0] / 2) throw new IllegalStateException("The game thread waits while a tile is written: " + worst / 1_000_000 + " ms");
-        Region loaded = new MapStore(folder.resolve("busy"), 8).region("minecraft_overworld", 0, 0, false);
-        if (loaded == null || !Arrays.equals(loaded.paletteId[2], region.paletteId[2])) throw new IllegalStateException("The kept tile was not saved");
-    }
-
-    /** Zähler je Fläche, Sichern und kaputte Dateien des Kachelspeichers. */
-    private static void storeKeepsTrack() throws Exception {
-        Path folder = Files.createTempDirectory("milosmap-store");
-        String dim = "minecraft_overworld";
-        short[] stone = {0, 0, 4}, heights = new short[3];
-        MapStore store = new MapStore(folder, 4);
-        Region region = store.region(dim, 0, 0, true);
-        long near = store.changes(dim, 0, 0, 31, 31), far = store.changes(dim, 64, 64, 95, 95), across = store.changes(dim, -40, 0, 10, 10), all = Region.changes();
-        region.set(Region.index(5, 5), stone, heights, new int[3]);
-        if (store.changes(dim, 0, 0, 31, 31) == near || store.changes(dim, -40, 0, 10, 10) == across || Region.changes() == all) throw new IllegalStateException("A change is not counted");
-        if (store.changes(dim, 64, 64, 95, 95) != far) throw new IllegalStateException("A change counts for the whole tile");
-        if (store.changes(dim + MapStore.SHARED, 0, 0, 511, 511) != store.changes(dim, 0, 0, 511, 511)) throw new IllegalStateException("The shared layer counts differently");
-        // Verdrängen und wieder lesen ist keine Änderung; danach zählt sie weiter.
-        near = store.changes(dim, 0, 0, 31, 31);
-        for (int rx = 1; rx < 6; rx++) store.region(dim, rx, 0, true).set(0, stone, heights, new int[3]);
-        expect("held " + (store.cachedVersion(dim, 0, 0) >= 0), "held false");
-        Region again = store.region(dim, 0, 0, false);
-        if (again == region || !again.isKnown(Region.index(5, 5))) throw new IllegalStateException("The dropped tile was not saved");
-        if (store.changes(dim, 0, 0, 31, 31) != near) throw new IllegalStateException("Reading again counts as a change");
-        again.set(Region.index(6, 5), stone, heights, new int[3]);
-        if (store.changes(dim, 0, 0, 31, 31) == near) throw new IllegalStateException("The counter was lost with the tile");
-        // Geändert, bis die Datei wirklich da ist; ein gescheitertes Schreiben ändert daran nichts.
-        expect("dirty " + again.dirty(), "dirty true");
-        Path blocked = Files.write(folder.resolve("file"), new byte[] {1});
-        try {
-            again.write(blocked.resolve("r.0.0.hrm"));
-            throw new IllegalStateException("Writing below a file worked");
-        } catch (java.io.IOException expected) {
-            expect("dirty " + again.dirty(), "dirty true");
-        }
-        store.saveAll();
-        expect("dirty " + again.dirty(), "dirty false");
-        // Kaputte Dateien bleiben alle liegen, eine zweite überschreibt die erste nicht.
-        for (int n = 0; n < 2; n++) {
-            Files.write(folder.resolve(dim).resolve("r.9.9.hrm"), new byte[] {1, 2, 3});
-            if (new MapStore(folder, 4).region(dim, 9, 9, false) != null) throw new IllegalStateException("A damaged tile was read");
-        }
-        byte[] whole = Files.readAllBytes(folder.resolve(dim).resolve("r.0.0.hrm"));
-        Files.write(folder.resolve(dim).resolve("r.0.0.hrm"), Arrays.copyOf(whole, whole.length / 2));
-        if (new MapStore(folder, 4).region(dim, 0, 0, false) != null) throw new IllegalStateException("A cut off tile was read");
-        for (String name : new String[] {"r.9.9.hrm.broken", "r.9.9.hrm.broken2", "r.0.0.hrm.broken"}) {
-            if (!Files.isRegularFile(folder.resolve(dim).resolve(name))) throw new IllegalStateException("Not set aside: " + name);
-        }
-        // Nur gerade nicht lesbar (hier: ein Ordner an der Stelle der Datei): nie beiseitelegen, nie leer neu beginnen.
-        Path odd = Files.createDirectories(folder.resolve(dim).resolve("r.8.8.hrm"));
-        try {
-            store.region(dim, 8, 8, true);
-            throw new IllegalStateException("An unreadable tile was started over");
-        } catch (java.io.UncheckedIOException expected) {
-            if (!Files.isDirectory(odd)) throw new IllegalStateException("An unreadable tile was moved");
-        }
-    }
-
-    /** Marken am Kartenrand verdecken sich nie, wo auch immer die Spieler stehen. */
-    private static void edgeMarks() {
-        // Zwei mit einem Punkt Abstand gehören zusammen, auch wo ein festes Raster seine Grenze hätte.
-        var near = EdgeMarks.group(java.util.List.of(new double[] {100, 85.9}, new double[] {100, 86.1}), p -> p[0], p -> p[1], 38);
-        expect("groups " + near.size(), "groups 1");
-        Random random = new Random(3);
-        java.util.List<double[]> many = new java.util.ArrayList<>();
-        for (int i = 0; i < 200; i++) many.add(new double[] {random.nextInt(2) * 370 + 28, 48 + random.nextDouble() * 150});
-        var groups = EdgeMarks.group(many, p -> p[0], p -> p[1], 38);
-        int members = 0;
-        for (var group : groups) {
-            members += group.size();
-            for (var other : groups) {
-                double[] a = group.get(0), b = other.get(0);
-                if (group != other && Math.abs(a[0] - b[0]) < 38 && Math.abs(a[1] - b[1]) < 38) throw new IllegalStateException("Two edge markers overlap");
-            }
-        }
-        expect("players " + members, "players 200");
-        // Seitenfeld auf schmalem Schirm: die freie Fläche endet links der Mitte. Nordost zeigt trotzdem Nordost.
-        double[] at = EdgeMarks.place(1100, 20, 213, 120, 28, 183, 48, 206);
-        if (at == null || at[0] != 183 || at[1] >= 127) throw new IllegalStateException("Marker to the north east: " + Arrays.toString(at));
-        at = EdgeMarks.place(1100, 120, 213, 120, 28, 399, 48, 206);
-        expect(Math.round(at[0]) + " " + Math.round(at[1]), "399 120");
-    }
-
-    /** The files of the shared map: a base tile, a built-in tile on top, a change, and both laid over the own map. */
-    private static void sharedMap(Path folder) throws Exception {
-        int n = 3 * SharedFormat.CELLS;
-        java.nio.ByteBuffer base = little(8 * n);
-        base.putChar(2 * (2 * SharedFormat.CELLS + 5), (char) 7);                       // ground block 7 in column 5
-        base.putShort(2 * n + 2 * (2 * SharedFormat.CELLS + 5), (short) 64);
-        SharedFormat.Tile tile = SharedFormat.base(packed(base.array()));
-        expect((int) tile.id()[2 * SharedFormat.CELLS + 5] + " " + tile.height()[2 * SharedFormat.CELLS + 5], "7 64");
-
-        // Two columns built in: one over what the base map still shows, one over something that has changed since.
-        byte[] head = "{\"tex\":[[50000,1,\"#112233\",\"mod:block\"]],\"k\":2}".getBytes(java.nio.charset.StandardCharsets.UTF_8);
-        java.nio.ByteBuffer kachel = little(8 + head.length + 2 * 30);
-        kachel.putInt(4, head.length);
-        kachel.put(8, head);
-        int q = 8 + head.length;
-        kachel.putChar(q, (char) 5);
-        kachel.putChar(q + 2, (char) 6);
-        kachel.putInt(q + 4, SharedFormat.groundNumber(tile, 5));
-        kachel.putInt(q + 8, 12345);
-        kachel.putChar(q + 12 + 2 * 4, (char) 50000);
-        kachel.putChar(q + 12 + 2 * 5, (char) 50000);
-        byte[] member = packed(kachel.array());
-        java.nio.ByteBuffer file = little(4 + member.length);
-        file.putInt(0, member.length);
-        file.put(4, member);
-        SharedFormat.Tile out = tile.copy();
-        java.util.List<SharedFormat.Named> named = SharedFormat.built(tile, out, file.array());
-        expect(named.get(0).number() + " " + named.get(0).name(), "50000 mod:block");
-        expect((int) out.id()[2 * SharedFormat.CELLS + 5] + " " + (int) out.id()[2 * SharedFormat.CELLS + 6], "50000 0");
-
-        byte[] partHead = "{\"tex\":[],\"n\":{\"overworld\":1}}".getBytes(java.nio.charset.StandardCharsets.UTF_8);
-        java.nio.ByteBuffer part = little(8 + partHead.length + 8 + 24);
-        part.putInt(4, partHead.length);
-        part.put(8, partHead);
-        int o = 8 + partHead.length;
-        part.putInt(o, -3);
-        part.putInt(o + 4, 700);
-        part.putChar(o + 8 + 2 * 2, (char) 20001);
-        SharedFormat.Changes change = SharedFormat.part(packed(part.array()), 0, packed(part.array()).length).changes().get(0);
-        expect(change.dimension() + " " + change.x()[0] + " " + change.z()[0] + " " + (int) change.id()[2], "overworld -3 700 20001");
-
-        // The number in front of a part, on the public line and on the members' one (behind the layer).
-        expect(SharedFormat.number(new byte[] {1, 2, 0, 0, 9}, 0) + " " + SharedFormat.number(new byte[] {2, 1, 2, 0, 0, 9}, 1), "513 513");
-
-        // The shared map lies on top of the own one, column by column.
-        MapStore store = new MapStore(folder.resolve("shared"), 8);
-        String layer = "minecraft_overworld";
-        store.region(layer, 0, 0, true).set(1, new short[] {0, 0, 4}, new short[3], new int[3]);
-        store.region(layer, 0, 0, true).set(2, new short[] {0, 0, 4}, new short[3], new int[3]);
-        store.region(MapStore.sharedLayer(layer), 0, 0, true).set(2, new short[] {0, 0, 9}, new short[3], new int[3]);
-        Region both = store.readRegion(layer + MapStore.SHARED, 0, 0);
-        expect(both.paletteId[2][1] + " " + both.paletteId[2][2], "4 9");
-        expect(String.valueOf(store.cachedVersion(layer + MapStore.SHARED, 0, 0)), String.valueOf(both.version));
-        expect(Names.label("minecraft_the_nether_roof" + MapStore.SHARED), "nether-roof");
-
-        // The tile just asked for stays in memory, even when all others are unsaved: it is about to be written into.
-        MapStore full = new MapStore(folder.resolve("full"), 4);
-        for (int rx = 0; rx < 5; rx++) {
-            full.region(layer, rx, 0, true).set(0, new short[] {0, 0, 4}, new short[3], new int[3]);
-            expect(String.valueOf(full.cachedVersion(layer, rx, 0) >= 0), "true");
-        }
-        // The tiles of a layer are its own only, not those of other layers that happen to be in memory.
-        expect("tiles " + full.regions(layer).size() + " " + full.regions("minecraft_the_end").size(), "tiles 5 0");
-    }
-
-    private static java.nio.ByteBuffer little(int size) {
-        return java.nio.ByteBuffer.allocate(size).order(java.nio.ByteOrder.LITTLE_ENDIAN);
-    }
-
-    private static byte[] packed(byte[] raw) throws Exception {
-        java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
-        try (java.util.zip.GZIPOutputStream out = new java.util.zip.GZIPOutputStream(bytes)) {
-            out.write(raw);
-        }
-        return bytes.toByteArray();
-    }
-
-    private static void expect(String actual, String expected) {
-        if (!actual.equals(expected)) throw new IllegalStateException("Expected " + expected + " but got " + actual);
-    }
-
-    private static int[] readTexture(MapStore store, String name) throws Exception {
+    static int[] readTexture(MapStore store, String name) throws Exception {
         return Textures.readSquare(store.textureFile(name), new int[1]);
     }
 
-    private static int channel(int value) { return Math.max(0, Math.min(255, value)); }
+    static int channel(int value) { return Math.max(0, Math.min(255, value)); }
 
-    private static void writeNoiseTexture(MapStore store, String name, int color, int noise) throws Exception {
+    static void writeNoiseTexture(MapStore store, String name, int color, int noise) throws Exception {
         BufferedImage image = new BufferedImage(16, 16, BufferedImage.TYPE_INT_ARGB);
         Random random = new Random(name.hashCode());
         for (int y = 0; y < 16; y++) for (int x = 0; x < 16; x++) {
@@ -973,7 +379,7 @@ public final class SelfTest {
         save(store, name, image);
     }
 
-    private static void writeWaterTexture(MapStore store, String name, int color, int alpha) throws Exception {
+    static void writeWaterTexture(MapStore store, String name, int color, int alpha) throws Exception {
         BufferedImage image = new BufferedImage(16, 16, BufferedImage.TYPE_INT_ARGB);
         Random random = new Random(5);
         for (int y = 0; y < 16; y++) for (int x = 0; x < 16; x++) {
@@ -984,7 +390,7 @@ public final class SelfTest {
         save(store, name, image);
     }
 
-    private static void writeLeavesTexture(MapStore store, String name) throws Exception {
+    static void writeLeavesTexture(MapStore store, String name) throws Exception {
         BufferedImage image = new BufferedImage(16, 16, BufferedImage.TYPE_INT_ARGB);
         Random random = new Random(3);
         for (int y = 0; y < 16; y++) for (int x = 0; x < 16; x++) {
@@ -993,27 +399,17 @@ public final class SelfTest {
         save(store, name, image);
     }
 
-    private static void writePlantTexture(MapStore store, String name) throws Exception {
+    static void writePlantTexture(MapStore store, String name) throws Exception {
         BufferedImage image = new BufferedImage(16, 16, BufferedImage.TYPE_INT_ARGB);
         for (int y = 5; y < 10; y++) for (int x = 6; x < 10; x++) image.setRGB(x, y, 0xFFCC2222);
         for (int y = 10; y < 16; y++) image.setRGB(8, y, 0xFF2D7A22);
         save(store, name, image);
     }
 
-    private static void save(MapStore store, String name, BufferedImage image) throws Exception {
+    static void save(MapStore store, String name, BufferedImage image) throws Exception {
         Path file = store.textureFile(name);
         Files.createDirectories(file.getParent());
         ImageIO.write(image, "png", file.toFile());
     }
 
-    /** „Beim Start verbinden“: genau einmal, und nie nachdem schon eine Welt, ein Versuch oder eine Trennung da war. */
-    private static void autoJoin() {
-        AutoJoinRule rule = new AutoJoinRule();
-        if (rule.due(AutoJoinRule.Seen.OTHER) || rule.due(AutoJoinRule.Seen.OTHER)) throw new IllegalStateException("Joined while the game loads");
-        if (!rule.due(AutoJoinRule.Seen.TITLE)) throw new IllegalStateException("Not joined on the first title screen");
-        if (rule.due(AutoJoinRule.Seen.TITLE) || rule.due(AutoJoinRule.Seen.GAME) || rule.due(AutoJoinRule.Seen.TITLE)) throw new IllegalStateException("Joined twice");
-        rule = new AutoJoinRule();
-        if (rule.due(AutoJoinRule.Seen.GAME) || rule.due(AutoJoinRule.Seen.TITLE)) throw new IllegalStateException("Joined after a game or a kick");
-        System.out.println("  ok     join at start: once, never after a game or a disconnect");
-    }
 }

@@ -38,7 +38,7 @@ public final class XaeroImport {
      * „-2“: Bis 0.62.0 kamen auch ähnliche andere Welten mit (Abbau-Welt mit Löchern). Wer früher importiert hat, bekommt das
      * einmal repariert ({@link #repair}).
      */
-    private static final String DONE = "xaero-done-2.txt", OLD_DONE = "xaero-done.txt";
+    private static final String DONE = "xaero-done-2.txt", OLD_DONE = "xaero-done.txt", AGAIN = "xaero-reimport.txt";
     private static final String LAYER = "minecraft_overworld";
 
     /** What happens: {@code done} of {@code total} steps and a sentence. */
@@ -457,7 +457,7 @@ public final class XaeroImport {
         surface(file, rx, rz, (x, z, c) -> {
             int cx = x >> 4, cz = z >> 4;
             long key = ImageRenderer.chunkKey(cx, cz);
-            if (!free.computeIfAbsent(key, k -> !claimed.contains(k) && times.seconds(LAYER, cx, cz) == 0)) return;
+            if (!free.computeIfAbsent(key, k -> !claimed.contains(k) && (times.seconds(LAYER, cx, cz) == 0 || empty(region, cx, cz)))) return;
             Arrays.fill(ids, (short) 0);
             Arrays.fill(heights, (short) 0);
             Arrays.fill(colors, 0);
@@ -514,6 +514,11 @@ public final class XaeroImport {
         if (region.version != before) store.keep(LAYER, region);
     }
 
+    private static boolean empty(Region region, int cx, int cz) {
+        for (int i = 0; i < 256; i++) if (region.isKnown(Region.index((cx << 4) + (i & 15), (cz << 4) + (i >> 4)))) return false;
+        return true;
+    }
+
     private static int color(Look look, Map<String, Integer> tints, String biome) {
         if (look.tint().equals("-")) return 0xFFFFFF;
         Integer c = tints.get(look.tint() + " " + biome);
@@ -544,6 +549,23 @@ public final class XaeroImport {
     /** Ob ein Import einer Fassung bis 0.62.0 noch nicht bereinigt ist. */
     public static boolean repairNeeded(MapStore store) {
         return Files.exists(store.root().resolve(OLD_DONE));
+    }
+
+    /**
+     * Ob nach einer Reparatur noch neu eingelesen werden muss (der Import wurde unterbrochen, etwa durch einen Serverwechsel).
+     * Bis 0.63.1 blieb dafür kein Merker: Spuren eines früheren Imports ohne neue Erledigt-Liste.
+     */
+    public static boolean reimportNeeded(MapStore store) {
+        Path root = store.root();
+        return Files.exists(root.resolve(AGAIN)) || !Files.exists(root.resolve(DONE))
+                && (Files.exists(root.resolve("xaero-caves-2.txt")) || Files.exists(root.resolve("xaero-upload.txt")));
+    }
+
+    /** Der Import ist ganz durchgelaufen. */
+    public static void finished(MapStore store) throws IOException {
+        Files.deleteIfExists(store.root().resolve(AGAIN));
+        // Auch wenn es nichts zu lesen gab: Sonst gälte er beim nächsten Beitritt wieder als offen.
+        Files.writeString(store.root().resolve(DONE), "", StandardOpenOption.CREATE, StandardOpenOption.APPEND);
     }
 
     /**
@@ -582,6 +604,7 @@ public final class XaeroImport {
         times.save();
         store.pillars.dropImported();
         for (String old : new String[] {"xaero-caves-3.txt", "xaero-biome.txt", "xaero-upload-2.txt"}) Files.deleteIfExists(store.root().resolve(old));
+        Files.writeString(store.root().resolve(AGAIN), "");
         Files.delete(store.root().resolve(OLD_DONE));
         return removed;
     }

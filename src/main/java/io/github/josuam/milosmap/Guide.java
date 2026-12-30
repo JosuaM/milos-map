@@ -19,11 +19,11 @@ import net.minecraft.world.phys.Vec3;
  */
 public final class Guide {
     /** The chunks of the target area; {@code missing} is indexed {@code (cz - cz1) * wide + (cx - cx1)}. */
-    record Coverage(Settings.Preset area, int cx1, int cz1, int wide, int high, BitSet missing, int count, int[] nearest, List<int[]> near,
+    public record Coverage(Settings.Preset area, int cx1, int cz1, int wide, int high, BitSet missing, int count, int[] nearest, List<int[]> near,
             List<int[]> walls, List<int[]> posts) {
         int total() { return wide * high; }
         int percent() { return count == 0 ? 100 : Math.min(99, (int) (100L * (total() - count) / total())); }
-        boolean isMissing(int cx, int cz) {
+        public boolean isMissing(int cx, int cz) {
             int x = cx - cx1, z = cz - cz1;
             return x >= 0 && z >= 0 && x < wide && z < high && missing.get(z * wide + x);
         }
@@ -43,7 +43,7 @@ public final class Guide {
     private static volatile Coverage coverage;
     private static volatile boolean working;
     private static int ticks;
-    static final ExecutorService WORKER = Executors.newSingleThreadExecutor(r -> {
+    public static final ExecutorService WORKER = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "milosmap-coverage");
         t.setDaemon(true);
         t.setPriority(Thread.MIN_PRIORITY);
@@ -52,7 +52,7 @@ public final class Guide {
 
     private Guide() {}
 
-    static Coverage coverage() { return coverage; }
+    public static Coverage coverage() { return coverage; }
 
     public static void reset() { coverage = null; }
 
@@ -180,7 +180,7 @@ public final class Guide {
     }
 
     /** The line for the status display, or {@code null} without a target. */
-    static Component line() {
+    public static Component line() {
         Coverage c = coverage;
         Minecraft mc = Minecraft.getInstance();
         if (c == null || mc.player == null) return null;
@@ -208,7 +208,7 @@ public final class Guide {
     }
 
     /** Einer von acht Pfeilen; 0 Grad zeigt nach oben, im Uhrzeigersinn. */
-    static String arrow(double degrees) {
+    public static String arrow(double degrees) {
         String[] arrows = {"↑", "↗", "→", "↘", "↓", "↙", "←", "↖"};
         return arrows[Math.floorMod((int) Math.round(degrees / 45), 8)];
     }

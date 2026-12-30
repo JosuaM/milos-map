@@ -4,7 +4,7 @@ import com.mojang.blaze3d.platform.InputConstants;
 import io.github.josuam.milosmap.AutoJoin;
 import io.github.josuam.milosmap.AutoJoinScreen;
 import io.github.josuam.milosmap.MilosMapClient;
-import io.github.josuam.milosmap.MapScreen;
+import io.github.josuam.milosmap.mapscreen.MapScreen;
 import io.github.josuam.milosmap.share.ShareScreen;
 import io.github.josuam.milosmap.Settings;
 import java.util.List;
@@ -21,7 +21,7 @@ final class GeruestScene {
     private static final String[][] WORDS = {
             {"milosmap_waypoints.title", "Waypoints", "Wegpunkte"}, {"milosmap_admin.title", "Management", "Verwaltung"},
             {"milosmap_admin.search.title", "Search", "Suche"}, {"milosmap_report.title", "Bug report", "Fehlerbericht"},
-            {"milosmap_friends.show", "Show Xaero friends", "Xaero-Freunde zeigen"}, {"milosmap_inbox.title", "Inbox", "Postfach"},
+            {"milosmap_friends.show", "Xaero friends on the map", "Xaero-Freunde auf der Karte"}, {"milosmap_inbox.title", "Inbox", "Postfach"},
             {"milosmap_drawing.title", "Draw", "Zeichnen"}, {"milosmap_daynight.show", "Show day and night", "Tag und Nacht zeigen"},
             {"milosmap_tasks.title", "Tasks", "Aufgaben"}};
 
@@ -101,7 +101,7 @@ final class GeruestScene {
         ctx.setScreen(MapScreen::new);
         ctx.waitTicks(10);
         List<String> tabs = ctx.computeOnClient(mc -> ((MapScreen) mc.gui.screen()).tabs());
-        if (!tabs.equals(List.of("waypoints", "trail", "picture", "settings"))) throw new AssertionError("Buttons in the bar: " + tabs);
+        if (!tabs.equals(List.of("waypoints", "trail", "picture", "settings", "help"))) throw new AssertionError("Buttons in the bar: " + tabs);
         int width = ctx.computeOnClient(mc -> mc.getWindow().getGuiScaledWidth());
         int height = ctx.computeOnClient(mc -> mc.getWindow().getGuiScaledHeight());
         int[] before = {1, 2, 30, 40};

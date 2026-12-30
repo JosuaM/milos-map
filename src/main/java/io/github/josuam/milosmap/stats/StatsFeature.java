@@ -9,7 +9,7 @@ import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import io.github.josuam.milosmap.MilosMapClient;
 import io.github.josuam.milosmap.Settings;
-import io.github.josuam.milosmap.SharedMap;
+import io.github.josuam.milosmap.sharedmap.SharedMap;
 import io.github.josuam.milosmap.feature.Feature;
 import io.github.josuam.milosmap.feature.Features;
 import io.github.josuam.milosmap.feature.Text;
@@ -69,6 +69,8 @@ public final class StatsFeature implements Feature {
     /** Gespeichert: je Konto die Antwort und die beobachteten Werte, dazu was noch nicht hochgeladen ist. */
     private JsonObject saved = new JsonObject();
     private boolean loaded, onServer, greeted, asked, reminded;
+    /** Der Stats-Server hat dieses Konto als Mitglied bestätigt. */
+    private volatile boolean member;
     /** Der Server hat abgelehnt (kein Mitglied mehr, anderswo widerrufen): bis zum nächsten Beitritt Ruhe. */
     private boolean refused;
     /** Dass das Hochladen nicht klappt, wurde schon gesagt; erst nach einem Erfolg wieder. */
@@ -138,7 +140,8 @@ public final class StatsFeature implements Feature {
 
     /** Ob die Karte den Knopf zeigt: nur dort, wo es die Stats gibt, auf CastCrafter oder wenn man schon mitmacht. */
     public static boolean offered() {
-        return instance != null && (instance.onServer || instance.consent.equals("ja"));
+        return instance != null && (instance.onServer && (instance.member || !instance.consent.isEmpty())
+                || instance.consent.equals("ja") && SharedMap.active());
     }
 
     /** Öffnet die Clan-Stats (Knopf der Karte). */
@@ -201,7 +204,7 @@ public final class StatsFeature implements Feature {
         if (loaded && consent.equals("ja") && onServer) upload(true);
         if (loaded) save();
         counter.reset();
-        greeted = refused = warned = false;
+        greeted = refused = warned = member = false;
         statsOpenedWith = -1;
         onServer = false;
         joined = 0;
@@ -210,12 +213,21 @@ public final class StatsFeature implements Feature {
 
     /** Ist der Spieler Mitglied, und hat er schon geantwortet? Wer Nein gesagt hat, löst keine Anfrage mehr aus. */
     private void greet() {
-        if (consent.equals("nein")) return;
+        boolean unsent = mine().has("unsent");
+        if (consent.equals("nein") && !unsent) return;
         String uuid = Minecraft.getInstance().getUser().getProfileId().toString().replace("-", "");
         boolean takesPart = consent.equals("ja");
         task(() -> {
             if (!api.member(uuid)) return;
+            member = true;
             api.login();
+            // Die Antwort, die beim letzten Mal nicht ankam, geht jetzt mit.
+            if (unsent) {
+                JsonObject body = new JsonObject();
+                body.addProperty("ja", takesPart);
+                api.post("/zustimmen", body);
+                Minecraft.getInstance().execute(() -> mine().remove("unsent"));
+            }
             Minecraft.getInstance().execute(() -> {
                 String server = api.consent();
                 refused = false;
@@ -258,6 +270,7 @@ public final class StatsFeature implements Feature {
             api.post("/zustimmen", body);
             Minecraft.getInstance().execute(() -> {
                 if (!yes) counts.clear();
+                mine().remove("unsent");
                 store(yes ? "ja" : "nein");
                 refused = false;
                 counter.reset();
@@ -265,7 +278,18 @@ public final class StatsFeature implements Feature {
                 if (yes) remind();
                 if (Minecraft.getInstance().gui.screen() instanceof StatsScreen screen) screen.reload();
             });
-        }, failure -> say(Component.translatable(failure.code == 403 ? "milosmap_stats.no_member" : "milosmap_stats.unreachable").withStyle(ChatFormatting.RED)));
+        }, failure -> {
+            if (failure.code == 403) {
+                say(Component.translatable("milosmap_stats.no_member").withStyle(ChatFormatting.RED));
+                return;
+            }
+            // Nicht erreichbar: die Antwort merken, sie geht beim nächsten Besuch von selbst mit.
+            mine().addProperty("unsent", true);
+            if (!yes) counts.clear();
+            store(yes ? "ja" : "nein");
+            say(Component.translatable("milosmap_stats.kept"));
+            if (Minecraft.getInstance().gui.screen() instanceof StatsScreen screen) screen.reload();
+        });
     }
 
     private void remind() {
@@ -358,7 +382,8 @@ public final class StatsFeature implements Feature {
 
     /** Etwas, das im Hintergrund lief, ging nicht: einmal im Chat sagen, nicht bei jedem Versuch. */
     private void trouble(StatsApi.Failure failure) {
-        if (warned) return;
+        // Ohne Verbindung zur Karte hat niemand mit den Stats zu tun; die Zahlen bleiben liegen und gehen später mit.
+        if (warned || !SharedMap.active()) return;
         warned = true;
         say(Component.translatable(failure.code == 403 ? "milosmap_stats.no_member" : "milosmap_stats.not_sent").withStyle(ChatFormatting.RED));
     }

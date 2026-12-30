@@ -11,7 +11,7 @@ import java.util.Map;
 
 /** Die Sprache der Mod-Texte: von Haus aus die des Spiels, in den Einstellungen auch fest Deutsch oder Englisch. */
 public final class ModLanguage {
-    private static final String[] NAMESPACES = {MOD(), "milosmap_admin", "milosmap_daynight", "milosmap_drawing", "milosmap_friends", "milosmap_inbox", "milosmap_minimap", "milosmap_photos",
+    private static final String[] NAMESPACES = {MOD(), "milosmap_admin", "milosmap_daynight", "milosmap_drawing", "milosmap_friends", "milosmap_inbox", "milosmap_linkwatch", "milosmap_minimap", "milosmap_photos",
             "milosmap_report", "milosmap_stats", "milosmap_tasks", "milosmap_trail", "milosmap_waypoints"};
     /** "" wie das Spiel. */
     public static final List<String> CHOICES = List.of("", "de_de", "en_us");

@@ -1,7 +1,7 @@
 package io.github.josuam.milosmap.share;
 
-import io.github.josuam.milosmap.CompatScreen;
-import io.github.josuam.milosmap.MapScreen;
+import io.github.josuam.milosmap.mapscreen.CompatScreen;
+import io.github.josuam.milosmap.mapscreen.MapScreen;
 import io.github.josuam.milosmap.MilosMapClient;
 import io.github.josuam.milosmap.Settings;
 import io.github.josuam.milosmap.share.core.Maps;
@@ -27,13 +27,18 @@ import net.minecraft.util.FormattedCharSequence;
  */
 public final class ShareScreen extends CompatScreen {
     private static final String T = "milos_map.share.";
+    /** So viele der ersten Schalter wirken nur mit einem Kartenserver. */
+    private static final int SERVER_OPTIONS = 4;
     private final Screen parent;
     private EditBox field;
     private Button toggle;
     private Component problem;
     /** Was beim letzten Aufbau galt: ändert es sich, wird neu gebaut. */
     private String built = "";
-    private boolean offered, sure;
+    private boolean offered, sure, details;
+    /** Kurze Meldung dort, wo sonst die Lage steht: was der letzte Klick bewirkt hat. */
+    private Component told;
+    private long toldUntil;
     private int statusY, explainY;
     private static int nextArea;
 
@@ -51,7 +56,8 @@ public final class ShareScreen extends CompatScreen {
     }
 
     private List<String> statusRows() {
-        List<String> rows = wrap((problem != null ? problem : ShareClient.status()).getString(), boxWidth());
+        boolean fresh = told != null && System.currentTimeMillis() < toldUntil;
+        List<String> rows = wrap((problem != null ? problem : fresh ? told : ShareClient.status()).getString(), boxWidth());
         // Solange es keine Zeile und keinen Vorschlag gibt: warum die Suche nichts fand.
         if (!offered && ShareConfig.line.isBlank() && problem == null && ShareClient.currentServer() != null) {
             rows.addAll(wrap(Component.translatable("milos_map.discover.state", Discovery.whyText()).getString(), boxWidth()));
@@ -78,7 +84,7 @@ public final class ShareScreen extends CompatScreen {
         int status = Math.min(statusRows().size(), Math.max(2, (height - 216) / 10));
         List<String> explain = wrap(Component.translatable(T + "explain").getString(), w);
         int used = 12 + 24 + (offered ? 24 : 0) + 24 + status * 10 + 4 + (options.size() + 1) / 2 * 22 + 34;
-        boolean explained = height - used > explain.size() * 10 + 12;
+        boolean explained = details && height - used > explain.size() * 10 + 12;
         int y = Math.max(2, (height - used - (explained ? explain.size() * 10 + 6 : 0)) / 2) + 12;
         explainY = explained ? y : -1;
         if (explained) y += explain.size() * 10 + 6;
@@ -101,13 +107,18 @@ public final class ShareScreen extends CompatScreen {
             }).bounds(x, y, w, 20).build());
             y += 24;
         }
-        toggle = addRenderableWidget(Button.builder(label(), b -> flip()).bounds(x, y, w, 20)
-                .tooltip(Tooltip.create(Component.translatable(T + "explain"))).build());
+        toggle = addRenderableWidget(Button.builder(label(), b -> flip()).bounds(x, y, w - 122, 20).build());
+        addRenderableWidget(Button.builder(Component.translatable(T + "what"), b -> {
+            details = !details;
+            rebuildWidgets();
+        }).bounds(x + w - 120, y, 120, 20).tooltip(Tooltip.create(Component.translatable(T + "explain"))).build());
         y += 24;
         statusY = y;
         y += status * 10 + 4;
         for (int i = 0; i < options.size(); i++) {
-            addRenderableWidget(options.get(i).bounds(x + (i % 2) * (w / 2 + 1), y + i / 2 * 22, w / 2 - 1, 20).build());
+            Button button = addRenderableWidget(options.get(i).bounds(x + (i % 2) * (w / 2 + 1), y + i / 2 * 22, w / 2 - 1, 20).build());
+            // Standort, Höhlen, Tempo und Gebietsrahmen gibt es erst mit einem Kartenserver.
+            if (i < SERVER_OPTIONS && ShareConfig.line.isBlank()) button.active = false;
         }
         int bottom = Math.min(height - 22, y + (options.size() + 1) / 2 * 22 + 4);
         String newer = Updater.newer();
@@ -130,16 +141,16 @@ public final class ShareScreen extends CompatScreen {
                 ShareClient::cycleTempo).tooltip(tip("tempo")));
         options.add(option(state("areas", MapScreen.areaFrames()), () -> Settings.setOption("areas.frames", MapScreen.areaFrames() ? null : "on")).tooltip(tip("areas")));
         options.add(option(state("live", Settings.view), () -> {
-            boolean off = Settings.view;
-            MilosMapClient.setView(!off, false);
-            if (off) Minecraft.getInstance().setScreenAndShow(null);
+            boolean on = !Settings.view;
+            MilosMapClient.setView(on, false);
+            tell(Component.translatable(on ? "milos_map.msg.view_on" : "milos_map.msg.view_off"));
         }).tooltip(tip("live")));
         options.add(option(state("mini", Settings.mini), () -> MilosMapClient.setMini(!Settings.mini)).tooltip(tip("mini")));
         if (Minecraft.getInstance().getCurrentServer() != null) {
             boolean own = MilosMapClient.worldKey().startsWith(io.github.josuam.milosmap.core.Worlds.OTHER);
             options.add(option(state("own_world", own), () -> {
                 MilosMapClient.chooseWorld(!own);
-                Minecraft.getInstance().setScreenAndShow(null);
+                tell(Component.translatable(!own ? "milos_map.msg.world_own" : "milos_map.msg.world_main"));
             }).tooltip(tip("own_world")));
         }
         List<Maps.Entry> maps = ShareClient.maps();
@@ -210,13 +221,19 @@ public final class ShareScreen extends CompatScreen {
 
     private Component label() {
         if (ShareConfig.enabled) return Component.translatable(T + "on");
-        Component words = Component.translatable(T + "off");
+        Line saved = Line.parse(ShareConfig.line);
+        Component words = saved == null ? Component.translatable(T + "off") : Component.translatable(T + "off_to", saved.label());
         // Mit einem Vorschlag darüber ist der die Hauptsache, sonst dieser Knopf.
         return Discovery.offer() == null ? primary(words) : words;
     }
 
     private static Component primary(Component words) {
-        return Component.literal("▶ ").append(words).withStyle(ChatFormatting.GREEN, ChatFormatting.BOLD);
+        return Component.literal("▶ ").append(words).withStyle(ChatFormatting.GREEN);
+    }
+
+    private void tell(Component words) {
+        told = words;
+        toldUntil = System.currentTimeMillis() + 4000;
     }
 
     /** The switch (public for the game test). */

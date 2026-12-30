@@ -1,6 +1,7 @@
 package io.github.josuam.milosmap;
 
 import java.util.List;
+import io.github.josuam.milosmap.mapscreen.Icons;
 import io.github.josuam.milosmap.feature.Features;
 import io.github.josuam.milosmap.minimap.MinimapRenderer;
 import io.github.josuam.milosmap.share.core.NetStats;

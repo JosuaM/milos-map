@@ -5,10 +5,11 @@ import static io.github.josuam.milosmap.commands.Cmd.literal;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import io.github.josuam.milosmap.MilosMapClient;
-import io.github.josuam.milosmap.SidePanel;
+import io.github.josuam.milosmap.mapscreen.SidePanel;
 import io.github.josuam.milosmap.feature.Feature;
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
+import io.github.josuam.milosmap.minimap.MinimapScreen;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
@@ -36,7 +37,7 @@ public final class RadarFeature implements Feature {
         }
         if (openSettings) {
             openSettings = false;
-            mc.setScreenAndShow(new RadarScreen(null));
+            mc.setScreenAndShow(new MinimapScreen(null, "creatures"));
         }
     }
 
@@ -46,7 +47,7 @@ public final class RadarFeature implements Feature {
     @Override
     public void settings(SidePanel panel) {
         panel.button("radar", "target", "milosmap_radar.settings",
-                () -> Minecraft.getInstance().setScreenAndShow(new RadarScreen(panel.screen())));
+                () -> Minecraft.getInstance().setScreenAndShow(new MinimapScreen(panel.screen(), "creatures")));
     }
 
     @Override

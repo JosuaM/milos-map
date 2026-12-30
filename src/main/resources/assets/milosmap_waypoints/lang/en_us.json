@@ -52,7 +52,7 @@
   "milosmap_waypoints.default_name": "Waypoint",
   "milosmap_waypoints.error.numbers": "X, Y and Z must be whole numbers.",
   "milosmap_waypoints.in_world": "Mark waypoints in the game world",
-  "milosmap_waypoints.in_world_tip": "Off: no markers in the game. On: the sets with an open eye.",
+  "milosmap_waypoints.in_world_tip": "Small markers where your waypoints are. Choose the sets with the eye next to each one.",
   "milosmap_waypoints.state.live": "In Xaero, updates live",
   "milosmap_waypoints.state.fetched": "In Xaero (stays as it is)",
   "milosmap_waypoints.own.death": "Death",
@@ -123,5 +123,6 @@
   "milosmap_waypoints.symbol_name.end": "End",
   "milosmap_waypoints.category.farm": "Farm",
   "milosmap_waypoints.category.struktur": "Structure",
-  "milosmap_waypoints.category.portal": "Portal"
+  "milosmap_waypoints.category.portal": "Portal",
+  "milosmap_waypoints.ghost": "Unfinished – click to reopen"
 }

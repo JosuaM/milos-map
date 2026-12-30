@@ -1,7 +1,7 @@
 package io.github.josuam.milosmap.report;
 
-import io.github.josuam.milosmap.CompatScreen;
-import io.github.josuam.milosmap.GuiStyle;
+import io.github.josuam.milosmap.mapscreen.CompatScreen;
+import io.github.josuam.milosmap.mapscreen.GuiStyle;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;

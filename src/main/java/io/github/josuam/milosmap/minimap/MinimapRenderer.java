@@ -1,15 +1,22 @@
 package io.github.josuam.milosmap.minimap;
 
-import io.github.josuam.milosmap.MapScreen;
+import io.github.josuam.milosmap.mapscreen.MapScreen;
 import io.github.josuam.milosmap.daynight.DayNightFeature;
+import java.time.LocalTime;
+import java.time.format.DateTimeFormatter;
+import io.github.josuam.milosmap.core.Names;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import io.github.josuam.milosmap.friends.FriendsFeature;
 import net.minecraft.network.chat.Component;
 import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.util.Util;
 import net.minecraft.world.level.LightLayer;
 import io.github.josuam.milosmap.MilosMapClient;
-import io.github.josuam.milosmap.Icons;
+import io.github.josuam.milosmap.mapscreen.Icons;
 import io.github.josuam.milosmap.ServerRules;
 import io.github.josuam.milosmap.radar.MobIcons;
 import io.github.josuam.milosmap.radar.Radar;
@@ -31,6 +38,8 @@ import net.minecraft.resources.Identifier;
 public final class MinimapRenderer {
     private static final int BACKGROUND = 0xFF1A2128;
     private static final int RIM_DARK = 0xFF101010, RIM_LIGHT = 0xFFC6C6C6;
+
+    private static final DateTimeFormatter HOURS = DateTimeFormatter.ofPattern("HH:mm");
 
     private static boolean drawn;
     /** Die Zeilen darunter, wie sie zuletzt dastanden, und ihre fertige Schrift. */
@@ -70,6 +79,7 @@ public final class MinimapRenderer {
         if (MinimapSettings.biome()) lines++;
         if (MinimapSettings.light()) lines++;
         if (MinimapSettings.clock()) lines++;
+        if (MinimapSettings.realTime()) lines++;
         return Math.round(lines * lineHeight());
     }
 
@@ -111,7 +121,8 @@ public final class MinimapRenderer {
         float x = area[0], y = area[1], size = area[2];
         float radius = size / 2 * MinimapSettings.roundness() / 100f;
         double guiScale = mc.getWindow().getGuiScale();
-        double zoom = MinimapSettings.zoom();
+        String layer = MapBridge.layer();
+        double zoom = zoom(Names.isCut(layer));
         float partial = mc.getDeltaTracker().getGameTimeDeltaPartialTick(false);
         var here = mc.player.getPosition(partial);
         // Auf ganze Bildschirmpunkte: sonst flimmern die harten Bildpunkte beim Gehen.
@@ -125,7 +136,6 @@ public final class MinimapRenderer {
         int segments = Math.max(1, Math.min(16, (int) Math.ceil(radius * guiScale / 6)));
         float[] shape = Shape.outline(x, y, size, radius, 0, segments);
         ScreenRectangle bounds = Geometry.bounds(x - 1, y - 1, size + 2, size + 2);
-        String layer = MapBridge.layer();
         Geometry.fill(g, shape, BACKGROUND, bounds);
         Geometry.turn(turn, view.middleX(), view.middleY());
         float reach = rotate ? size * 1.42f : size;
@@ -140,8 +150,23 @@ public final class MinimapRenderer {
         creatures(g, view, layer, x, y, size, radius);
         players(g, view, layer, x, y, size, radius);
         arrow(g, view, mc.player.getViewYRot(partial), here.x, mc.player.level().dimensionType().hasCeiling() ? Double.NaN : here.y, here.z, bounds);
-        if (rotate) north(g, mc.font, view, x, y, size, radius);
+        if (MinimapSettings.compass()) compass(g, mc.font, view, x, y, size, radius);
         lines(g, mc, x, y, size);
+    }
+
+    /** So viel näher als eingestellt ist die Karte gerade (drinnen); gleitet weich hin und zurück. */
+    private static double closer = 1;
+    private static long easedAt;
+
+    /** Der Zoom dieses Bilds: drinnen mindestens der gewählte Raum-Zoom. */
+    static double zoom(boolean inside) {
+        double chosen = MinimapSettings.zoom();
+        double wanted = inside && MinimapSettings.roomZoom() > chosen ? MinimapSettings.roomZoom() / chosen : 1;
+        long now = Util.getMillis();
+        double step = Math.min(1, (now - easedAt) / 150.0);
+        easedAt = now;
+        closer = Math.abs(wanted - closer) < 0.02 ? wanted : closer * Math.pow(wanted / closer, step);
+        return Math.min(MinimapSettings.ZOOM_MOST, chosen * closer);
     }
 
     /** Chunk-Gitter und Schleim-Chunks auf der Karte. */
@@ -165,13 +190,17 @@ public final class MinimapRenderer {
         for (int cz = fromZ; cz <= toZ + 1; cz++) Geometry.rect(g, left, view.z(cz * 16.0), right, view.z(cz * 16.0) + pixel, Chunks.GRID, shape, bounds);
     }
 
-    /** Dreht sich die Karte, zeigt ein N am Rand, wo Norden ist. */
-    private static void north(GuiGraphicsExtractor g, Font font, View view, float x, float y, float size, float radius) {
-        float[] far = view.at(view.centerX(), view.centerZ() - 100000);
-        double[] at = Shape.edge(far[0], far[1], x, y, size, radius, MinimapSettings.thickness() + 5);
-        int nx = (int) Math.round(at[0]), ny = (int) Math.round(at[1]);
-        g.fill(nx - 5, ny - 5, nx + 5, ny + 6, 0xC0101820);
-        g.text(font, "N", nx - font.width("N") / 2, ny - 3, 0xFFFFFFFF);
+    /** Die Himmelsrichtungen am Rand; dreht sich die Karte, wandern sie mit. */
+    private static void compass(GuiGraphicsExtractor g, Font font, View view, float x, float y, float size, float radius) {
+        String letters = Component.translatable("milosmap_minimap.compass_letters").getString();
+        for (int i = 0; i < Math.min(4, letters.length()); i++) {
+            float[] far = view.at(view.centerX() + (i == 1 ? 100000 : i == 3 ? -100000 : 0), view.centerZ() + (i == 2 ? 100000 : i == 0 ? -100000 : 0));
+            double[] at = Shape.edge(far[0], far[1], x, y, size, radius, (MinimapSettings.border() ? MinimapSettings.thickness() : 0) + 5);
+            int nx = (int) Math.round(at[0]), ny = (int) Math.round(at[1]);
+            String letter = letters.substring(i, i + 1);
+            g.fill(nx - 5, ny - 5, nx + 5, ny + 6, 0xC0101820);
+            g.text(font, letter, nx - font.width(letter) / 2, ny - 3, i == 0 ? 0xFFFFFFFF : 0xFFC0C8D0);
+        }
     }
 
     /** Umrechnung von Blöcken in Oberflächen-Punkte. */
@@ -258,7 +287,9 @@ public final class MinimapRenderer {
 
     private static void at(GuiGraphicsExtractor g, float[] spot, Runnable draw) {
         g.pose().pushMatrix();
-        g.pose().translate(spot[0], spot[1]);
+        // Auf ganze Bildschirmpunkte: Sonst fallen die Bildpunkte eines Kopfes beim Gehen bei jedem Bild anders.
+        float fine = (float) Minecraft.getInstance().getWindow().getGuiScale();
+        g.pose().translate(Math.round(spot[0] * fine) / fine, Math.round(spot[1] * fine) / fine);
         if (spot[2] == 1) g.pose().scale(0.8f, 0.8f);
         draw.run();
         g.pose().popMatrix();
@@ -282,20 +313,28 @@ public final class MinimapRenderer {
         }
     }
 
-    /** Kreaturen nur auf der Ebene, auf der du stehst, und nie als Randmarke. */
+    /** Kreaturen nur auf der Ebene, auf der du stehst. */
     private static void creatures(GuiGraphicsExtractor g, View view, String layer, float x, float y, float size, float radius) {
-        if (!RadarSettings.onMinimap()) return;
+        var mode = MinimapSettings.creatures();
+        if (mode == MinimapSettings.Marks.OFF) return;
         int head = RadarSettings.size();
         for (Radar.Spot creature : Radar.around()) {
-            float[] spot = spot(view.at(creature.x(), creature.entity().getY(), creature.z()), MinimapSettings.Marks.INSIDE, x, y, size, radius);
-            if (spot != null) at(g, spot, () -> MobIcons.draw(g, creature, head));
+            float[] spot = spot(view.at(creature.x(), creature.entity().getY(), creature.z()), mode, x, y, size, radius);
+            if (spot != null) {
+                at(g, spot, () -> {
+                    MobIcons.draw(g, creature, head);
+                    MobIcons.level(g, creature, head);
+                });
+            }
         }
     }
 
     private static void players(GuiGraphicsExtractor g, View view, String layer, float x, float y, float size, float radius) {
         var mode = MinimapSettings.players();
         if (mode == MinimapSettings.Marks.OFF) return;
+        Set<String> shown = new HashSet<>();
         for (MapBridge.Other other : MapBridge.others(layer)) {
+            shown.add(other.name().toLowerCase(Locale.ROOT));
             float[] spot = spot(view.at(other.x(), other.y(), other.z()), mode, x, y, size, radius);
             if (spot == null) continue;
             at(g, spot, () -> {
@@ -303,6 +342,11 @@ public final class MinimapRenderer {
                 g.fill(-4, -4, 4, 4, other.afk() ? 0xFF808080 : 0xFF55FF55);
                 MapBridge.head(g, other.name(), -3, -3, 6);
             });
+        }
+        // Xaeros Freunde: auf der großen Karte sind sie zu sehen, also auch hier.
+        for (FriendsFeature.Seen friend : FriendsFeature.visible(layer, shown)) {
+            float[] spot = spot(view.at(friend.x(), Double.NaN, friend.z()), mode, x, y, size, radius);
+            if (spot != null) at(g, spot, () -> FriendsFeature.head(g, friend, 0, 0));
         }
     }
 
@@ -337,6 +381,9 @@ public final class MinimapRenderer {
                     mc.level.getBrightness(LightLayer.SKY, pos)).getString());
         }
         if (MinimapSettings.clock() && mc.level != null) words.add(DayNightFeature.clock(mc.level.getOverworldClockTime()));
+        if (MinimapSettings.realTime()) {
+            words.add(Component.translatable("milosmap_minimap.time_line", LocalTime.now().format(HOURS)).getString());
+        }
         if (words.isEmpty()) return;
         float scale = MinimapSettings.text() / 100f, height = lineHeight();
         float top = Math.round(y + size) + 2;

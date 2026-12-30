@@ -8,17 +8,18 @@ import static io.github.josuam.milosmap.panel.AdminPanel.WHITE;
 import static io.github.josuam.milosmap.panel.AdminPanel.BAD;
 import io.github.josuam.milosmap.waypoints.Points;
 import io.github.josuam.milosmap.Settings;
-import static io.github.josuam.milosmap.SidePanel.GAP;
-import static io.github.josuam.milosmap.SidePanel.INNER;
-import static io.github.josuam.milosmap.SidePanel.PAD;
-import static io.github.josuam.milosmap.SidePanel.ROW;
+import static io.github.josuam.milosmap.mapscreen.SidePanel.GAP;
+import static io.github.josuam.milosmap.mapscreen.SidePanel.INNER;
+import static io.github.josuam.milosmap.mapscreen.SidePanel.PAD;
+import static io.github.josuam.milosmap.mapscreen.SidePanel.ROW;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import io.github.josuam.milosmap.SidePanel;
+import io.github.josuam.milosmap.mapscreen.SidePanel;
 import io.github.josuam.milosmap.feature.MapView;
 import io.github.josuam.milosmap.share.Manage;
 import io.github.josuam.milosmap.share.Members;
+import net.minecraft.client.gui.components.EditBox;
 import java.util.List;
 import java.util.Locale;
 import java.util.function.Consumer;
@@ -118,8 +119,12 @@ final class AdminAreas {
     }
 
     private void pair(String leftKey, String left, Consumer<String> leftChanged, String rightKey, String right, Consumer<String> rightChanged) {
-        tab.panel.field(tab.panel.box(T + leftKey, left, 9, tab.panel.x(PAD), INNER / 2 - 2, t -> leftChanged.accept(t.trim())));
-        tab.panel.field(tab.panel.box(T + rightKey, right, 9, tab.panel.x(PAD + INNER / 2 + 2), INNER / 2 - 2, t -> rightChanged.accept(t.trim())));
+        Consumer<String> first = t -> leftChanged.accept(t.trim()), second = t -> rightChanged.accept(t.trim());
+        EditBox x = tab.panel.box(T + leftKey, left, 9, tab.panel.x(PAD), INNER / 2 - 2, first);
+        EditBox z = tab.panel.box(T + rightKey, right, 9, tab.panel.x(PAD + INNER / 2 + 2), INNER / 2 - 2, second);
+        CoordinateBoxes.link(x, first, z, second);
+        tab.panel.field(x);
+        tab.panel.field(z);
         tab.panel.gap(ROW + GAP);
     }
 

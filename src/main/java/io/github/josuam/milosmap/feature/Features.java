@@ -10,6 +10,7 @@ import io.github.josuam.milosmap.drawing.DrawingFeature;
 import io.github.josuam.milosmap.friends.FriendsFeature;
 import io.github.josuam.milosmap.help.HelpFeature;
 import io.github.josuam.milosmap.inbox.InboxFeature;
+import io.github.josuam.milosmap.linkwatch.LinkWatchFeature;
 import io.github.josuam.milosmap.minimap.MinimapFeature;
 import io.github.josuam.milosmap.photos.PhotoFeature;
 import io.github.josuam.milosmap.radar.RadarFeature;
@@ -30,7 +31,7 @@ public final class Features {
             new InboxFeature(), new DrawingFeature(), new DayNightFeature(), new TaskFeature(),
             new TrailFeature(), new HelpFeature(), new MinimapFeature(), new StatsFeature(),
             new RadarFeature(), new XaeroOffer(), new OwnPointsFeature(),
-            new PhotoFeature());
+            new PhotoFeature(), new LinkWatchFeature());
 
     private Features() {}
 

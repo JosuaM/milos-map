@@ -1,20 +1,21 @@
 package io.github.josuam.milosmap.panel;
 
 import io.github.josuam.milosmap.Keep;
-import static io.github.josuam.milosmap.SidePanel.GAP;
-import static io.github.josuam.milosmap.SidePanel.INNER;
-import static io.github.josuam.milosmap.SidePanel.PAD;
-import static io.github.josuam.milosmap.SidePanel.ROW;
-import static io.github.josuam.milosmap.SidePanel.WIDTH;
+import static io.github.josuam.milosmap.mapscreen.SidePanel.GAP;
+import static io.github.josuam.milosmap.mapscreen.SidePanel.INNER;
+import static io.github.josuam.milosmap.mapscreen.SidePanel.PAD;
+import static io.github.josuam.milosmap.mapscreen.SidePanel.ROW;
+import static io.github.josuam.milosmap.mapscreen.SidePanel.WIDTH;
 
-import io.github.josuam.milosmap.GalleryScreen;
-import io.github.josuam.milosmap.GuiStyle;
+import io.github.josuam.milosmap.gallery.GalleryScreen;
+import io.github.josuam.milosmap.mapscreen.GuiStyle;
 import io.github.josuam.milosmap.Guide;
 import io.github.josuam.milosmap.MilosMapClient;
-import io.github.josuam.milosmap.Icons;
-import io.github.josuam.milosmap.Previews;
+import io.github.josuam.milosmap.mapscreen.Icons;
+import io.github.josuam.milosmap.gallery.Previews;
 import io.github.josuam.milosmap.Settings;
-import io.github.josuam.milosmap.SidePanel;
+import io.github.josuam.milosmap.mapscreen.SidePanel;
+import io.github.josuam.milosmap.core.Coordinates;
 import io.github.josuam.milosmap.core.ImageRenderer;
 import io.github.josuam.milosmap.core.MapStore;
 import io.github.josuam.milosmap.core.Names;
@@ -46,12 +47,14 @@ public final class PicturePanel extends PanelTab {
     private static final double MEASURED_RATE = 50_000_000;
     /** Seiten der Beispiele, in Blöcken. */
     private static final int[] EXAMPLES = {100, 500, 1000, 5000};
-    private static boolean renderAsked;
+    /** Ob die eigenen Bereiche aufgeklappt sind. */
+    private static boolean areasOpen;
 
-    /** Beim nächsten Aufbau stehen die Einstellungen des Bildes da. */
-    public static void askRender() { renderAsked = true; }
+    /** Nach „Rausrendern“: das Fenster steht da, die Bereiche sind zu. */
+    public static void askRender() { areasOpen = false; }
 
-    public static void askAreas() { renderAsked = false; }
+    /** Nach „Bereiche“: dasselbe Fenster mit aufgeklappter Liste. */
+    public static void askAreas() { areasOpen = true; }
 
     public PicturePanel() {
         super("picture", "milos_map.panel.picture", "image");
@@ -85,6 +88,8 @@ public final class PicturePanel extends PanelTab {
         keep();
         // Der Name des Bildes und die Regler: nicht bei jedem Buchstaben auf die Platte.
         Settings.save();
+        // Die Auswahl ist zum einmaligen Rendern da, nicht für immer.
+        Settings.selection = null;
         problem = null;
         xaeroMaps = null;
     }
@@ -99,16 +104,31 @@ public final class PicturePanel extends PanelTab {
             // Getippte Koordinaten überschreibt erst eine neue Auswahl, nicht die, die schon da ist.
             if (!coords.isEmpty()) coordsOfSelection = selectionWords();
         }
-        if (renderAsked && (Settings.selection != null || MilosMapClient.rendering)) renderSettings();
-        else panel.note(SidePanel.text("milos_map.panel.hint"));
+        // Immer derselbe Aufbau, mit oder ohne Auswahl: oben Name und Koordinaten, dann das Bild, unten die Bereiche.
+        panel.textBox("milos_map.name", Settings.name, 60, text -> Settings.name = text);
+        fillCoords();
+        panel.textBox("milos_map.areas.coords", coords, 120, this::typed);
         panel.actionIcon("visible", "visible", "milos_map.button.visible_area", panel.screen()::selectVisibleArea, 0, 4);
-        panel.actionIcon("clear", "clear", "milos_map.button.clear", () -> { Settings.selection = null; Settings.save(); }, 1, 4);
+        panel.actionIcon("clear", "clear", "milos_map.button.clear", () -> Settings.selection = null, 1, 4);
         panel.actionIcon("gallery", "gallery", "milos_map.button.gallery", () -> Minecraft.getInstance().setScreenAndShow(new GalleryScreen(panel.screen())), 2, 4);
         panel.actionIcon("folder", "folder", "milos_map.button.folder", MilosMapClient::openExportFolder, 3, 4);
         panel.gap(ROW + GAP + 4);
+        renderSettings();
         panel.divider();
-        panel.heading("milos_map.panel.areas");
-        areas();
+        panel.button("areas_fold", areasOpen ? "down" : "more", "milos_map.panel.areas", () -> {
+            areasOpen = !areasOpen;
+            panel.rebuild();
+        }, null);
+        if (areasOpen) areas();
+    }
+
+    /** Vier Zahlen im Koordinatenfeld sind die Auswahl, auch ohne Ziehen auf der Karte. */
+    private void typed(String text) {
+        coords = text;
+        int[] typed = coords();
+        if (typed == null) return;
+        Settings.selection = typed;
+        coordsOfSelection = selectionWords();
     }
 
     /** Wie lange das Rendern etwa dauert, für die gewählte Auflösung. */
@@ -140,8 +160,7 @@ public final class PicturePanel extends PanelTab {
     }
 
     private void renderSettings() {
-        panel.textBox("milos_map.name", Settings.name, 60, text -> Settings.name = text);
-        stepper();
+        resolutionSlider();
         panel.slider("shadow_strength", () -> SidePanel.text("milos_map.settings.shadow_strength", Settings.shadowStrength == 0 ? SidePanel.text("milos_map.settings.off") : Settings.shadowStrength + " %"),
                 Settings.shadowStrength / 100.0, f -> { Settings.shadowStrength = (int) Math.round(f * 20) * 5; });
         panel.slider("shadow_length", () -> SidePanel.text("milos_map.settings.shadow_length", String.format(Locale.ROOT, "%.2f", Settings.shadowLength / 100.0) + "×"),
@@ -157,7 +176,7 @@ public final class PicturePanel extends PanelTab {
             else if (Settings.selection != null) MilosMapClient.startRender(panel.screen().request());
         }, null);
         panel.gap(ROW + GAP);
-        durations();
+        if (Settings.selection != null) durations();
         panel.gap(4);
     }
 
@@ -169,22 +188,12 @@ public final class PicturePanel extends PanelTab {
         return ImageRenderer.check(a) == null ? size : size + " " + SidePanel.text("milos_map.panel.selection_invalid");
     }
 
-    private void stepper() {
-        panel.row("resolution", PAD, INNER, ROW, (g, left, at, w, hovered) -> {
-            GuiStyle.inset(g, left, at, w, ROW, hovered, false);
-            panel.center(g, SidePanel.text("milos_map.panel.pixels", Settings.pixelsPerBlock), left, at + 6, w, WHITE);
-        }, null, null);
-        panel.icon("less", PAD, "less", "milos_map.panel.less", () -> resolution(-1));
-        panel.icon("more", WIDTH - PAD - 20, "more", "milos_map.panel.more", () -> resolution(1));
-        panel.gap(ROW + GAP);
-    }
-
-    private static void resolution(int step) {
+    private void resolutionSlider() {
         int[] all = Settings.RESOLUTIONS;
         int at = 0;
         for (int i = 0; i < all.length; i++) if (all[i] == Settings.pixelsPerBlock) at = i;
-        Settings.pixelsPerBlock = all[Math.max(0, Math.min(all.length - 1, at + step))];
-        Settings.save();
+        panel.slider("resolution", () -> SidePanel.text("milos_map.panel.pixels", Settings.pixelsPerBlock, Settings.DEFAULT_PIXELS_PER_BLOCK),
+                at / (double) (all.length - 1), f -> Settings.pixelsPerBlock = all[(int) Math.round(f * (all.length - 1))]);
     }
 
     private void areas() {
@@ -197,8 +206,6 @@ public final class PicturePanel extends PanelTab {
         for (Settings.Preset p : all) area(p);
         panel.gap(4);
         panel.textBox("milos_map.panel.area_name", newName, 40, t -> newName = t);
-        fillCoords();
-        panel.textBox("milos_map.areas.coords", coords, 60, t -> coords = t);
         panel.button("save", "save", "milos_map.button.save_preset", this::savePreset, () -> !Names.sanitize(newName).isEmpty() && coords() != null);
         if (problem != null) {
             String words = problem.getString();
@@ -315,15 +322,8 @@ public final class PicturePanel extends PanelTab {
     }
 
     private int[] coords() {
-        String[] parts = coords.trim().split("[\\s,;]+");
-        if (parts.length != 4) return null;
-        try {
-            int[] a = new int[4];
-            for (int i = 0; i < 4; i++) a[i] = Math.max(-30_000_000, Math.min(30_000_000, Integer.parseInt(parts[i])));
-            return a;
-        } catch (NumberFormatException e) {
-            return null;
-        }
+        List<Integer> numbers = Coordinates.parse(coords);
+        return numbers.size() == 4 ? new int[] {numbers.get(0), numbers.get(1), numbers.get(2), numbers.get(3)} : null;
     }
 
     private void savePreset() {

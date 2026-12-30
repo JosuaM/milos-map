@@ -1,5 +1,6 @@
 package io.github.josuam.milosmap.optik;
 
+import io.github.josuam.milosmap.core.MapPiece;
 import io.github.josuam.milosmap.core.Glow;
 import io.github.josuam.milosmap.core.ImageRenderer;
 import io.github.josuam.milosmap.core.MapStore;
@@ -26,7 +27,7 @@ public final class Probe {
         Files.createDirectories(out);
         MapStore store = new MapStore(world, 64);
         Textures textures = new Textures(store);
-        ImageRenderer.Piece piece = new ImageRenderer.Piece(store, textures);
+        MapPiece piece = new MapPiece(store, textures);
         for (String line : Files.readAllLines(world.resolve("orte.txt"))) {
             String[] p = line.split(" ");
             int cx = Integer.parseInt(p[1]), cz = Integer.parseInt(p[2]);

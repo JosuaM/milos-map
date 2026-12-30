@@ -1,5 +1,6 @@
 package io.github.josuam.milosmap;
 
+import io.github.josuam.milosmap.mapimage.GpuImage;
 import io.github.josuam.milosmap.share.core.Web;
 import java.net.URI;
 import java.net.http.HttpClient;

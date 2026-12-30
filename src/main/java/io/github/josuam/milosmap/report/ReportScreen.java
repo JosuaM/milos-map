@@ -2,8 +2,8 @@ package io.github.josuam.milosmap.report;
 
 import io.github.josuam.milosmap.Keep;
 import com.google.gson.JsonObject;
-import io.github.josuam.milosmap.CompatScreen;
-import io.github.josuam.milosmap.GuiStyle;
+import io.github.josuam.milosmap.mapscreen.CompatScreen;
+import io.github.josuam.milosmap.mapscreen.GuiStyle;
 import io.github.josuam.milosmap.share.Diagnostics;
 import java.util.ArrayList;
 import java.util.List;

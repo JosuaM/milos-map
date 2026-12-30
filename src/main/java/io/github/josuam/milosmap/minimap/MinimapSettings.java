@@ -8,20 +8,36 @@ public final class MinimapSettings {
     /** Wer außerhalb des Ausschnitts liegt: gar nicht, nur wenn sichtbar, oder auch als Randmarke. */
     public enum Marks { OFF, INSIDE, EDGE }
 
+    /**
+     * Welche Höhe die Minimap zeigt, unabhängig vom Höhenregler der großen Karte: AUTO schneidet drinnen auf und zeigt sonst die
+     * Oberfläche, SURFACE immer die Oberfläche, MAP dasselbe wie die große Karte.
+     */
+    public enum Height { AUTO, SURFACE, MAP }
+
+    /** Wie nah die Minimap drinnen mindestens ist; 0: wie draußen. */
+    public static final int[] ROOM_ZOOMS = {0, 3, 4, 6, 8, 12, 16};
+
     /** Bildpunkte der Oberfläche je Block: die Rasten der Tasten; Regler und Mausrad stellen stufenlos dazwischen. */
-    public static final double[] ZOOMS = {0.25, 0.375, 0.5, 0.75, 1, 1.5, 2, 3, 4, 6, 8};
+    public static final double[] ZOOMS = {0.25, 0.375, 0.5, 0.75, 1, 1.5, 2, 3, 4, 6, 8, 12, 16};
     public static final double ZOOM_LEAST = ZOOMS[0], ZOOM_MOST = ZOOMS[ZOOMS.length - 1];
     public static final int SIZE_LEAST = 48, SIZE_MOST = 256, THICK_MOST = 10;
     /** Schriftgröße der Zeilen darunter in Prozent. */
     public static final int TEXT_LEAST = 50, TEXT_MOST = 200;
 
     private static boolean loaded;
+
+    /** Nach dem Zurücksetzen der Einstellungen: beim nächsten Blick neu lesen. */
+    public static void forget() { loaded = false; }
     private static boolean on = true, border, coords = true, box = true, rotate, grid, slime, biome, light, clock;
-    private static boolean caves = true;
+    private static boolean realTime;
+    private static Height height = Height.AUTO;
+    private static int roomZoom = 4;
+    /** {@code null}: nicht gewählt, dann gibt es die Himmelsrichtungen nur beim Drehen. */
+    private static Boolean compass;
     private static int size = 76, roundness = 20, thickness = 3, text = 100;
-    private static double zoom = 1;
+    private static double zoom = 2;
     private static double x = 0, y = 0;
-    private static Marks players = Marks.EDGE, points = Marks.EDGE;
+    private static Marks players = Marks.EDGE, points = Marks.EDGE, creatures = Marks.INSIDE;
 
     private MinimapSettings() {}
 
@@ -37,18 +53,27 @@ public final class MinimapSettings {
         biome = "on".equals(Settings.option("minimap.biome", "off"));
         light = "on".equals(Settings.option("minimap.light", "off"));
         clock = "on".equals(Settings.option("minimap.clock", "off"));
-        caves = !"off".equals(Settings.option("minimap.caves", "on"));
+        // Bis 0.63.1 gab es nur „Innenräume an/aus“ (minimap.caves).
+        String chosen = Settings.option("minimap.height", "off".equals(Settings.option("minimap.caves", "on")) ? "surface" : "auto");
+        height = Height.AUTO;
+        for (Height h : Height.values()) if (h.name().equalsIgnoreCase(chosen)) height = h;
+        roomZoom = number("minimap.room_zoom", 4, 0, ROOM_ZOOMS[ROOM_ZOOMS.length - 1]);
+        realTime = "on".equals(Settings.option("minimap.time", "off"));
+        String marked = Settings.option("minimap.compass", "");
+        compass = marked.isEmpty() ? null : "on".equals(marked);
         size = number("minimap.size", size, SIZE_LEAST, SIZE_MOST);
         roundness = number("minimap.round", roundness, 0, 100);
         thickness = number("minimap.thickness", thickness, 1, THICK_MOST);
         // Bis 0.58.0 war eine der Rasten gespeichert.
-        zoom = within(decimal("minimap.magnification", ZOOMS[number("minimap.zoom", 4, 0, ZOOMS.length - 1)]));
+        zoom = within(decimal("minimap.magnification", ZOOMS[number("minimap.zoom", 6, 0, ZOOMS.length - 1)]));
         text = number("minimap.text", text, TEXT_LEAST, TEXT_MOST);
         box = !"off".equals(Settings.option("minimap.box", "on"));
         x = share("minimap.x", x);
         y = share("minimap.y", y);
         players = marks("minimap.players", players);
         points = marks("minimap.points", points);
+        // Bis 0.63.0 gab es für Kreaturen nur an/aus (radar.minimap).
+        creatures = marks("minimap.creatures", "off".equals(Settings.option("radar.minimap", "on")) ? Marks.OFF : Marks.INSIDE);
     }
 
     private static int number(String key, int fallback, int least, int most) {
@@ -95,6 +120,8 @@ public final class MinimapSettings {
     public static double y() { load(); return y; }
     public static Marks players() { load(); return players; }
     public static Marks points() { load(); return points; }
+    public static Marks creatures() { load(); return creatures; }
+    public static void creatures(Marks value) { load(); creatures = value; keep("minimap.creatures", value.name().toLowerCase(Locale.ROOT)); }
 
     private static void keep(String key, String value) {
         if (!value.equals(Settings.option(key, null))) Settings.setOption(key, value);
@@ -107,8 +134,18 @@ public final class MinimapSettings {
     public static boolean light() { load(); return light; }
     public static boolean clock() { load(); return clock; }
     /** Unter der Erde die Höhlenstufe der gemeinsamen Karte zeigen. */
-    public static boolean caves() { load(); return caves; }
-    public static void caves(boolean value) { load(); caves = value; keep("minimap.caves", value ? "on" : "off"); }
+    public static boolean caves() { load(); return height == Height.AUTO; }
+    public static void caves(boolean value) { height(value ? Height.AUTO : Height.SURFACE); }
+    public static Height height() { load(); return height; }
+    public static void height(Height value) { load(); height = value; keep("minimap.height", value.name().toLowerCase(Locale.ROOT)); }
+    public static int roomZoom() { load(); return roomZoom; }
+    public static void roomZoom(int value) { load(); roomZoom = value; keep("minimap.room_zoom", Integer.toString(value)); }
+    /** Die echte Uhrzeit des Rechners unter der Minimap. */
+    public static boolean realTime() { load(); return realTime; }
+    public static void realTime(boolean value) { load(); realTime = value; keep("minimap.time", value ? "on" : "off"); }
+    /** N, O, S und W am Rand. */
+    public static boolean compass() { load(); return compass == null ? rotate : compass; }
+    public static void compass(boolean value) { load(); compass = value; keep("minimap.compass", value ? "on" : "off"); }
     public static void rotate(boolean value) { load(); rotate = value; keep("minimap.rotate", value ? "on" : "off"); }
     public static void grid(boolean value) { load(); grid = value; keep("minimap.grid", value ? "on" : "off"); }
     public static void slime(boolean value) { load(); slime = value; keep("minimap.slime", value ? "on" : "off"); }
@@ -163,13 +200,18 @@ public final class MinimapSettings {
         biome(false);
         light(false);
         clock(false);
-        caves(true);
+        height(Height.AUTO);
+        roomZoom(4);
+        realTime(false);
+        compass = null;
+        Settings.setOption("minimap.compass", null);
         size(76);
         roundness(20);
         thickness(3);
-        zoom(1);
+        zoom(2);
         players(Marks.EDGE);
         points(Marks.EDGE);
+        creatures(Marks.INSIDE);
         place(0, 0);
         savePlace();
     }

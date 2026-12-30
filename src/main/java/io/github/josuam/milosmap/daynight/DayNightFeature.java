@@ -1,7 +1,7 @@
 package io.github.josuam.milosmap.daynight;
 
 import io.github.josuam.milosmap.Settings;
-import io.github.josuam.milosmap.SidePanel;
+import io.github.josuam.milosmap.mapscreen.SidePanel;
 import io.github.josuam.milosmap.core.Names;
 import io.github.josuam.milosmap.feature.Feature;
 import io.github.josuam.milosmap.feature.MapView;

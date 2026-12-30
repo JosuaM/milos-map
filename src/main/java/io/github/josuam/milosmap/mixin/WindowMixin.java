@@ -1,7 +1,7 @@
 package io.github.josuam.milosmap.mixin;
 
 import com.mojang.blaze3d.platform.Window;
-import io.github.josuam.milosmap.MapScreen;
+import io.github.josuam.milosmap.mapscreen.MapScreen;
 import net.minecraft.client.Minecraft;
 import org.lwjgl.sdl.SDLEvents;
 import org.lwjgl.sdl.SDL_Event;

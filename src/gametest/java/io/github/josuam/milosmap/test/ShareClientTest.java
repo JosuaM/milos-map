@@ -1,8 +1,8 @@
 package io.github.josuam.milosmap.test;
 
-import io.github.josuam.milosmap.MapScreen;
+import io.github.josuam.milosmap.mapscreen.MapScreen;
 import io.github.josuam.milosmap.Settings;
-import io.github.josuam.milosmap.SharedMap;
+import io.github.josuam.milosmap.sharedmap.SharedMap;
 import io.github.josuam.milosmap.share.ChangeWatcher;
 import io.github.josuam.milosmap.share.ShareConfig;
 import io.github.josuam.milosmap.share.ShareClient;
@@ -35,7 +35,7 @@ public class ShareClientTest implements FabricClientGameTest {
             ctx.waitTicks(20);
             int count = ctx.computeOnClient(mc -> {
                 try {
-                    io.github.josuam.milosmap.ModelExport.run(mc, file.resolveSibling(file.getFileName() + ".modelle"));
+                    io.github.josuam.milosmap.capture.ModelExport.run(mc, file.resolveSibling(file.getFileName() + ".modelle"));
                     return PictureExport.run(mc, file);
                 } catch (IOException e) {
                     throw new AssertionError("Cannot write the pictures: " + e);
@@ -336,7 +336,7 @@ public class ShareClientTest implements FabricClientGameTest {
             ctx.waitTicks(5);
             ctx.getInput().pressKey(options -> options.keyCommand);
             ctx.waitTicks(10);
-            ctx.getInput().typeChars("map reset");
+            ctx.getInput().typeChars("map reset settings");
             ctx.waitTicks(10);
             ctx.getInput().pressKey(com.mojang.blaze3d.platform.InputConstants.KEY_RETURN);
             ctx.waitTicks(20);

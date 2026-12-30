@@ -1,12 +1,12 @@
 package io.github.josuam.milosmap.tasks;
 
-import static io.github.josuam.milosmap.SidePanel.GAP;
-import static io.github.josuam.milosmap.SidePanel.INNER;
-import static io.github.josuam.milosmap.SidePanel.PAD;
+import static io.github.josuam.milosmap.mapscreen.SidePanel.GAP;
+import static io.github.josuam.milosmap.mapscreen.SidePanel.INNER;
+import static io.github.josuam.milosmap.mapscreen.SidePanel.PAD;
 
-import io.github.josuam.milosmap.GuiStyle;
+import io.github.josuam.milosmap.mapscreen.GuiStyle;
 import io.github.josuam.milosmap.Settings;
-import io.github.josuam.milosmap.SidePanel;
+import io.github.josuam.milosmap.mapscreen.SidePanel;
 import io.github.josuam.milosmap.feature.PanelTab;
 import io.github.josuam.milosmap.share.Members;
 import java.time.Instant;

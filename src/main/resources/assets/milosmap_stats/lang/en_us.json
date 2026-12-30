@@ -3,10 +3,10 @@
   "milosmap_stats.title": "Clan stats",
   "milosmap_stats.menu": "Clan stats",
   "milosmap_stats.help": "/mapstats – clan rankings, events and alerts (ja / nein: share your own numbers)",
-  "milosmap_stats.ask": "May the mod count for the clan stats while you play? The CastCrafter numbers are listed there anyway; after “no” only your name.",
-  "milosmap_stats.consent_text": "The clan stats list every member with the numbers from the public CastCrafter statistics. May the mod also count what you do while you play (if you are missing at CastCrafter: also take over your statistics screen)? Members of the island can see this. With /mapstats nein only your name is left and counted numbers are deleted.",
-  "milosmap_stats.yes": "Yes, upload",
-  "milosmap_stats.no": "No",
+  "milosmap_stats.ask": "May the mod count what you play for the clan stats?",
+  "milosmap_stats.consent_text": "May the mod count what you do while playing and show it to the island members in the clan stats? The CastCrafter numbers are there anyway. With “No” only your name is shown and counted data is deleted. Change any time: /mapstats ja or /mapstats nein.",
+  "milosmap_stats.yes": "Yes, count it",
+  "milosmap_stats.no": "No, don't count",
   "milosmap_stats.thanks": "Thanks! Your numbers are in: /mapstats",
   "milosmap_stats.declined": "The mod counts nothing, counted numbers are deleted, the clan stats show only your name. Changed your mind: /mapstats ja",
   "milosmap_stats.no_member": "The clan stats are for members of the island only.",
@@ -78,5 +78,6 @@
   "milosmap_stats.length.hours": "%s hours",
   "milosmap_stats.length.day": "%s day",
   "milosmap_stats.length.days": "%s days",
-  "milosmap_stats.unknown_target": "Unknown block, item or mob. Pick one from the list."
+  "milosmap_stats.unknown_target": "Unknown block, item or mob. Pick one from the list.",
+  "milosmap_stats.kept": "Answer saved. It will be sent automatically once the stats server is reachable."
 }

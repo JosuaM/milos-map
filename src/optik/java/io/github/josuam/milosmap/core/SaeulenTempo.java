@@ -128,7 +128,7 @@ public final class SaeulenTempo {
             for (int i = 0; i < 4; i++) sum = sum * 31 + sum(store, store.readRegion(cut, i % 2, i / 2));
             return sum;
         });
-        ImageRenderer.Piece piece = new ImageRenderer.Piece(store, new Textures(store));
+        MapPiece piece = new MapPiece(store, new Textures(store));
         for (int px : new int[] {8, 16, 32}) {
             for (boolean whole : new boolean[] {true, false}) {
                 MapStore.cutY(80);

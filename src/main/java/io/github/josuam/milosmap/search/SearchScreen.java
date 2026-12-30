@@ -1,7 +1,7 @@
 package io.github.josuam.milosmap.search;
 
-import io.github.josuam.milosmap.CompatScreen;
-import io.github.josuam.milosmap.MapScreen;
+import io.github.josuam.milosmap.mapscreen.CompatScreen;
+import io.github.josuam.milosmap.mapscreen.MapScreen;
 import io.github.josuam.milosmap.MilosMapClient;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;

@@ -2,7 +2,7 @@ package io.github.josuam.milosmap.waypoints;
 
 import java.util.Locale;
 import io.github.josuam.milosmap.minimap.MinimapRenderer;
-import io.github.josuam.milosmap.Icons;
+import io.github.josuam.milosmap.mapscreen.Icons;
 import io.github.josuam.milosmap.Settings;
 import io.github.josuam.milosmap.feature.Cached;
 import io.github.josuam.milosmap.feature.Text;
@@ -16,12 +16,10 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.world.phys.Vec3;
 
 /**
- * Wegpunkte des aktiven Sets und Todespunkte an Ort und Stelle: ein kleiner Kreis (oder Symbol) mit Name, Koordinaten und Entfernung, über der Welt
+ * Wegpunkte des aktiven Sets und Todespunkte an Ort und Stelle: ein kleiner Kreis (oder Symbol), beim Draufschauen mit Name und Entfernung, über der Welt
  * gezeichnet. Nur Anzeige, an den Server geht nichts.
  */
 final class WorldMarkers {
-    /** So viele Marken tragen höchstens eine Schrift (die nächsten); die übrigen sind nur der Marker. */
-    private static final int LABELS = 12;
     /** So nah an der Bildmitte gilt ein Marker als anvisiert (Bildpunkte). */
     private static final double AIM = 30;
 
@@ -83,20 +81,9 @@ final class WorldMarkers {
             placed.add(new Placed(mark, sx, sy, away));
         }
         Marks.Mark target = aimed;
-        placed.sort(Comparator.<Placed, Boolean>comparing(p -> p.mark() != target).thenComparingDouble(Placed::distance));
-        // Schrift für den anvisierten und die nächsten, und nur, wo sie keine nähere verdeckt.
-        List<int[]> taken = new ArrayList<>();
-        boolean[] labelled = new boolean[placed.size()];
-        Font font = mc.font;
-        for (int i = 0; i < placed.size() && taken.size() < LABELS; i++) {
-            Placed p = placed.get(i);
-            int w = Math.max(font.width(name(p.mark())), font.width(below(p))) + 6;
-            int[] box = {Math.round(p.x()) - w / 2, Math.round(p.y()) + 8, w, 20};
-            if (p.mark() != target && (minimap != null && overlaps(minimap, box) || taken.stream().anyMatch(other -> overlaps(other, box)))) continue;
-            taken.add(box);
-            labelled[i] = true;
-        }
-        for (int i = placed.size() - 1; i >= 0; i--) marker(g, font, placed.get(i), labelled[i], placed.get(i).mark() == target);
+        // Der anvisierte zuletzt: Er liegt über den anderen, und nur er trägt Name und Entfernung.
+        placed.sort(Comparator.<Placed, Boolean>comparing(p -> p.mark() == target).thenComparing(Placed::distance, Comparator.reverseOrder()));
+        for (Placed p : placed) marker(g, mc.font, p, p.mark() == target);
     }
 
     /** Ob sich zwei Rechtecke {x, y, Breite, Höhe} überdecken. */
@@ -112,22 +99,27 @@ final class WorldMarkers {
         return blocks < 1000 ? Math.round(blocks) + " m" : String.format(Locale.ROOT, "%.1f km", blocks / 1000);
     }
 
-    private static String below(Placed p) {
-        Marks.Mark m = p.mark();
-        return m.x() + (m.y() == null ? " " : " " + m.y() + " ") + m.z() + " · " + distance(p.distance());
-    }
-
-    private static void marker(GuiGraphicsExtractor g, Font font, Placed p, boolean labelled, boolean aimed) {
+    private static void marker(GuiGraphicsExtractor g, Font font, Placed p, boolean aimed) {
         g.pose().pushMatrix();
         g.pose().translate(p.x(), p.y());
         if (p.mark().death()) {
-            Marker.dot(g, 0, 0, 5, 0xE0202020, aimed ? 0xFFFFFFFF : p.mark().color());
-            g.pose().scale(0.75f, 0.75f);
+            Marker.dot(g, 0, 0, 3, 0xE0202020, aimed ? 0xFFFFFFFF : p.mark().color());
+            g.pose().scale(0.5f, 0.5f);
             Icons.draw(g, "grave", -6, -6);
         } else {
-            Marker.draw(g, 0, 0, 3, p.mark().color(), p.mark().icon(), aimed);
+            g.pose().scale(0.75f, 0.75f);
+            Marker.draw(g, 0, 0, 2, p.mark().color(), p.mark().icon(), aimed);
         }
         g.pose().popMatrix();
-        if (labelled) Marker.label(g, font, Math.round(p.x()), Math.round(p.y()) + 8, name(p.mark()), below(p));
+        if (!aimed) return;
+        // Eine schmale Zeile darunter, klein, damit sie wenig verdeckt.
+        String words = name(p.mark()) + " · " + distance(p.distance());
+        int w = font.width(words);
+        g.pose().pushMatrix();
+        g.pose().translate(p.x(), p.y() + 7);
+        g.pose().scale(0.75f, 0.75f);
+        g.fill(-w / 2 - 2, 0, w / 2 + 3, 10, 0x80000000);
+        g.text(font, words, -w / 2, 1, 0xFFFFFFFF);
+        g.pose().popMatrix();
     }
 }

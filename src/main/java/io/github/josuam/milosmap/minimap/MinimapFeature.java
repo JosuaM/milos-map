@@ -8,13 +8,13 @@ import io.github.josuam.milosmap.feature.MapView;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import io.github.josuam.milosmap.MilosMapClient;
-import io.github.josuam.milosmap.SidePanel;
+import io.github.josuam.milosmap.mapscreen.SidePanel;
 import io.github.josuam.milosmap.feature.Feature;
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.minecraft.client.KeyMapping;
-import io.github.josuam.milosmap.MapScreen;
-import io.github.josuam.milosmap.Quads;
+import io.github.josuam.milosmap.mapscreen.MapScreen;
+import io.github.josuam.milosmap.mapimage.Quads;
 import io.github.josuam.milosmap.drawing.DrawingFeature;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -23,7 +23,7 @@ import net.minecraft.network.chat.MutableComponent;
 
 /** Die Minimap: im Spiel zeigen, ihre Tasten (an/aus, näher, weiter) und der Weg zu ihren Einstellungen. */
 public final class MinimapFeature implements Feature {
-    private KeyMapping toggle, closer, farther, enlarge;
+    private KeyMapping toggle, closer, farther, enlarge, settings;
     /** Ein Befehl öffnet erst im nächsten Tick: der Chat schließt sich sonst gleich darüber. */
     private boolean openSettings;
 
@@ -33,6 +33,7 @@ public final class MinimapFeature implements Feature {
         closer = key("zoom_in");
         farther = key("zoom_out");
         enlarge = key("enlarge");
+        settings = key("settings");
     }
 
     private static KeyMapping key(String name) {
@@ -45,6 +46,7 @@ public final class MinimapFeature implements Feature {
         while (toggle.consumeClick()) MinimapSettings.on(!MinimapSettings.on());
         while (closer.consumeClick()) MinimapSettings.zoomKey(1);
         while (farther.consumeClick()) MinimapSettings.zoomKey(-1);
+        while (settings.consumeClick()) openSettings |= mc.gui.screen() == null;
         MinimapRenderer.enlarged = mc.gui.screen() == null && enlarge.isDown();
         if (openSettings) {
             openSettings = false;

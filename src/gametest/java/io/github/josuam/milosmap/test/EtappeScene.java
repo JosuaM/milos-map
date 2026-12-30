@@ -4,10 +4,10 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.mojang.blaze3d.platform.InputConstants;
-import io.github.josuam.milosmap.GalleryScreen;
-import io.github.josuam.milosmap.MapScreen;
+import io.github.josuam.milosmap.gallery.GalleryScreen;
+import io.github.josuam.milosmap.mapscreen.MapScreen;
 import io.github.josuam.milosmap.MilosMapClient;
-import io.github.josuam.milosmap.PictureViewScreen;
+import io.github.josuam.milosmap.gallery.PictureViewScreen;
 import io.github.josuam.milosmap.Settings;
 import io.github.josuam.milosmap.drawing.LocalStrokes;
 import io.github.josuam.milosmap.feature.Features;
@@ -102,11 +102,15 @@ final class EtappeScene {
                         .filter(b -> b.getMessage().getString().equals(I18n.get("milosmap_waypoints.name"))).findFirst()
                         .orElseThrow(() -> new AssertionError("No name field"));
                 if (first) box.setValue("Halb getippt");
-                else need(box.getValue().equals("Halb getippt"), "the draft is gone: " + box.getValue());
+                else {
+                    // X hat den Entwurf verworfen.
+                    need(!box.getValue().equals("Halb getippt"), "closing with X must discard the draft");
+                    box.setValue("Fertig getippt");
+                }
             });
             ctx.waitTicks(5);
             if (!first) {
-                ctx.takeScreenshot("etappe-2-entwurf-wieder-da");
+                ctx.takeScreenshot("etappe-2-neuer-wegpunkt");
                 press(ctx, "wp_save");
             }
             press(ctx, "panel_close");

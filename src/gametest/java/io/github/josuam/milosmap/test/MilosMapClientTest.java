@@ -2,14 +2,14 @@ package io.github.josuam.milosmap.test;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import io.github.josuam.milosmap.MilosMapClient;
-import io.github.josuam.milosmap.EnableScreen;
-import io.github.josuam.milosmap.XaeroTables;
-import io.github.josuam.milosmap.MapScreen;
+import io.github.josuam.milosmap.mapscreen.EnableScreen;
+import io.github.josuam.milosmap.capture.XaeroTables;
+import io.github.josuam.milosmap.mapscreen.MapScreen;
 import io.github.josuam.milosmap.biome.Biomes;
 import io.github.josuam.milosmap.Settings;
-import io.github.josuam.milosmap.SharedMap;
+import io.github.josuam.milosmap.sharedmap.SharedMap;
 import io.github.josuam.milosmap.KeyMemory;
-import io.github.josuam.milosmap.GalleryScreen;
+import io.github.josuam.milosmap.gallery.GalleryScreen;
 import io.github.josuam.milosmap.core.ImageRenderer;
 import io.github.josuam.milosmap.core.Region;
 import io.github.josuam.milosmap.core.Textures;
@@ -397,6 +397,7 @@ public class MilosMapClientTest implements FabricClientGameTest {
         ExtrasScene.run(ctx);
         StatsScene.run(ctx);
         EtappeScene.run(ctx);
+        WunschScene.run(ctx);
         Vollstand.hauptteilBestanden = true;
     }
 
@@ -415,10 +416,12 @@ public class MilosMapClientTest implements FabricClientGameTest {
             case "Extras" -> ExtrasScene::run;
             case "Stats" -> StatsScene::run;
             case "Etappe" -> EtappeScene::run;
+            case "Wunsch" -> WunschScene::run;
             case "Spawnlicht" -> SpawnlichtScene::run;
             case "Gebietsrahmen" -> GebietsrahmenScene::run;
+            case "Bedienung" -> BedienungsFehlerScene::run;
             case "Teilen" -> ctx -> {}; // läuft in ShareClientTest
-            default -> throw new AssertionError("Unbekannte Szene " + name + ": Geruest, Wegpunkt, Meldung, Minimap, Radar, Raum, Extras, Stats, Etappe, Teilen");
+            default -> throw new AssertionError("Unbekannte Szene " + name + ": Geruest, Wegpunkt, Meldung, Minimap, Radar, Raum, Extras, Stats, Etappe, Wunsch, Teilen");
         };
     }
 
@@ -452,7 +455,7 @@ public class MilosMapClientTest implements FabricClientGameTest {
     /** Fordert bewusst eine große Teilansicht an: Auf diesem schnellen Prüfrechner wäre ein einzelnes normales Kartenbild oft schon fertig, bevor der Sprung die Streichung prüfen kann. */
     private static void requestDetailPieces(int centerX, int centerZ, int radius, int px) {
         try {
-            Class<?> type = Class.forName("io.github.josuam.milosmap.MapTextures");
+            Class<?> type = Class.forName("io.github.josuam.milosmap.mapimage.MapTextures");
             Class<?> storeType = Class.forName("io.github.josuam.milosmap.core.MapStore");
             var method = type.getDeclaredMethod("detail", storeType, String.class, int.class, int.class, int.class);
             method.setAccessible(true);
@@ -556,7 +559,7 @@ public class MilosMapClientTest implements FabricClientGameTest {
                 Object failing = java.lang.reflect.Proxy.newProxyInstance(tint.getClassLoader(), new Class<?>[] {tint}, (proxy, method, args) -> {
                     throw new IllegalStateException("broken colour (game test)");
                 });
-                var info = Class.forName("io.github.josuam.milosmap.PaletteBuilder$Info").getDeclaredConstructors()[0];
+                var info = Class.forName("io.github.josuam.milosmap.capture.PaletteBuilder$Info").getDeclaredConstructors()[0];
                 info.setAccessible(true);
                 cache.put(net.minecraft.world.level.block.Blocks.EMERALD_BLOCK.defaultBlockState(), info.newInstance(1, failing, true));
                 return cache;
@@ -592,10 +595,10 @@ public class MilosMapClientTest implements FabricClientGameTest {
             try (var in = MilosMapClientTest.class.getResourceAsStream("/milosmap-test/uebersicht.webp")) {
                 java.nio.file.Files.copy(in, file);
             }
-            var owner = Class.forName("io.github.josuam.milosmap.SharedMap");
+            var owner = Class.forName("io.github.josuam.milosmap.sharedmap.SharedMap");
             var source = owner.getDeclaredField("overviewForTest");
             source.setAccessible(true);
-            var textures = Class.forName("io.github.josuam.milosmap.MapTextures");
+            var textures = Class.forName("io.github.josuam.milosmap.mapimage.MapTextures");
             var overview = textures.getDeclaredMethod("overview", String.class, int.class, int.class, boolean.class);
             overview.setAccessible(true);
             source.set(null, file);
@@ -645,7 +648,7 @@ public class MilosMapClientTest implements FabricClientGameTest {
 
     private static Object mapTextures(String name, Object... args) {
         try {
-            for (var method : Class.forName("io.github.josuam.milosmap.MapTextures").getDeclaredMethods()) {
+            for (var method : Class.forName("io.github.josuam.milosmap.mapimage.MapTextures").getDeclaredMethods()) {
                 if (!method.getName().equals(name) || method.getParameterCount() != args.length) continue;
                 method.setAccessible(true);
                 return method.invoke(null, args);
@@ -658,7 +661,7 @@ public class MilosMapClientTest implements FabricClientGameTest {
 
     private static java.util.Map<?, ?> entries() {
         try {
-            return (java.util.Map<?, ?>) field(Class.forName("io.github.josuam.milosmap.MapTextures"), null, "ENTRIES");
+            return (java.util.Map<?, ?>) field(Class.forName("io.github.josuam.milosmap.mapimage.MapTextures"), null, "ENTRIES");
         } catch (ClassNotFoundException e) {
             throw new AssertionError(e);
         }
@@ -900,7 +903,12 @@ public class MilosMapClientTest implements FabricClientGameTest {
         if (Settings.enabled || MilosMapClient.store() != null) throw new AssertionError("/map off did not switch the mod off");
         ctx.runOnClient(mc -> mc.player.connection.sendCommand("map"));
         ctx.waitTicks(10);
-        if (ctx.computeOnClient(mc -> mc.gui.screen() != null)) throw new AssertionError("The map opens although the mod is off");
+        // Ausgeschaltet öffnen sich die Einstellungen, damit man die Mod wieder einschalten kann; aufgezeichnet wird nichts.
+        if (!ctx.computeOnClient(mc -> mc.gui.screen() instanceof MapScreen open && "settings".equals(open.section()))) {
+            throw new AssertionError("With the mod off /map must show the settings");
+        }
+        ctx.takeScreenshot("mod-aus-einstellungen");
+        ctx.setScreen(() -> null);
         ctx.runOnClient(mc -> mc.player.connection.sendCommand("map on"));
         ctx.waitFor(mc -> MilosMapClient.store() != null, 600);
     }

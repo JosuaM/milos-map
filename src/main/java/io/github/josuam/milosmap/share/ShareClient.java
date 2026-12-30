@@ -129,6 +129,8 @@ public final class ShareClient {
         ShareConfig.positionTold = false;
         ShareConfig.save();
         MapDirectory.clear();
+        // Sonst gilt der Vorschlag zum Verbinden als schon gemacht und kommt nie wieder.
+        Discovery.reset();
         restart();
         KeptWaiting.deleteAll();
     }

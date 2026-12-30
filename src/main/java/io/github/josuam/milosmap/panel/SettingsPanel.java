@@ -1,20 +1,21 @@
 package io.github.josuam.milosmap.panel;
 
-import static io.github.josuam.milosmap.SidePanel.GAP;
-import static io.github.josuam.milosmap.SidePanel.INNER;
-import static io.github.josuam.milosmap.SidePanel.PAD;
-import static io.github.josuam.milosmap.SidePanel.ROW;
+import static io.github.josuam.milosmap.mapscreen.SidePanel.GAP;
+import static io.github.josuam.milosmap.mapscreen.SidePanel.INNER;
+import static io.github.josuam.milosmap.mapscreen.SidePanel.PAD;
+import static io.github.josuam.milosmap.mapscreen.SidePanel.ROW;
 
 import io.github.josuam.milosmap.core.Names;
 import io.github.josuam.milosmap.AutoJoin;
-import io.github.josuam.milosmap.GuiStyle;
+import io.github.josuam.milosmap.mapscreen.GuiStyle;
 import io.github.josuam.milosmap.MilosMapClient;
 import io.github.josuam.milosmap.ModLanguage;
 import io.github.josuam.milosmap.ServerRules;
 import io.github.josuam.milosmap.help.HelpFeature;
-import io.github.josuam.milosmap.BiomeLayer;
+import io.github.josuam.milosmap.mapscreen.BiomeLayer;
 import io.github.josuam.milosmap.Settings;
-import io.github.josuam.milosmap.SidePanel;
+import io.github.josuam.milosmap.sharedmap.SharedMap;
+import io.github.josuam.milosmap.mapscreen.SidePanel;
 import io.github.josuam.milosmap.feature.Features;
 import io.github.josuam.milosmap.feature.PanelTab;
 import java.util.Arrays;
@@ -146,9 +147,9 @@ public final class SettingsPanel extends PanelTab {
                         () -> Settings.setOption("biome_borders", BiomeLayer.borders() ? null : "on"));
                 panel.toggle("spawn_light", "milos_map.panel.spawn_light", Settings::spawnLight, () -> Settings.spawnLight(!Settings.spawnLight()),
                         "milos_map.panel.spawn_light_tip");
-                panel.toggle("age", "milos_map.panel.age", () -> Settings.ageView, () -> { Settings.ageView = !Settings.ageView; Settings.save(); });
+                panel.toggle("age", "milos_map.panel.age", () -> Settings.ageView, () -> { Settings.ageView = !Settings.ageView; Settings.save(); }, "milos_map.panel.age_tip");
                 panel.toggle("seen", "milos_map.panel.seen", Settings::seenShown,
-                        () -> Settings.setOption("seen", Settings.seenShown() ? null : "on"));
+                        () -> Settings.setOption("seen", Settings.seenShown() ? null : "on"), "milos_map.panel.seen_tip");
                 features(panel, section);
                 if (MilosMapClient.store() != null && !ServerRules.blocked(ServerRules.Block.MAP)) {
                     // Was sonst keinen eigenen Knopf mehr hat: der Verlauf und die Bereiche.
@@ -194,7 +195,9 @@ public final class SettingsPanel extends PanelTab {
                 "milos_map.panel.network_tip");
         panel.toggle("messung", "milos_map.panel.messung", () -> Settings.messung, () -> { Settings.messung = !Settings.messung; Settings.save(); },
                 "milos_map.panel.messung_tip");
-        panel.toggle("help_call", "milos_map.panel.help_call", HelpFeature::enabled,
+        // Der Hilferuf geht an die Mitglieder: ohne verbundene Karte gibt es keine.
+        if (!SharedMap.active()) panel.disabled("help_call", "milos_map.panel.help_call", "milos_map.panel.needs_map");
+        else panel.toggle("help_call", "milos_map.panel.help_call", HelpFeature::enabled,
                 () -> Settings.setOption("help", HelpFeature.enabled() ? "off" : null), "milos_map.panel.help_call_tip");
         features(panel, "general");
         panel.button("defaults", "reset", "milos_map.panel.defaults", () -> {
@@ -244,6 +247,7 @@ public final class SettingsPanel extends PanelTab {
         // Where you are: the roof or what is below it; without a ceiling the surface or a slice between two heights.
         boolean roof = Names.isRoof(MilosMapClient.viewedLayer());
         boolean lower = ceiling ? !roof : Settings.slice;
+        panel.note(SidePanel.text("milos_map.panel.height_note"));
         panel.choice("upper", ceiling ? "milos_map.panel.roof" : "milos_map.panel.surface_view",
                 ceiling ? roof : !Settings.slice, () -> choose(panel, ceiling, false), false);
         panel.choice("lower", ceiling ? "milos_map.panel.below" : "milos_map.panel.slice",

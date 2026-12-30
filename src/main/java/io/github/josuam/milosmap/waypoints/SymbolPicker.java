@@ -1,12 +1,12 @@
 package io.github.josuam.milosmap.waypoints;
 
-import static io.github.josuam.milosmap.SidePanel.GAP;
-import static io.github.josuam.milosmap.SidePanel.INNER;
-import static io.github.josuam.milosmap.SidePanel.PAD;
-import static io.github.josuam.milosmap.SidePanel.ROW;
+import static io.github.josuam.milosmap.mapscreen.SidePanel.GAP;
+import static io.github.josuam.milosmap.mapscreen.SidePanel.INNER;
+import static io.github.josuam.milosmap.mapscreen.SidePanel.PAD;
+import static io.github.josuam.milosmap.mapscreen.SidePanel.ROW;
 
-import io.github.josuam.milosmap.GuiStyle;
-import io.github.josuam.milosmap.SidePanel;
+import io.github.josuam.milosmap.mapscreen.GuiStyle;
+import io.github.josuam.milosmap.mapscreen.SidePanel;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;

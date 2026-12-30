@@ -23,6 +23,7 @@ import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.loader.api.ModContainer;
 import net.fabricmc.loader.api.metadata.ModOrigin;
 import net.minecraft.ChatFormatting;
+import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
 
@@ -46,15 +47,39 @@ public final class Updater {
     private static boolean looked;
     private static long askedAt;
     private static volatile boolean known;
-    private static final long AGAIN_MS = 600_000;
+    private static final long AGAIN_MS = 600_000, PLAYING_MS = 1_800_000;
     private static volatile boolean busy, done;
+
+    /** {@code /map auto-update}: neue Versionen beim Start selbst holen. Ausgeschaltet, solange man es nicht will. */
+    public static boolean auto() { return "on".equals(Settings.option("update.auto", "off")); }
+
+    public static void auto(boolean on) {
+        Settings.setOption("update.auto", on ? "on" : "off");
+        say(Component.translatable(on ? "milos_map.update.auto_on" : "milos_map.update.auto_off"));
+        if (on && offer != null && !done) install();
+    }
+
+    /** Beim Start von Minecraft: nur mit eingeschaltetem Auto-Update wird schon jetzt nachgesehen. */
+    public static synchronized void started() {
+        if (auto()) joined();
+    }
+
+    private static boolean told;
 
     private Updater() {}
 
     /** Beim Betreten einer Welt: beim ersten Mal nachsehen, sonst an eine offene Meldung erinnern. */
     public static synchronized void joined() {
         Path jar = jar();
-        if (looked || !Settings.enabled || jar == null || Boolean.getBoolean("milosmap.test")) return;
+        if (looked) {
+            // Beim Start gab es noch keinen Chat: Was dort passiert ist, steht jetzt da.
+            if (auto() && offer != null && !told && Minecraft.getInstance().player != null) {
+                told = true;
+                say(Component.translatable(done ? "milos_map.update.ready" : busy ? "milos_map.update.loading" : "milos_map.update.failed"));
+            }
+            return;
+        }
+        if (!Settings.enabled || jar == null || Boolean.getBoolean("milosmap.test")) return;
         looked = true;
         try {
             // Reste eines abgebrochenen Austauschs.
@@ -71,6 +96,15 @@ public final class Updater {
         if (offer != null || !Settings.enabled || jar() == null || Boolean.getBoolean("milosmap.test")
                 || System.currentTimeMillis() - askedAt < AGAIN_MS) return;
         check();
+    }
+
+    /** Jeden Takt: Auch während des Spielens ab und zu nachsehen, die Meldung kommt nur einmal (danach steht sie im Menü). */
+    public static void tick() {
+        if (System.currentTimeMillis() - askedAt < PLAYING_MS || !looked) return;
+        synchronized (Updater.class) {
+            if (offer == null && Settings.enabled && jar() != null) check();
+            else askedAt = System.currentTimeMillis();
+        }
     }
 
     /** Die neuere Version, die sich installieren lässt, sonst {@code null}. */
@@ -92,6 +126,10 @@ public final class Updater {
                 known = true;
                 if (!found.minecraft().equals(version("minecraft")) || !new Release(found.version(), null).newerThan(version(MilosMapClient.MOD_ID))) return;
                 offer = found;
+                if (auto()) {
+                    install();
+                    return;
+                }
                 say(Component.translatable("milos_map.update.found", found.version()).append(" ")
                         .append(Component.translatable("milos_map.update.button").withStyle(style -> style
                                 .withColor(ChatFormatting.AQUA).withUnderlined(true).withClickEvent(new ClickEvent.RunCommand("/map update")))));
@@ -126,6 +164,7 @@ public final class Updater {
                 String name = jar.getFileName().toString().contains(version(MilosMapClient.MOD_ID)) ? wanted.file() : jar.getFileName().toString();
                 startSwap(jar, temp, jar.resolveSibling(name), wanted.sha256());
                 done = true;
+                if (Minecraft.getInstance().player != null) told = true;
                 say(Component.translatable("milos_map.update.ready"));
             } catch (IOException | RuntimeException e) {
                 MilosMapClient.LOG.warn("Update failed: {}", e.toString());

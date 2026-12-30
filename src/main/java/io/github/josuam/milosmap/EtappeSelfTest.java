@@ -2,6 +2,8 @@ package io.github.josuam.milosmap;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import io.github.josuam.milosmap.sharedmap.SharedAssets;
+import io.github.josuam.milosmap.sharedmap.SharedPalette;
 import io.github.josuam.milosmap.core.Drafts;
 import io.github.josuam.milosmap.drawing.Boards;
 import io.github.josuam.milosmap.drawing.LocalStrokes;

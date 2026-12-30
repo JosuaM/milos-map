@@ -1,6 +1,6 @@
 package io.github.josuam.milosmap.test;
 
-import io.github.josuam.milosmap.MapScreen;
+import io.github.josuam.milosmap.mapscreen.MapScreen;
 import io.github.josuam.milosmap.MilosMapClient;
 import io.github.josuam.milosmap.Settings;
 import java.io.IOException;

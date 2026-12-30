@@ -4,7 +4,7 @@
   "milosmap_trail.server": "Map server",
   "milosmap_trail.record": "Record",
   "milosmap_trail.show": "Show on the map",
-  "milosmap_trail.local.note": "Routes, blocks, chests and deaths. Stays on this PC.",
+  "milosmap_trail.local.note": "Your paths, placed and broken blocks, chests and deaths. The list is stored on this PC only.",
   "milosmap_trail.export": "Save as CSV",
   "milosmap_trail.exported": "Saved: %s",
   "milosmap_trail.clear": "Delete all",

@@ -1,10 +1,10 @@
 package io.github.josuam.milosmap.waypoints;
 
 import com.mojang.blaze3d.platform.InputConstants;
-import io.github.josuam.milosmap.GuiStyle;
-import io.github.josuam.milosmap.Icons;
+import io.github.josuam.milosmap.mapscreen.GuiStyle;
+import io.github.josuam.milosmap.mapscreen.Icons;
 import io.github.josuam.milosmap.MapBridge;
-import io.github.josuam.milosmap.PictureViewScreen;
+import io.github.josuam.milosmap.gallery.PictureViewScreen;
 import io.github.josuam.milosmap.feature.Feature;
 import io.github.josuam.milosmap.feature.MapView;
 import io.github.josuam.milosmap.tasks.TaskFeature;

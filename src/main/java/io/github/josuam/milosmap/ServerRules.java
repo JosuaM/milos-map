@@ -1,5 +1,6 @@
 package io.github.josuam.milosmap;
 
+import io.github.josuam.milosmap.mapimage.MapTextures;
 import io.github.josuam.milosmap.core.Hidden;
 import java.util.EnumSet;
 import java.util.Set;

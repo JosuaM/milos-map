@@ -1,5 +1,6 @@
 package io.github.josuam.milosmap.optik;
 
+import io.github.josuam.milosmap.core.MapPiece;
 import io.github.josuam.milosmap.core.ImageRenderer;
 import io.github.josuam.milosmap.core.MapStore;
 import io.github.josuam.milosmap.core.Overview;
@@ -27,7 +28,7 @@ public final class Tempo {
         Textures textures = new Textures(store);
         Place[] places = Files.readAllLines(world.resolve("orte.txt")).stream().map(l -> l.split(" "))
                 .map(p -> new Place(Integer.parseInt(p[1]), Integer.parseInt(p[2]))).toArray(Place[]::new);
-        ImageRenderer.Piece piece = new ImageRenderer.Piece(store, textures);
+        MapPiece piece = new MapPiece(store, textures);
         for (int px : new int[] {2, 4, 8, 16, 32, 64}) {
             int blocks = px >= 64 ? 16 : px >= 8 ? 32 : px >= 4 ? 64 : 128;
             time("Stück " + px + " px/Block, " + blocks + " Blöcke", places.length * 4, () -> {

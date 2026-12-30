@@ -1,5 +1,9 @@
 package io.github.josuam.milosmap;
 
+import io.github.josuam.milosmap.mapscreen.MapTerrain;
+import io.github.josuam.milosmap.mapimage.MapTextures;
+import io.github.josuam.milosmap.mapimage.ReliefPainter;
+import io.github.josuam.milosmap.sharedmap.SharedMap;
 import io.github.josuam.milosmap.core.MapStore;
 import io.github.josuam.milosmap.core.PillarStore;
 import io.github.josuam.milosmap.core.Camera3d;
@@ -151,7 +155,7 @@ public final class MapBridge {
      * Die Spieler, die dieser Client gerade selbst sieht (nach Name), wenn {@code dimension} seine eigene ist. Genutzt nur für
      * Spieler, die ihren Standort ohnehin teilen: wer das nicht tut, erscheint auch in Sichtweite nicht.
      */
-    static Map<String, Vec3> inSight(String dimension) {
+    public static Map<String, Vec3> inSight(String dimension) {
         Minecraft mc = Minecraft.getInstance();
         if (mc.level == null || !dimension.equals(SharedMap.serverDimension(MapStore.folderName(mc.level.dimension().identifier().toString())))) return Map.of();
         Map<String, Vec3> near = new HashMap<>();

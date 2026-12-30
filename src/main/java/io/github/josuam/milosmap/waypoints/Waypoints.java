@@ -11,8 +11,8 @@ import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.suggestion.SuggestionsBuilder;
-import io.github.josuam.milosmap.GuiStyle;
-import io.github.josuam.milosmap.Icons;
+import io.github.josuam.milosmap.mapscreen.GuiStyle;
+import io.github.josuam.milosmap.mapscreen.Icons;
 import io.github.josuam.milosmap.MilosMapClient;
 import io.github.josuam.milosmap.ServerRules;
 import java.util.Arrays;
@@ -22,7 +22,7 @@ import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
 import net.minecraft.client.KeyMapping;
 import io.github.josuam.milosmap.core.MapStore;
 import io.github.josuam.milosmap.Settings;
-import io.github.josuam.milosmap.SidePanel;
+import io.github.josuam.milosmap.mapscreen.SidePanel;
 import io.github.josuam.milosmap.feature.Feature;
 import io.github.josuam.milosmap.feature.MapMenu;
 import io.github.josuam.milosmap.feature.MapPoint;
@@ -475,6 +475,15 @@ public final class Waypoints implements Feature {
             }
             mark(g, x, y, spot, false);
         }
+        WaypointPanel.Ghost ghost = WaypointPanel.ghost();
+        if (ghost != null && ghost.dimension().equals(Points.dimensionOf(view.layer()))) {
+            double[] at = view.place(ghost.x() + 0.5, ghost.z() + 0.5);
+            int x = (int) Math.round(at[0]), y = (int) Math.round(at[1]);
+            Marker.draw(g, x, y, 3, 0x80C0C0C0, "", false);
+            if (Math.abs(x - mouseX) <= NEAR && Math.abs(y - mouseY) <= NEAR)
+                Marker.label(g, view.font(), x, y + 8, ghost.title() == null ? "" : ghost.title(),
+                        Component.translatable("milosmap_waypoints.ghost").getString());
+        }
         // Der Punkt unter der Maus liegt über allen.
         if (top == null) return;
         double[] at = view.place(top.x() + 0.5, top.z() + 0.5);
@@ -546,7 +555,7 @@ public final class Waypoints implements Feature {
     @Override
     public boolean clicked(MapView view, double x, double y) {
         Spot spot = at(view, x, y);
-        if (spot == null) return false;
+        if (spot == null) return reopen(view, x, y);
         GuiStyle.clickSound();
         // Ein besonderer Ort öffnet seine Infotafel; dort stehen auch die Koordinaten.
         Places.Info info = spot.server() == null ? null : Places.of(spot.server().id());
@@ -556,6 +565,18 @@ public final class Waypoints implements Feature {
         lastClick = now;
         if (twice) copy(view, words(spot));
         else if (info != null && info.special()) InfoBoard.open(view, info.id());
+        return true;
+    }
+
+    /** Ein Klick auf den Geister-Wegpunkt öffnet den angefangenen Entwurf wieder. */
+    private static boolean reopen(MapView view, double x, double y) {
+        WaypointPanel.Ghost ghost = WaypointPanel.ghost();
+        if (ghost == null || !ghost.dimension().equals(Points.dimensionOf(view.layer()))) return false;
+        double[] at = view.place(ghost.x() + 0.5, ghost.z() + 0.5);
+        if (Math.abs(at[0] - x) > NEAR || Math.abs(at[1] - y) > NEAR) return false;
+        GuiStyle.clickSound();
+        pending = new Edit(null, ghost.dimension(), ghost.fromX(), ghost.fromZ());
+        view.open("waypoints");
         return true;
     }
 

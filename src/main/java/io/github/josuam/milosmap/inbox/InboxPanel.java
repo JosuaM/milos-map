@@ -3,10 +3,10 @@ package io.github.josuam.milosmap.inbox;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
-import io.github.josuam.milosmap.GuiStyle;
+import io.github.josuam.milosmap.mapscreen.GuiStyle;
 import io.github.josuam.milosmap.Keep;
 import io.github.josuam.milosmap.MapBridge;
-import io.github.josuam.milosmap.SidePanel;
+import io.github.josuam.milosmap.mapscreen.SidePanel;
 import io.github.josuam.milosmap.feature.Cached;
 import io.github.josuam.milosmap.feature.PanelTab;
 import io.github.josuam.milosmap.feature.Requests;
@@ -30,9 +30,9 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.network.chat.Component;
-import static io.github.josuam.milosmap.SidePanel.GAP;
-import static io.github.josuam.milosmap.SidePanel.PAD;
-import static io.github.josuam.milosmap.SidePanel.ROW;
+import static io.github.josuam.milosmap.mapscreen.SidePanel.GAP;
+import static io.github.josuam.milosmap.mapscreen.SidePanel.PAD;
+import static io.github.josuam.milosmap.mapscreen.SidePanel.ROW;
 
 /**
  * Das Postfach wie ein Mailprogramm über fast den ganzen Schirm: links die Liste, rechts die Nachricht. Eingang, Gesendet, Schreiben, fürs Team „Alle“ (jede Abfrage dort vermerkt der Server, deshalb erst
@@ -162,12 +162,17 @@ public final class InboxPanel extends PanelTab {
         listWidth = Math.max(140, Math.min(250, inner * 2 / 5));
         detailAt = PAD + listWidth + GUTTER;
         detailWidth = inner - listWidth - GUTTER;
+        // Beim Schreiben gibt es links nichts zu sehen: das Formular steht allein in der Mitte, mit einem Suchfeld.
+        if (view == View.WRITE) {
+            detailWidth = Math.min(360, inner);
+            detailAt = PAD + (inner - detailWidth) / 2;
+        }
         toolbar(panel);
         panel.divider();
         int top = panel.y();
         perPage = Math.max(2, (panel.viewHeight() - top - (view == View.WRITE ? 1 : 2) * (ROW + GAP) - 4) / (LINE + 2));
         if (view == View.ALL) moderation(panel);
-        else {
+        else if (view != View.WRITE) {
             if (view == View.INBOX) PhotoFeature.requests(panel, listWidth);
             list(panel, view == View.SENT);
         }

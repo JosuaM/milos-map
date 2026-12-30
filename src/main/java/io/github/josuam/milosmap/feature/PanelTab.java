@@ -1,6 +1,6 @@
 package io.github.josuam.milosmap.feature;
 
-import io.github.josuam.milosmap.SidePanel;
+import io.github.josuam.milosmap.mapscreen.SidePanel;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 
 /**

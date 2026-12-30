@@ -1,0 +1,7 @@
+{
+  "milosmap_linkwatch.trouble": "Seit einer Minute kommen keine Daten an.",
+  "milosmap_linkwatch.sending": "Live-Verbindung (senden, Spieler): %s",
+  "milosmap_linkwatch.loading": "Karte laden: %s",
+  "milosmap_linkwatch.causes": "Mögliche Gründe: dein Internet, das Tageslimit des Kartenservers (frei ab 00:00 UTC) oder eine Störung bei uns. /map status zeigt den Stand.",
+  "milosmap_linkwatch.back": "Die Daten kommen wieder an."
+}

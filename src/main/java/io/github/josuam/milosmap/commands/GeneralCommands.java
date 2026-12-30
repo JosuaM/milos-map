@@ -33,7 +33,12 @@ final class GeneralCommands {
                 .then(leaf("version", ctx -> { ShareClient.versionCommand(); return 1; }))
                 .then(leaf("changelog", ctx -> changelog()))
                 .then(leaf("update", ctx -> { Updater.install(); return 1; }))
-                .then(leaf("reset", ctx -> { MilosMapClient.reset(); return 1; }))
+                .then(ResetCommand.tree())
+                .then(literal("auto-update")
+                        .executes(ctx -> { Updater.auto(!Updater.auto()); return 1; })
+                        .then(leaf("on", ctx -> { Updater.auto(true); return 1; }))
+                        .then(leaf("off", ctx -> { Updater.auto(false); return 1; }))
+                        .then(other("all", "on", "off")))
                 // „lite“ heißt wie der Knopf (Sparmodus); „mini“ bleibt als alter Name.
                 .then(lite(literal("lite")))
                 .then(lite(quiet("mini")))

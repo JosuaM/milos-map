@@ -1,8 +1,8 @@
 package io.github.josuam.milosmap.photos;
 
-import static io.github.josuam.milosmap.SidePanel.GAP;
-import static io.github.josuam.milosmap.SidePanel.PAD;
-import static io.github.josuam.milosmap.SidePanel.ROW;
+import static io.github.josuam.milosmap.mapscreen.SidePanel.GAP;
+import static io.github.josuam.milosmap.mapscreen.SidePanel.PAD;
+import static io.github.josuam.milosmap.mapscreen.SidePanel.ROW;
 
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
@@ -11,12 +11,12 @@ import com.mojang.blaze3d.Blaze3D;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
-import io.github.josuam.milosmap.GuiStyle;
-import io.github.josuam.milosmap.Icons;
+import io.github.josuam.milosmap.mapscreen.GuiStyle;
+import io.github.josuam.milosmap.mapscreen.Icons;
 import io.github.josuam.milosmap.MilosMapClient;
-import io.github.josuam.milosmap.PictureViewScreen;
+import io.github.josuam.milosmap.gallery.PictureViewScreen;
 import io.github.josuam.milosmap.Settings;
-import io.github.josuam.milosmap.SidePanel;
+import io.github.josuam.milosmap.mapscreen.SidePanel;
 import io.github.josuam.milosmap.commands.Cmd;
 import io.github.josuam.milosmap.core.MapStore;
 import io.github.josuam.milosmap.feature.Feature;

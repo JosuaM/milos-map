@@ -23,7 +23,7 @@ public final class ReportSelfTest {
                 "[10:00:06] [main/INFO]: Connecting to 192.168.4.20, 25565 und fe80:1:2:3:4:5:6:7",
                 "[10:00:07] [main/INFO]: /Users/erika/Home/apps/karte, /Users/erika/Library und C:\\Users\\erika\\AppData, angemeldet als erika, mail erika@example.test",
                 "[10:00:08] [main/ERROR]: java.lang.IllegalStateException: kaputt",
-                "\tat io.github.josuam.milosmap.MapScreen.<init>(MapScreen.java:12)");
+                "\tat io.github.josuam.milosmap.mapscreen.MapScreen.<init>(MapScreen.java:12)");
         String clean = Cleaner.log(raw, true, "erika", 100_000);
         for (String secret : new String[]{"geheimes", "zweite Zeile", "noch eine", "LAN-Welt", "Unterschrift", "angeschnittenen", "abc.def", "kurz123",
                 "abcDEF123", "qwertz987", "AbCdEfGh1234567890xyz", "192.168.4.20", "fe80:1", "erika", "0123456789abcdef"}) {

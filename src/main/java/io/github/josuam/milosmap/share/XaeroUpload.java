@@ -2,7 +2,7 @@ package io.github.josuam.milosmap.share;
 
 import io.github.josuam.milosmap.MilosMapClient;
 import io.github.josuam.milosmap.Settings;
-import io.github.josuam.milosmap.SharedMap;
+import io.github.josuam.milosmap.sharedmap.SharedMap;
 import io.github.josuam.milosmap.biome.Biomes;
 import io.github.josuam.milosmap.core.MapStore;
 import io.github.josuam.milosmap.core.Region;
