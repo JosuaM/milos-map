@@ -19,6 +19,7 @@ import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.Iterator;
 import java.util.List;
+import java.util.function.Function;
 import javax.imageio.ImageIO;
 import javax.imageio.ImageReader;
 import javax.imageio.stream.ImageInputStream;
@@ -36,6 +37,9 @@ import net.minecraft.resources.Identifier;
  * <p>Ein Eintrag ist eine Blob-Id, {@code file:<Pfad>} (ein eigenes Foto) oder {@code web:<Pfad>} (ein Bild der Webseite).
  */
 public final class PictureViewScreen extends CompatScreen {
+    /** Ein Knopf unter dem Bild; {@code confirm}: erst der zweite Klick zählt. */
+    public record Tool(Component label, boolean confirm, Runnable run) {}
+
     private static final int MOST_BYTES = 1 << 20, MOST_SIDE = 2048, MOST_OWN = 40 << 20;
     /** Mehr Bildpunkte wird nicht entpackt: ein kleines PNG kann riesig sein und den Speicher des Spiels sprengen. */
     private static final long MOST_PIXELS = 4096L * 4096;
@@ -49,12 +53,45 @@ public final class PictureViewScreen extends CompatScreen {
     /** Zählt jedes Laden: eine späte Antwort zum vorigen Bild wird verworfen. */
     private int asked;
     private boolean removed;
+    private final Function<PictureViewScreen, List<Tool>> tools;
+    /** Die Datei hinter dem gezeigten Bild, wie sie kam: zum Speichern. */
+    private byte[] raw;
+    private Component note;
+    private boolean noteBad;
+    /** Welcher Knopf auf seine Bestätigung wartet. */
+    private int sure = -1;
 
     public PictureViewScreen(Screen back, List<String> ids) {
+        this(back, ids, null);
+    }
+
+    public PictureViewScreen(Screen back, List<String> ids, Function<PictureViewScreen, List<Tool>> tools) {
         super(Component.translatable("milosmap_tasks.pictures.title"));
         this.back = back;
         this.ids = ids;
+        this.tools = tools;
         load();
+    }
+
+    /** Der gezeigte Eintrag. */
+    public String picture() {
+        return ids.get(index);
+    }
+
+    /** Die Bytes des gezeigten Bildes; {@code null}, solange es lädt. */
+    public byte[] raw() {
+        return raw;
+    }
+
+    /** Eine Zeile über den Knöpfen; dabei werden die Knöpfe neu aufgebaut. */
+    public void note(Component words, boolean bad) {
+        note = words;
+        noteBad = bad;
+        refresh();
+    }
+
+    private void refresh() {
+        if (tools != null && Minecraft.getInstance().gui.screen() == this) rebuildWidgets();
     }
 
     @Override
@@ -63,12 +100,40 @@ public final class PictureViewScreen extends CompatScreen {
             removed = false;
             load();
         }
-        int y = height - 26;
-        if (ids.size() > 1) {
-            addRenderableWidget(Button.builder(Component.literal("<"), b -> step(-1)).bounds(width / 2 - 86, y, 40, 20).build());
-            addRenderableWidget(Button.builder(Component.literal(">"), b -> step(1)).bounds(width / 2 + 46, y, 40, 20).build());
+        int y = height - 26, gap = 4;
+        List<Tool> more = tools == null ? List.of() : tools.apply(this);
+        boolean several = ids.size() > 1;
+        // Alle in einer Reihe; wird es eng, teilen sich die Knöpfe zwischen den Pfeilen den Platz.
+        int arrows = several ? 2 * (24 + gap) : 0, done = 80, widest = 0;
+        for (Tool tool : more) widest = Math.max(widest, font.width(tool.label()) + 16);
+        int each = Math.max(done, widest);
+        int count = more.size() + 1;
+        each = Math.min(each, (width - 8 - arrows - (count - 1) * gap) / count);
+        int x = (width - (arrows + count * each + (count - 1) * gap)) / 2;
+        if (several) {
+            addRenderableWidget(Button.builder(Component.literal("<"), b -> step(-1)).bounds(x, y, 24, 20).build());
+            x += 24 + gap;
         }
-        addRenderableWidget(Button.builder(Component.translatable("gui.done"), b -> onClose()).bounds(width / 2 - 40, y, 80, 20).build());
+        for (int i = 0; i < more.size(); i++) {
+            Tool tool = more.get(i);
+            int n = i;
+            Component label = sure == n ? Component.translatable("milosmap_photos.sure") : tool.label();
+            Button button = Button.builder(label, b -> {
+                if (tool.confirm() && sure != n) {
+                    sure = n;
+                    rebuildWidgets();
+                    return;
+                }
+                sure = -1;
+                tool.run().run();
+            }).bounds(x, y, each, 20).build();
+            button.active = tool.run() != null;
+            addRenderableWidget(button);
+            x += each + gap;
+        }
+        addRenderableWidget(Button.builder(Component.translatable("gui.done"), b -> onClose()).bounds(x, y, each, 20).build());
+        x += each + gap;
+        if (several) addRenderableWidget(Button.builder(Component.literal(">"), b -> step(1)).bounds(x, y, 24, 20).build());
     }
 
     /** Ob gerade ein Bild zu sehen ist (für den Spieltest). */
@@ -78,19 +143,23 @@ public final class PictureViewScreen extends CompatScreen {
 
     private void step(int by) {
         index = Math.floorMod(index + by, ids.size());
+        note = null;
+        sure = -1;
         load();
+        refresh();
     }
 
     private void load() {
         release();
         failed = false;
+        raw = null;
         int mine = ++asked;
         String id = ids.get(index);
         if (id.startsWith("file:")) {
             Path file = Path.of(id.substring(5));
             CompletableFuture.supplyAsync(() -> {
                 try {
-                    return Files.size(file) <= MOST_OWN ? decode(Files.readAllBytes(file)) : null;
+                    return Files.size(file) <= MOST_OWN ? read(Files.readAllBytes(file)) : null;
                 } catch (IOException e) {
                     return null;
                 }
@@ -118,24 +187,34 @@ public final class PictureViewScreen extends CompatScreen {
     private void fetch(int mine, HttpRequest.Builder request, int most) {
         HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
         client.sendAsync(request.timeout(Duration.ofSeconds(20)).build(), HttpResponse.BodyHandlers.ofByteArray())
-                .thenApplyAsync(response -> response.statusCode() == 200 && response.body().length <= most ? decode(response.body()) : null)
+                .thenApplyAsync(response -> response.statusCode() == 200 && response.body().length <= most ? read(response.body()) : null)
                 .whenComplete((picture, error) -> Minecraft.getInstance().execute(() -> {
                     client.close();
                     show(mine, picture);
                 }));
     }
 
-    private void show(int mine, BufferedImage picture) {
+    private record Loaded(BufferedImage picture, byte[] data) {}
+
+    private static Loaded read(byte[] data) {
+        BufferedImage picture = decode(data);
+        return picture == null ? null : new Loaded(picture, data);
+    }
+
+    private void show(int mine, Loaded loaded) {
         if (mine != asked) return;
-        if (picture == null) {
+        if (loaded == null) {
             failed = true;
             return;
         }
+        BufferedImage picture = loaded.picture();
+        raw = loaded.data();
         imageWidth = picture.getWidth();
         imageHeight = picture.getHeight();
         Identifier name = Identifier.fromNamespaceAndPath(MilosMapClient.MOD_ID, "task_picture/" + mine + "_" + index);
         image = GpuImage.smooth(name, MilosMapClient.MOD_ID + " task picture", imageWidth, imageHeight,
                 picture.getRGB(0, 0, imageWidth, imageHeight, null, 0, imageWidth));
+        refresh();
     }
 
     /** Höchstens {@link #MOST_SIDE} Punkte je Seite; {@code null}: kein Bild. */
@@ -184,7 +263,8 @@ public final class PictureViewScreen extends CompatScreen {
             g.centeredText(font, Component.translatable(failed ? "milosmap_tasks.pictures.failed" : "milosmap_tasks.pictures.loading"), width / 2,
                     height / 2 - 4, failed ? GuiStyle.BAD : GuiStyle.MUTED);
         }
-        if (ids.size() > 1) g.centeredText(font, (index + 1) + " / " + ids.size(), width / 2, height - 38, GuiStyle.MUTED);
+        if (note != null) g.centeredText(font, note, width / 2, height - 37, noteBad ? GuiStyle.BAD : GuiStyle.WHITE);
+        else if (ids.size() > 1) g.centeredText(font, (index + 1) + " / " + ids.size(), width / 2, height - 37, GuiStyle.MUTED);
         drawWidgets(g);
     }
 

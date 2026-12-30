@@ -85,6 +85,17 @@ public final class Palette {
         waters = known; // erst damit sehen es die zeichnenden Fäden
     }
 
+    private volatile int water;
+
+    /** Die Nummer von Wasser, 0: noch nie gesehen. */
+    synchronized int waterId() {
+        for (int id = 1; water == 0 && id < entries.size(); id++) {
+            Entry e = entries.get(id);
+            if (e != null && e.isWater() && e.blockName().equals("minecraft:water")) water = id;
+        }
+        return water;
+    }
+
     /** Ob der Block mit dieser Nummer Eis ist: Als Decke liegt es obenauf, seine Höhe zählt statt der des Grunds darunter. */
     boolean showsIce(int id) {
         if (id <= 0 || id >= entries.size()) return false;

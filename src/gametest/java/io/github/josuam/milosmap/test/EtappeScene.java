@@ -58,7 +58,7 @@ final class EtappeScene {
             ctx.runOnClient(mc -> MapScreen.lookAt(pos[0], pos[1], 4));
             drawingOffline(ctx);
             drafts(ctx);
-            photo(ctx);
+            photo(ctx, server);
             try {
                 connected(ctx, pos);
             } finally {
@@ -114,7 +114,7 @@ final class EtappeScene {
         }
     }
 
-    private static void photo(ClientGameTestContext ctx) {
+    private static void photo(ClientGameTestContext ctx, net.fabricmc.fabric.api.client.gametest.v1.context.TestServerContext server) {
         ctx.runOnClient(mc -> {
             BufferedImage image = new BufferedImage(320, 180, BufferedImage.TYPE_INT_RGB);
             var g = image.createGraphics();
@@ -136,6 +136,9 @@ final class EtappeScene {
         ctx.takeScreenshot("etappe-3-foto-frage");
         ctx.runOnClient(mc -> PhotoFeature.answerForTest("keep"));
         need(ctx.computeOnClient(mc -> PhotoFeature.photos().size()) == 1, "the photo was not kept");
+        // Weg von der Stelle des Fotos: sonst verdeckt der eigene Kopf das Zeichen.
+        server.runCommand("execute as @p at @s run tp @s ~12 ~ ~");
+        ctx.waitTicks(10);
         ctx.setScreen(MapScreen::new);
         ctx.waitTicks(20);
         ctx.takeScreenshot("etappe-4-fotomarker");
@@ -151,6 +154,17 @@ final class EtappeScene {
         press(ctx, "photo_view");
         ctx.waitFor(mc -> mc.gui.screen() instanceof PictureViewScreen view && view.loaded(), 200);
         ctx.takeScreenshot("etappe-6-foto-gross");
+        // Herausgezoomt wird das Fotozeichen kleiner, ganz weit draußen verschwindet es.
+        int[] spot = ctx.computeOnClient(mc -> new int[] {PhotoFeature.photos().getFirst().x(), PhotoFeature.photos().getFirst().z()});
+        double[] zooms = {0.35, 0.12, 4};
+        for (int i = 0; i < 2; i++) {
+            double zoom = zooms[i];
+            ctx.runOnClient(mc -> MapScreen.lookAt(spot[0], spot[1], zoom));
+            ctx.setScreen(MapScreen::new);
+            ctx.waitTicks(20);
+            ctx.takeScreenshot("etappe-6a-foto-zoom-" + i);
+        }
+        ctx.runOnClient(mc -> MapScreen.lookAt(spot[0], spot[1], zooms[2]));
         // In der Galerie steht der Screenshot neben den Kartenbildern, als solcher gekennzeichnet.
         ctx.setScreen(() -> new GalleryScreen(null));
         ctx.waitTicks(30);
@@ -197,6 +211,26 @@ final class EtappeScene {
         ctx.waitTicks(10);
         ctx.takeScreenshot("etappe-9-infotafel-mehr");
         ctx.setScreen(() -> null);
+
+        // Fotos verbunden: das eigene lässt sich teilen, ein fremdes darf die Verwaltung zurückziehen oder löschen.
+        String[] names = {"etappe-9b-foto-eigen", "etappe-9c-foto-fremd"};
+        for (int i = 0; i < names.length; i++) {
+            boolean own = i == 0;
+            ctx.setScreen(MapScreen::new);
+            ctx.waitTicks(20);
+            double[] mark = ctx.computeOnClient(mc -> {
+                MapScreen screen = (MapScreen) mc.gui.screen();
+                if (!own) return new double[] {screen.screenX(pos[0] + 5.5), screen.screenZ(pos[1] + 20.5)};
+                var photo = PhotoFeature.photos().getFirst();
+                return new double[] {screen.screenX(photo.x() + 0.5), screen.screenZ(photo.z() + 0.5)};
+            });
+            cursor(ctx, mark[0], mark[1]);
+            ctx.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
+            ctx.waitFor(mc -> mc.gui.screen() instanceof PictureViewScreen, 100);
+            ctx.waitTicks(20);
+            ctx.takeScreenshot(names[i]);
+            ctx.setScreen(() -> null);
+        }
 
         // Aufgaben: Symbol auf der Karte, Formular wie beim Wegpunkt, Liste am Inventar mit Rückfrage.
         ctx.runOnClient(mc -> object("auf2", "task", "'welt':1,'dimension':'overworld','ort':{'x':" + (pos[0] - 8) + ",'y':64,'z':" + (pos[1] - 8)

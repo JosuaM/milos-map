@@ -22,5 +22,17 @@
   "milosmap_photos.attached": "Foto hängt an „%s“.",
   "milosmap_photos.request": "Foto von %s",
   "milosmap_photos.approve": "Freigeben",
-  "milosmap_photos.reject": "Ablehnen"
+  "milosmap_photos.reject": "Ablehnen",
+  "milosmap_photos.folder": "Ordner zeigen",
+  "milosmap_photos.download": "Herunterladen",
+  "milosmap_photos.saved": "Gespeichert in screenshots/milos-map.",
+  "milosmap_photos.not_saved": "Speichern ging nicht.",
+  "milosmap_photos.withdraw": "Zurücknehmen",
+  "milosmap_photos.withdrawn": "Nicht mehr auf der Webseite, nur noch bei dir.",
+  "milosmap_photos.removed": "Von der Webseite entfernt.",
+  "milosmap_photos.unpublish": "Zurückziehen",
+  "milosmap_photos.unpublished": "Nicht mehr öffentlich.",
+  "milosmap_photos.delete": "Löschen",
+  "milosmap_photos.sure": "Wirklich?",
+  "milosmap_photos.busy": "Einen Moment …"
 }

@@ -318,7 +318,11 @@ final class LayerBar {
     private static Integer myHeight() {
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null || !viewedDimension().equals(Names.dimensionOf(MilosMapClient.currentLayer()))) return null;
-        Integer cut = cutting() ? HeightFollow.height(mc) : null;
+        Integer cut = null;
+        if (cutting() && HeightFollow.inOverworld(mc)) {
+            cut = MapLayers.roomCut(mc);
+            if (cut == null) cut = mc.player.getBlockY() + SharedMap.ABOVE_FEET;
+        }
         return cut != null ? cut : mc.player.getBlockY() + SharedMap.ABOVE_FEET;
     }
 

@@ -1,13 +1,13 @@
 {
   "milosmap_report.title": "Bug report",
-  "milosmap_report.intro": "Goes to the developer of the mod. Kept for 7 days.",
+  "milosmap_report.intro": "Goes to the developer of the mod, who may keep it.",
   "milosmap_report.note": "Describe the problem here:",
   "milosmap_report.send": "Send",
   "milosmap_report.collecting": "Collecting …",
   "milosmap_report.hint": "What happened? (optional)",
   "milosmap_report.also": "Sent along with it:",
   "milosmap_report.done": "Sent. Thank you!",
-  "milosmap_report.done.who": "Only the developer of the mod can read your report. It is deleted after 7 days.",
+  "milosmap_report.done.who": "Only the developer of the mod can read your report. The server deletes it after 7 days; the developer may keep it longer.",
   "milosmap_report.done.mail": "There is no automatic reply. If there is a question, it arrives in your mail on the map (letter icon on the right).",
   "milosmap_report.done.ask": "There is no automatic reply. For follow-ups, ask on the island Discord."
 }

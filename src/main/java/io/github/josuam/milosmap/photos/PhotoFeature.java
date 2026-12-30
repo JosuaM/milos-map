@@ -7,6 +7,7 @@ import static io.github.josuam.milosmap.SidePanel.ROW;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.mojang.blaze3d.Blaze3D;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
@@ -218,8 +219,12 @@ public final class PhotoFeature implements Feature {
     }
 
     private static void share(PhotoStore.Photo photo) {
+        share(photo, PhotoFeature::say, PhotoFeature::problem);
+    }
+
+    private static void share(PhotoStore.Photo photo, Consumer<Component> done, Consumer<Component> failed) {
         if (!shareable(photo)) {
-            problem(Component.translatable(T + "not_now"));
+            failed.accept(Component.translatable(T + "not_now"));
             return;
         }
         PhotoStore mine = store();
@@ -245,9 +250,9 @@ public final class PhotoFeature implements Feature {
                 } catch (IOException e) {
                     MilosMapClient.LOG.warn("Cannot keep the photo: {}", e.toString());
                 }
-                say(Component.translatable(T + (direct ? "shared" : "requested")));
-            }, PhotoFeature::problem);
-        }, PhotoFeature::problem);
+                done.accept(Component.translatable(T + (direct ? "shared" : "requested")));
+            }, failed);
+        }, failed);
     }
 
     @Override
@@ -319,6 +324,7 @@ public final class PhotoFeature implements Feature {
         for (PhotoStore.Photo p : own.all()) {
             // Am Marker hängende stehen dort; geteilte, die der Server zeigt, nicht doppelt.
             if (!p.dimension().equals(dimension) || markers.contains(p.marker() == null ? "" : p.marker()) || onServer.contains(p.remote())) continue;
+            // Zurückgenommene und noch nie geteilte; vom Server gelöschte bleiben dir ebenfalls.
             marks.add(new Mark(p.x(), p.z(), p.yaw(), "file:" + p.file(), p, null));
         }
         return marks;
@@ -333,16 +339,32 @@ public final class PhotoFeature implements Feature {
         Settings.setOption("photos.marks", marksShown() ? "off" : null);
     }
 
+    /**
+     * Die Kantenlänge eines Fotosymbols bei {@code zoom} Bildpunkten je Block, gleich wie auf der Webseite: nie größer als
+     * {@link #MARK}, herausgezoomt bis auf die Hälfte kleiner, ganz weit draußen weg (0).
+     */
+    static int markSize(double zoom) {
+        double steps = Math.log(zoom) / Math.log(2);
+        return steps < -2.4 ? 0 : (int) Math.round(MARK * Math.max(0.5, Math.min(1, 1 + steps / 4)));
+    }
+
+    private static final int MARK = 10;
+
     private static Mark at(List<Mark> marks, MapView view, double x, double y) {
+        int size = markSize(view.zoom());
+        if (size == 0) return null;
+        double reach = size / 2.0 + 1;
         for (Mark m : marks) {
             double[] at = view.place(m.x + 0.5, m.z + 0.5);
-            if (Math.abs(at[0] - x) <= 7 && Math.abs(at[1] - y) <= 7) return m;
+            if (Math.abs(at[0] - x) <= reach && Math.abs(at[1] - y) <= reach) return m;
         }
         return null;
     }
 
     @Override
     public void draw(GuiGraphicsExtractor g, MapView view, int mouseX, int mouseY) {
+        int size = markSize(view.zoom());
+        if (size == 0) return;
         List<Mark> marks = marks(view);
         Mark hovered = at(marks, view, mouseX, mouseY);
         for (Mark m : marks) {
@@ -350,15 +372,127 @@ public final class PhotoFeature implements Feature {
             int x = (int) Math.round(at[0]), y = (int) Math.round(at[1]);
             if (x < -20 || y < -20 || x > view.width() + 20 || y > view.height() + 20) continue;
             boolean marked = hovered != null && m.picture.equals(hovered.picture);
-            int color = marked ? GuiStyle.WHITE : m.object == null ? 0xFFD5DEE6 : GuiStyle.ACCENT;
+            int color = marked ? GuiStyle.WHITE : m.object == null ? 0xFFD5DEE6 : waiting(m.object) ? GuiStyle.TEAM : GuiStyle.ACCENT;
             // Nur der Fotoapparat, ohne Kasten; der Schatten hält ihn auf hellem Gelände lesbar.
-            Icons.draw(g, "camera", x - 5, y - 5, 0xFF101010);
-            Icons.draw(g, "camera", x - 6, y - 6, color);
+            Icons.draw(g, "camera", x - size / 2 + 1, y - size / 2 + 1, size, 0xFF101010);
+            Icons.draw(g, "camera", x - size / 2, y - size / 2, size, color);
         }
     }
 
+    private static boolean waiting(JsonObject object) {
+        return object.has("daten") && "wartet".equals(string(object.getAsJsonObject("daten"), "zustand"));
+    }
+
     private static void look(MapView view, List<String> pictures) {
-        Minecraft.getInstance().setScreenAndShow(new PictureViewScreen(Minecraft.getInstance().gui.screen(), pictures));
+        Minecraft.getInstance().setScreenAndShow(new PictureViewScreen(Minecraft.getInstance().gui.screen(), pictures, PhotoFeature::tools));
+    }
+
+    // ----- Vollbild ----------------------------------------------------------------------------------------------------------
+
+    /** Zurückgenommen oder gelöscht, bevor der Server die Änderung geschickt hat. */
+    private static final Set<String> gone = new HashSet<>();
+    /** Fotos, deren Teilen oder Zurücknehmen gerade läuft. */
+    private static final Set<String> busy = new HashSet<>();
+
+    private static PictureViewScreen.Tool tool(String key, boolean confirm, Runnable run) {
+        return new PictureViewScreen.Tool(Component.translatable(T + key), confirm, run);
+    }
+
+    private static boolean creator(JsonObject object) {
+        try {
+            return Mail.key(object.getAsJsonObject("erstelltVon").get("id").getAsString())
+                    .equals(Mail.key(Minecraft.getInstance().getUser().getProfileId().toString()));
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    /** Die Knöpfe unter einem Foto: teilen und zurücknehmen nur beim eigenen, die Verwaltung darf jedes zurückziehen oder löschen. */
+    private static List<PictureViewScreen.Tool> tools(PictureViewScreen screen) {
+        PhotoStore mine = store();
+        if (mine == null) return List.of();
+        String picture = screen.picture();
+        boolean file = picture.startsWith("file:");
+        PhotoStore.Photo own = file ? mine.all().stream().filter(p -> picture.equals("file:" + p.file())).findFirst().orElse(null) : null;
+        JsonObject object = null;
+        for (JsonObject o : Members.objects().of("foto")) {
+            String id = string(o, "id");
+            boolean same = file ? own != null && !own.local() && id.equals(own.remote())
+                    : o.has("daten") && picture.equals(string(o.getAsJsonObject("daten"), "blob"));
+            if (same && !gone.contains(id)) object = o;
+        }
+        if (own == null && object != null) {
+            String id = string(object, "id");
+            own = mine.all().stream().filter(p -> id.equals(p.remote())).findFirst().orElse(null);
+        }
+        List<PictureViewScreen.Tool> tools = new ArrayList<>();
+        Path local = own == null ? null : Path.of(own.file());
+        if (local != null && Files.isRegularFile(local)) {
+            tools.add(tool("folder", false, () -> Blaze3D.openPath(local.getParent())));
+        } else if (!file && picture.matches("[a-z0-9_-]{1,60}")) {
+            tools.add(download(screen, picture));
+        }
+        PhotoStore.Photo photo = own;
+        if (object == null) {
+            if (photo != null && (photo.marker() == null || photo.marker().isEmpty()) && shareable(photo)) {
+                tools.add(tool("share", false, busy.contains(photo.file()) ? null : () -> {
+                    busy.add(photo.file());
+                    screen.note(Component.translatable(T + "busy"), false);
+                    share(photo, words -> {
+                        busy.remove(photo.file());
+                        screen.note(words, false);
+                    }, words -> {
+                        busy.remove(photo.file());
+                        screen.note(words, true);
+                    });
+                }));
+            }
+            return tools;
+        }
+        JsonObject shared = object;
+        if (photo != null || creator(shared)) {
+            tools.add(tool("withdraw", true, () -> delete(screen, shared, () -> {
+                if (photo != null) keep(photo.shared(""));
+                return photo != null ? "withdrawn" : "removed";
+            })));
+        } else if (Members.team()) {
+            if (!waiting(shared)) {
+                tools.add(tool("unpublish", false, () -> {
+                    JsonObject request = Requests.request("aendern", "foto", shared), change = new JsonObject();
+                    change.addProperty("zustand", "wartet");
+                    request.add("daten", change);
+                    Requests.send(request, answer -> screen.note(Component.translatable(T + "unpublished"), false),
+                            words -> screen.note(words, true));
+                }));
+            }
+            tools.add(tool("delete", true, () -> delete(screen, shared, () -> "removed")));
+        }
+        return tools;
+    }
+
+    private static void delete(PictureViewScreen screen, JsonObject object, java.util.function.Supplier<String> then) {
+        Requests.send(Requests.request("loeschen", "foto", object), answer -> {
+            gone.add(string(object, "id"));
+            screen.note(Component.translatable(T + then.get()), false);
+        }, words -> screen.note(words, true));
+    }
+
+    /** Ein fremdes Bild: in {@code screenshots/milos-map} speichern; liegt es schon da, den Ordner zeigen. */
+    private static PictureViewScreen.Tool download(PictureViewScreen screen, String blob) {
+        Path folder = Minecraft.getInstance().gameDirectory.toPath().resolve("screenshots").resolve("milos-map");
+        byte[] data = screen.raw();
+        for (String type : new String[] {".jpg", ".png"}) {
+            if (Files.isRegularFile(folder.resolve("foto-" + blob + type))) return tool("folder", false, () -> Blaze3D.openPath(folder));
+        }
+        return tool("download", false, data == null ? null : () -> {
+            try {
+                Files.createDirectories(folder);
+                Files.write(folder.resolve("foto-" + blob + (data.length > 1 && data[1] == 'P' ? ".png" : ".jpg")), data);
+                screen.note(Component.translatable(T + "saved"), false);
+            } catch (IOException e) {
+                screen.note(Component.translatable(T + "not_saved"), true);
+            }
+        });
     }
 
     @Override
@@ -469,7 +603,7 @@ public final class PhotoFeature implements Feature {
             int n = i++;
             panel.textAt(() -> SidePanel.text(T + "request", name), () -> GuiStyle.TEAM, PAD, width - 72, 1);
             panel.icon("photo_look_" + n, PAD + width - 68, "view", T + "menu.view", () -> Minecraft.getInstance()
-                    .setScreenAndShow(new PictureViewScreen(panel.screen(), List.of(blob))));
+                    .setScreenAndShow(new PictureViewScreen(panel.screen(), List.of(blob), PhotoFeature::tools)));
             panel.icon("photo_ok_" + n, PAD + width - 44, "check", T + "approve", () -> {
                 JsonObject request = Requests.request("aendern", "foto", object), change = new JsonObject();
                 change.addProperty("zustand", "frei");
@@ -490,6 +624,8 @@ public final class PhotoFeature implements Feature {
     @Override
     public void disconnected() {
         asked.clear();
+        gone.clear();
+        busy.clear();
         shots.clear(); // ein Foto von hier gehört nicht auf die nächste Karte
     }
 }

@@ -28,7 +28,7 @@ import net.minecraft.util.FormattedCharSequence;
  * einem Rechtsklick. Klicks auf die Liste bleiben bei ihr und erreichen das Inventar nicht, sie legen also auch nichts ab.
  */
 public final class InventoryList {
-    private static final int ROW = 24, HEAD = 15, MOST_WIDTH = 130, LEAST_WIDTH = 70, MOST = 7, SHOWN = 240, TIP = 170;
+    private static final int ROW = 24, HEAD = 15, MOST_WIDTH = 130, LEAST_WIDTH = 70, MOST = 7, SHOWN = 240, TIP = 170, HIDE = 14;
 
     /** Die Aufgabe, deren Löschen bzw. Abhaken auf den zweiten Klick wartet. */
     private static String armed = "", checking = "";
@@ -94,7 +94,9 @@ public final class InventoryList {
         String head = event == null ? Component.translatable("milosmap_tasks.title").getString()
                 : Component.translatable("milosmap_tasks.event.line", event.name()).getString();
         box(g, x, y, w, HEAD - 1, false);
-        g.text(mc.font, mc.font.plainSubstrByWidth(head, w - 10), x + 5, y + 3, event == null ? GuiStyle.WHITE : GuiStyle.ACCENT);
+        g.text(mc.font, mc.font.plainSubstrByWidth(head, w - (event == null ? 22 : 10)), x + 5, y + 3, event == null ? GuiStyle.WHITE : GuiStyle.ACCENT);
+        // Ohne Event steht die Liste nur wegen des Schalters da: Er lässt sich gleich hier ausschalten.
+        if (event == null) Icons.draw(g, "hide", x + w - HIDE, y + 1);
         if (list.isEmpty()) g.text(mc.font, Component.translatable("milosmap_tasks.empty_short").getString(), x + 5, y + HEAD + 4, GuiStyle.MUTED);
         String tip = null;
         for (int i = 0; i < a[3]; i++) {
@@ -122,6 +124,7 @@ public final class InventoryList {
                 tip = Component.translatable("milosmap_tasks.claim").getString();
             } else tip = about(t);
         }
+        if (event == null && over(mouseX, mouseY, x + w - HIDE, y, HIDE, HEAD - 1)) tip = Component.translatable("milosmap_tasks.inventory.hide").getString();
         if (tip != null) tooltip(g, mc.font, tip, mouseX + 10, mouseY + 6, screen.width, screen.height);
     }
 
@@ -158,6 +161,11 @@ public final class InventoryList {
         int x = a[0], y = a[1], w = a[2], height = HEAD + Math.max(1, a[3]) * ROW;
         if (!over(event.x(), event.y(), x, y, w, height)) return false;
         pressed = true;
+        if (event.button() == InputConstants.MOUSE_BUTTON_LEFT && TaskFeature.running() == null && over(event.x(), event.y(), x + w - HIDE, y, HIDE, HEAD - 1)) {
+            GuiStyle.clickSound();
+            TaskFeature.flip("taskInventory", false);
+            return true;
+        }
         int index = (int) Math.floor((event.y() - y - HEAD) / ROW);
         // Mit etwas am Mauszeiger passiert nichts.
         if (index < 0 || index >= a[3] || !((AbstractContainerScreen<?>) screen).getMenu().getCarried().isEmpty()) return true;

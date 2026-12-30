@@ -76,5 +76,6 @@
   "milosmap_tasks.category.erkunden": "Erkunden",
   "milosmap_tasks.category.farm": "Farm",
   "milosmap_tasks.inventory.sure": "Nochmal aufs Kästchen klicken zum Abhaken",
-  "milosmap_tasks.inventory.more": "Klicken: auf der Karte ansehen"
+  "milosmap_tasks.inventory.more": "Klicken: auf der Karte ansehen",
+  "milosmap_tasks.inventory.hide": "Ausblenden (wieder einschalten: Karte → Aufgaben)"
 }

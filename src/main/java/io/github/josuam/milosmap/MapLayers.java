@@ -57,13 +57,26 @@ final class MapLayers {
     static String nearLayer() {
         Minecraft mc = Minecraft.getInstance();
         if (MinimapSettings.on() && MinimapSettings.caves() && cutAllowed() && HeightFollow.inOverworld(mc)) {
-            Integer y = nearRoom.look(HeightFollow.room(mc), CaveWatcher.underground(mc), mc.player.getBlockY(), SharedMap.ABOVE_FEET,
-                    System.currentTimeMillis());
+            Integer y = roomCut(mc);
             if (y != null) return Names.CUT + y;
         } else {
             nearRoom.reset();
         }
         return currentLayer();
+    }
+
+    /**
+     * Die Höhe, auf der gerade mitgegangen wird, für Minimap und große Karte dieselbe; dazu der Raum, dessen Säulen je unter ihrer
+     * Decke aufgeschnitten werden. {@code null}: Du bist draußen.
+     */
+    static Integer roomCut(Minecraft mc) {
+        var room = HeightFollow.found(mc);
+        Integer y = nearRoom.look(room == null ? null : room.cut(), CaveWatcher.underground(mc), mc.player.getBlockY(), SharedMap.ABOVE_FEET,
+                System.currentTimeMillis());
+        // Kurz ohne erkannten Raum (in der Tür, am Fenster) bleibt der letzte stehen.
+        if (y != null) MapStore.room(room != null ? room : MapStore.room(), y);
+        else MapStore.room(null, 0);
+        return y;
     }
 
     private static final RoomHold nearRoom = new RoomHold();

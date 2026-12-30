@@ -43,6 +43,23 @@ public final class SelfTest {
                 && (y == 69 || y < 69 && (x == -1 || x == 7 || z == -1 || z == 7) && !(x == 3 && z == 7 && y < 66));
         if (!Integer.valueOf(68).equals(Room.cut(house, 2, 64, 2))) throw new IllegalStateException("The room is cut below its ceiling");
         if (Room.cut(house, 20, 64, 20) != null) throw new IllegalStateException("No room under the open sky");
+        // Halle (x 0..5, Decke 70), daneben eine 2 hohe Nische (x 6..9, Decke 66) und ein 1 hoher Kriechgang (x 10..16, Decke 65).
+        Room.Walls mixed = (x, y, z) -> y <= 63 || z < 0 || z > 4 || x < 0 || x > 16 || y >= (x <= 5 ? 70 : x <= 9 ? 66 : 65);
+        Room.Found found = Room.find(mixed, 2, 64, 2, false);
+        require(found != null && found.at(2, 2, 0) == 69, "the hall is cut below its own ceiling");
+        require(found.at(7, 2, 0) == 65 && found.at(12, 2, 0) == 64, "lower parts are cut below their lower ceilings, not at the hall's");
+        require(found.at(2, -1, 0) == 69 && found.at(7, 5, 0) == 65, "walls are cut like the room next to them");
+        require(found.at(30, 30, 7) == 7, "outside the room the usual height holds");
+        // Im 1 hohen Gang selbst: geschnitten auf Fußhöhe, die Decke bleibt weg.
+        Room.Found crawl = Room.find(mixed, 13, 64, 2, false);
+        require(crawl != null && crawl.at(13, 2, 0) == 64 && crawl.at(2, 2, 0) == 69, "a passage one block high is a room too");
+        // Stufen: Der Boden steigt um einen Block, die Decke mit.
+        Room.Walls stairs = (x, y, z) -> z < 0 || z > 2 || x < 0 || x > 11 || y <= (x <= 5 ? 63 : 64) || y >= (x <= 5 ? 67 : 69);
+        Room.Found up = Room.find(stairs, 2, 64, 1, false);
+        require(up != null && up.at(2, 1, 0) == 66 && up.at(9, 1, 0) == 68, "the room goes on over a step");
+        // Große Höhle ohne Himmel und ohne erreichbare Decke.
+        Room.Walls cavern = (x, y, z) -> y <= 63 || Math.abs(x) > 8 || Math.abs(z) > 8;
+        require(Room.find(cavern, 0, 64, 0, false) == null && Room.find(cavern, 0, 64, 0, true) != null, "a cavern without a near ceiling counts in the dark");
         // Am Fenster und unter einem Loch in der Decke bleibt die Karte drinnen, erst draußen nach einer Weile nicht mehr.
         RoomHold hold = new RoomHold();
         if (!Integer.valueOf(68).equals(hold.look(68, false, 64, 3, 1000)) || !Integer.valueOf(68).equals(hold.look(null, false, 64, 3, 1500))
@@ -64,6 +81,7 @@ public final class SelfTest {
         softLightAndSun();
         relief();
         waterAndFields();
+        missingWater();
         movement();
         changelog();
         autoJoin();
@@ -618,6 +636,23 @@ public final class SelfTest {
     }
 
     /** Weit draußen hat jeder Block dieselbe Farbe wie der Durchschnitt des nah gezeichneten: Wasser, Laub, Pflanzen und Glas. */
+    /** Aus Xaero: Seerosen ohne Wasser darunter und Seegras ohne Wasser darum bekommen es beim Laden. */
+    private static void missingWater() throws Exception {
+        MapStore store = new MapStore(Files.createTempDirectory("water"), 2);
+        short water = (short) store.palette.idFor("water", Palette.WATER, 1, "minecraft:water");
+        short lily = (short) store.palette.idFor("lily", 0, 1, "minecraft:lily_pad");
+        short grass = (short) store.palette.idFor("seagrass", 0, 1, "minecraft:seagrass");
+        short sand = (short) store.palette.idFor("sand", Palette.OPAQUE, 1, "minecraft:sand");
+        Region r = store.region("minecraft_overworld", 0, 0, true);
+        r.set(0, new short[] {lily, 0, sand}, new short[] {63, 0, 62}, new int[3]);
+        r.set(1, new short[] {grass, 0, sand}, new short[] {62, 0, 61}, new int[3]);
+        store.keep("minecraft_overworld", r);
+        store.saveAll();
+        Region read = new MapStore(store.root(), 2).readRegion("minecraft_overworld", 0, 0);
+        require(read.paletteId[0][0] == lily && read.paletteId[1][0] == water && read.height[1][0] == 62, "water below a lily pad");
+        require(read.paletteId[0][1] == water && read.paletteId[1][1] == grass && read.paletteId[2][1] == sand, "water above seagrass");
+    }
+
     private static void farColours() throws Exception {
         MapStore store = new MapStore(Files.createTempDirectory("milosmap-far"), 8);
         writeNoiseTexture(store, "t/stone", 0x7F7F7F, 12);

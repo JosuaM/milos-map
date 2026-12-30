@@ -300,24 +300,24 @@ public final class XaeroImport {
         return result;
     }
 
-    /** The overworld folders to take: in each profile the chosen map, or without a choice the one that fits best. */
+    /**
+     * The overworld folders to take: in each profile the chosen map, or without a choice every map that shows this world. Xaero
+     * starts a new one whenever the server moves the spawn point, so one world is often spread over several.
+     */
     static List<Path> sources(MapStore store, String worldKey, Path profiles, String chosen) throws IOException {
         List<Path> result = new ArrayList<>();
         for (var candidates : candidates(worldKey, profiles)) {
-            Path best = null;
-            double bestShare = 0.5;
             for (var candidate : candidates.entrySet()) {
-                if (!chosen.isEmpty()) {
-                    if (candidate.getValue().equals(chosen)) result.add(candidate.getKey());
-                    continue;
-                }
-                double share = fit(store, candidate.getKey());
-                if (share > bestShare) { bestShare = share; best = candidate.getKey(); }
+                if (chosen.isEmpty() ? fit(store, candidate.getKey()) > SAME_WORLD : candidate.getValue().equals(chosen)) result.add(candidate.getKey());
             }
-            if (best != null) result.add(best);
         }
         return result;
     }
+
+    /** Another world of the same server shows the same block almost nowhere, the same world (even long ago) mostly. */
+    private static final double SAME_WORLD = 0.6;
+    /** So many regions are compared, spread over all that both have: the first one alone says little. */
+    private static final int SAMPLES = 5;
 
     /**
      * How well a Xaero folder fits the map: the share of columns, out of those both know, that show the same block. A server
@@ -325,10 +325,12 @@ public final class XaeroImport {
      */
     private static double fit(MapStore store, Path folder) throws IOException {
         int[] same = {0}, both = {0};
-        int regions = 0;
-        for (int[] r : store.regions(LAYER)) {
+        List<int[]> common = new ArrayList<>();
+        for (int[] r : store.regions(LAYER)) if (Files.isRegularFile(folder.resolve(r[0] + "_" + r[1] + ".zip"))) common.add(r);
+        common.sort((a, b) -> a[0] != b[0] ? Integer.compare(a[0], b[0]) : Integer.compare(a[1], b[1]));
+        for (int n = 0, take = Math.min(SAMPLES, common.size()); n < take; n++) {
+            int[] r = common.get(n * common.size() / take);
             Path file = folder.resolve(r[0] + "_" + r[1] + ".zip");
-            if (!Files.isRegularFile(file)) continue;
             Region region = store.readRegion(LAYER, r[0], r[1]);
             if (region == null) continue;
             try {
@@ -342,7 +344,6 @@ public final class XaeroImport {
             } catch (IOException e) {
                 continue;
             }
-            if (both[0] > 200_000 || ++regions >= 12) break;
         }
         return both[0] < 2000 ? 0 : same[0] / (double) both[0];
     }

@@ -348,12 +348,17 @@ public final class TaskFeature implements Feature {
             say(Component.translatable(T + "event.none"), ChatFormatting.YELLOW);
             return;
         }
-        JsonObject request = Requests.request("aendern", "event", event.object());
-        JsonObject data = new JsonObject();
-        data.addProperty("zustand", "beendet");
-        request.add("daten", data);
-        Requests.send(request, answer -> say(Component.translatable(T + "event.stopped", event.name()), ChatFormatting.YELLOW),
-                problem -> say(problem, ChatFormatting.RED));
+        // Alle laufenden beenden: Waren zwei gestartet, liefe sonst nach dem Beenden das ältere weiter.
+        for (JsonObject object : Members.objects().of("event")) {
+            Tasks.Event one = Tasks.event(object);
+            if (one == null || !one.active() || !Objects.equals(one.world(), Members.world())) continue;
+            JsonObject request = Requests.request("aendern", "event", one.object());
+            JsonObject data = new JsonObject();
+            data.addProperty("zustand", "beendet");
+            request.add("daten", data);
+            Requests.send(request, answer -> say(Component.translatable(T + "event.stopped", one.name()), ChatFormatting.YELLOW),
+                    problem -> say(problem, ChatFormatting.RED));
+        }
     }
 
 

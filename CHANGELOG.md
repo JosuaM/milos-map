@@ -1,5 +1,16 @@
 # Änderungen
 
+## 0.61.0
+**Großes Update**
+
+- Ein Klick auf ein Foto öffnet es groß: eigene Fotos teilen oder zurücknehmen, fremde herunterladen.
+- Fotos sind auf der Karte kleiner, schrumpfen beim Herauszoomen und verschwinden ganz weit draußen.
+- Beim Übernehmen aus Xaero kommen jetzt Höhlen und Räume mit, auch aus allen älteren Xaero-Karten derselben Welt.
+- Seerosen, Seegras und Tang aus Xaero liegen auf der Karte wieder im Wasser.
+- „Folgt deiner Höhe“ zeigt den Raum, in dem du stehst, auch bei verschieden hohen Decken, niedrigen Gängen und in Höhlen.
+- Die Aufgabenliste neben dem Inventar lässt sich ausblenden und ist nach `/map reset` aus.
+- Tierköpfe auf der Minimap sehen aus wie im Spiel.
+
 ## 0.60.1
 **Fehlerbehebung**
 

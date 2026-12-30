@@ -21,6 +21,13 @@ public final class Icons {
         else Compat.blit(g, id, x, y, SIZE, SIZE, px, px);
     }
 
+    /** Das Symbol eingefärbt in freier Größe (Bildpunkte der Oberfläche). */
+    public static void draw(GuiGraphicsExtractor g, String name, int x, int y, int size, int color) {
+        int px = SIZE * Math.max(1, Math.min(4, (int) Math.ceil(size * (double) Minecraft.getInstance().getWindow().getGuiScale() / SIZE)));
+        Identifier id = Identifier.fromNamespaceAndPath(MilosMapClient.MOD_ID, "textures/gui/icon/" + name + "_" + px + ".png");
+        Compat.blit(g, id, x, y, size, size, px, px, color);
+    }
+
     /** Das Symbol eingefärbt (z. B. Team-Orange). */
     public static void draw(GuiGraphicsExtractor g, String name, int x, int y, int color) {
         int px = SIZE * Math.max(1, Math.min(4, (int) Math.round((double) Minecraft.getInstance().getWindow().getGuiScale())));

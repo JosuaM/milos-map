@@ -70,8 +70,42 @@ final class RadarScene {
             ctx.takeScreenshot("kreaturen-ohne-minimap");
             say(world, ServerRules.code("miloreset"));
             ctx.waitTicks(10);
+            heads(ctx, world);
             ctx.runOnClient(mc -> MinimapSettings.reset());
         }
+    }
+
+    /**
+     * Die Köpfe groß zum Ansehen: die Spielarten von Kuh, Schwein und Huhn (eigene Modelle), Schaf mit beiden Augen gleich
+     * breit, dazu die übrigen. Auf der gedrehten Minimap und auf der Karte.
+     */
+    private static void heads(ClientGameTestContext ctx, TestSingleplayerContext world) {
+        var server = world.getServer();
+        server.runCommand("kill @e[type=!player]");
+        String[] shown = {"cow", "cow {warm}", "cow {cold}", "sheep", "pig", "pig {warm}", "pig {cold}", "chicken", "chicken {warm}",
+                "chicken {cold}", "mooshroom", "wolf", "cat", "horse", "rabbit", "fox", "goat", "llama", "villager", "zombie", "creeper",
+                "axolotl", "frog", "panda", "salmon", "tropical_fish", "pufferfish", "zombie_nautilus"};
+        ctx.waitTicks(30);
+        for (int i = 0; i < shown.length; i++) {
+            String[] mob = shown[i].split(" ");
+            String variant = mob.length > 1 ? "variant:\"minecraft:" + mob[1].substring(1, mob[1].length() - 1) + "\"," : "";
+            server.runCommand("execute at @p run summon minecraft:" + mob[0] + " ~" + (i % 7 * 3 - 9) + " ~ ~" + (i / 7 * 3 - 5)
+                    + " {" + variant + "NoAI:1b,PersistenceRequired:1b,Silent:1b}");
+        }
+        ctx.waitTicks(40);
+        ctx.runOnClient(mc -> {
+            MinimapSettings.size(300);
+            MinimapSettings.zoomStep(10);
+            RadarSettings.size(RadarSettings.SIZE_MOST);
+        });
+        ctx.waitTicks(10);
+        ctx.takeScreenshot("kreaturen-koepfe-minimap");
+        ctx.setScreen(() -> new MapScreen());
+        ctx.getInput().scroll(20);
+        ctx.waitTicks(40);
+        ctx.takeScreenshot("kreaturen-koepfe-karte");
+        ctx.setScreen(() -> null);
+        ctx.runOnClient(mc -> RadarSettings.size(RadarSettings.SIZE_MOST));
     }
 
     private static void say(TestSingleplayerContext world, String codes) {

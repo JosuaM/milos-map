@@ -50,7 +50,7 @@ import net.minecraft.world.level.block.state.BlockState;
  * (gemessene Daten gehen vor). Gesendet wird nur, wenn nichts Aktuelles wartet. Nur Oberwelt.
  */
 public final class XaeroUpload implements Sender.Bulk {
-    private static final String DONE = "xaero-upload.txt";
+    private static final String DONE = "xaero-upload-2.txt";
     /** Liegt, solange ein Import noch nicht ganz auf der gemeinsamen Karte ist: dann holt die Mod das beim Verbinden nach. */
     private static final String WANTED = "xaero-upload.offen";
     /** So viele fertige Chunks liest der Leser höchstens voraus. */

@@ -76,5 +76,6 @@
   "milosmap_tasks.category.erkunden": "Explore",
   "milosmap_tasks.category.farm": "Farm",
   "milosmap_tasks.inventory.sure": "Click the box again to check off",
-  "milosmap_tasks.inventory.more": "Click: show on the map"
+  "milosmap_tasks.inventory.more": "Click: show on the map",
+  "milosmap_tasks.inventory.hide": "Hide (turn on again: map → Tasks)"
 }

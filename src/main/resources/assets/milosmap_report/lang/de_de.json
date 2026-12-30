@@ -1,13 +1,13 @@
 {
   "milosmap_report.title": "Fehlerbericht",
-  "milosmap_report.intro": "Geht an den Entwickler der Mod. 7 Tage gespeichert.",
+  "milosmap_report.intro": "Geht an den Entwickler der Mod, der ihn aufbewahren kann.",
   "milosmap_report.note": "Hier das Problem beschreiben:",
   "milosmap_report.send": "Senden",
   "milosmap_report.collecting": "Wird zusammengestellt …",
   "milosmap_report.hint": "Was ist passiert? (freiwillig)",
   "milosmap_report.also": "Wird mitgeschickt:",
   "milosmap_report.done": "Gesendet. Danke!",
-  "milosmap_report.done.who": "Nur der Entwickler der Mod kann deine Meldung lesen. Nach 7 Tagen wird sie gelöscht.",
+  "milosmap_report.done.who": "Nur der Entwickler der Mod kann deine Meldung lesen. Auf dem Server wird sie nach 7 Tagen gelöscht, der Entwickler kann sie länger aufbewahren.",
   "milosmap_report.done.mail": "Es kommt keine automatische Antwort. Gibt es eine Rückfrage, landet sie in deiner Post auf der Karte (Brief-Symbol rechts).",
   "milosmap_report.done.ask": "Es kommt keine automatische Antwort. Für Rückfragen melde dich im Insel-Discord."
 }

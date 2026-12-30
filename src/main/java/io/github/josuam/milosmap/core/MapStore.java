@@ -74,6 +74,30 @@ public final class MapStore {
         Region.changedSomewhere();
     }
 
+    /** Der Raum um dich und die Höhe, der gefolgt wird: Auf ihr ist jede seiner Säulen unter ihrer eigenen Decke aufgeschnitten. */
+    private record Followed(Room.Found room, int y) {}
+
+    private static volatile Followed followed;
+    private static volatile long roomRevision;
+
+    public static Room.Found room() {
+        Followed now = followed;
+        return now == null ? null : now.room;
+    }
+
+    public static synchronized void room(Room.Found room, int y) {
+        Followed now = followed;
+        if (room == null ? now == null : now != null && now.y == y && room.same(now.room)) return;
+        followed = room == null ? null : new Followed(room, y);
+        roomRevision++;
+        Region.changedSomewhere();
+    }
+
+    /** Die Höhe, auf der die Ebene {@code y} in dieser Säule aufgeschnitten wird. */
+    private static int cutAt(Followed now, int x, int z, int y) {
+        return now != null && now.y == y ? now.room.at(x, z, y) : y;
+    }
+
     /** Die ganze Ebene zu einer aufgeschnittenen. */
     static String above(String cut) { return underCut(cut)[0]; }
 
@@ -222,6 +246,8 @@ public final class MapStore {
             if (top != null) while (ground >= 0 && top.paletteId[ground][i] == 0) ground--;
             boolean open = top != null && ground >= 0;
             if (!open && (caves == null || !caves.isKnown(i))) return;
+            // Im Raum um dich hat jede Säule ihre eigene Höhe.
+            int y = cutAt(followed, x + out.rx * Region.SIZE, z + out.rz * Region.SIZE, this.y);
             if (open && top.height[ground][i] <= y) {
                 for (int l = 0; l < Region.LAYERS; l++) {
                     if (top.paletteId[l][i] != 0 && top.height[l][i] <= y) put(k, l, at, top.paletteId[l][i], top.height[l][i], top.tint[l][i]);
@@ -393,11 +419,11 @@ public final class MapStore {
      * und neu begonnen. Kann sie gerade nur nicht gelesen werden (Virenscanner, Cloud-Abgleich, zu viele offene Dateien), wäre das
      * der Verlust einer guten Karte: dann einige Male neu versuchen und sonst scheitern ({@link UncheckedIOException}).
      */
-    private static Region readForGood(Path file, int rx, int rz) {
+    private Region readForGood(Path file, int rx, int rz) {
         for (int attempt = 1; ; attempt++) {
             if (!Files.exists(file)) return null;
             try {
-                return Region.read(file, rx, rz);
+                return Waters.add(Region.read(file, rx, rz), palette);
             } catch (Region.Damaged e) {
                 setAside(file);
                 return null;
@@ -475,7 +501,7 @@ public final class MapStore {
         Path file = tileFile(dim, rx, rz);
         if (!Files.isRegularFile(file)) return null;
         try {
-            return Region.read(file, rx, rz);
+            return Waters.add(Region.read(file, rx, rz), palette);
         } catch (IOException e) {
             return null;
         }
@@ -575,7 +601,7 @@ public final class MapStore {
         if (Names.isCut(dim)) {
             if (!memory) return 0; // hängt an der gewählten Höhe: nichts davon wird abgelegt
             int x = rx * Region.SIZE, z = rz * Region.SIZE;
-            long stamp = Names.cutAt(dim) + 100_000 + skinRevision * 1_000_000L;
+            long stamp = Names.cutAt(dim) + 100_000 + skinRevision * 1_000_000L + roomRevision * 10_000_000_000L;
             for (String under : underCut(dim)) stamp = stamp * 1_000_003 + stamp(under, rx, rz, true);
             return stamp * 1_000_003 + pillarChanges(dim, x, z, x + Region.SIZE - 1, z + Region.SIZE - 1);
         }
@@ -636,7 +662,7 @@ public final class MapStore {
     public long changes(String dim, int x0, int z0, int x1, int z1) {
         if (Names.isCut(dim)) {
             // Auch neue Blockbilder ändern sie: Bis dahin steht dort ein Platzhalter in der mittleren Farbe ({@link #idOf}).
-            return skinRevision + changes(underCut(dim)[0], x0, z0, x1, z1) + changes(underCut(dim)[1], x0, z0, x1, z1) + pillarChanges(dim, x0, z0, x1, z1);
+            return skinRevision + roomRevision + changes(underCut(dim)[0], x0, z0, x1, z1) + changes(underCut(dim)[1], x0, z0, x1, z1) + pillarChanges(dim, x0, z0, x1, z1);
         }
         if (dim.endsWith(SHARED)) return changes(own(dim), x0, z0, x1, z1) + changes(sharedLayer(own(dim)), x0, z0, x1, z1);
         long sum = 0;

@@ -182,6 +182,9 @@ public final class MilosMapClient implements ClientModInitializer {
         Settings.enabled = true;
         Settings.save();
         Settings.load();
+        // Auch die Liste neben dem Inventar ist wieder aus: Nach einem Zurücksetzen stand sie sonst wie bei einem Event da.
+        Settings.setOption("taskInventory", null);
+        Settings.setOption("tasksPinned", null);
         MinimapSettings.on(false);
         chat(prefixed(Component.translatable("milos_map.msg.restarted")));
     }

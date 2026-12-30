@@ -2,25 +2,38 @@ package io.github.josuam.milosmap.radar;
 
 import com.mojang.blaze3d.vertex.PoseStack;
 import io.github.josuam.milosmap.mixin.AgeableMobRendererAccessor;
+import io.github.josuam.milosmap.mixin.ChickenRendererAccessor;
+import io.github.josuam.milosmap.mixin.CowRendererAccessor;
+import io.github.josuam.milosmap.mixin.PigRendererAccessor;
+import io.github.josuam.milosmap.mixin.SulfurCubeRendererAccessor;
+import io.github.josuam.milosmap.mixin.TropicalFishRendererAccessor;
+import io.github.josuam.milosmap.mixin.ZombieNautilusRendererAccessor;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.WeakHashMap;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.model.AdultAndBabyModelPair;
 import net.minecraft.client.model.Model;
 import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.client.model.geom.ModelPart;
 import net.minecraft.client.renderer.entity.AgeableMobRenderer;
 import net.minecraft.client.renderer.entity.LivingEntityRenderer;
+import net.minecraft.client.renderer.entity.state.ChickenRenderState;
+import net.minecraft.client.renderer.entity.state.CowRenderState;
 import net.minecraft.client.renderer.entity.state.LivingEntityRenderState;
+import net.minecraft.client.renderer.entity.state.NautilusRenderState;
+import net.minecraft.client.renderer.entity.state.PigRenderState;
 import net.minecraft.client.renderer.entity.state.TropicalFishRenderState;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.animal.fish.TropicalFish;
 import org.joml.Matrix3x2f;
 import org.joml.Vector2f;
 import org.joml.Vector3f;
@@ -47,14 +60,17 @@ public final class MobIcons {
      */
     private record Face(int x0, int y0, int x1, int y1, float u0, float u1, float v0, float v1, float depth, Matrix3x2f slant) {}
 
-    /** Ein fertiges Gesicht; {@code midX/midY} und {@code extent} in denselben Einheiten wie die Flächen. */
-    private record Icon(Identifier texture, List<Face> faces, int midX, int midY, int extent, int tint) {
-        Icon tinted(int color) { return new Icon(texture, faces, midX, midY, extent, color); }
+    /**
+     * Ein fertiges Gesicht; Ecke {@code left/top}, Maße und {@code texel} (ein Punkt der Textur) in denselben Einheiten wie die
+     * Flächen.
+     */
+    private record Icon(Identifier texture, List<Face> faces, int left, int top, int width, int height, float texel, int tint) {
+        Icon tinted(int color) { return new Icon(texture, faces, left, top, width, height, texel, color); }
     }
 
     private record Shape(Object model, Identifier texture, boolean side) {}
 
-    private static final Icon NONE = new Icon(null, List.of(), 0, 0, 0, -1);
+    private static final Icon NONE = new Icon(null, List.of(), 0, 0, 0, 0, 1, -1);
     private static final Map<Shape, Icon> SHAPES = new HashMap<>();
     private static final Map<Entity, Icon> ENTITIES = new WeakHashMap<>();
     private static boolean reported;
@@ -65,22 +81,33 @@ public final class MobIcons {
     public static void draw(GuiGraphicsExtractor g, Radar.Spot spot, int size) {
         Icon icon = RadarSettings.heads() && spot.kind() != RadarSettings.Kind.ITEMS ? of(spot.entity()) : NONE;
         g.pose().pushMatrix();
-        g.pose().scale(0.5f, 0.5f);
         if (icon == NONE) {
+            g.pose().scale(0.5f, 0.5f);
             g.fill(-size + 1, -size + 1, size - 1, size - 1, 0xFF101010);
             g.fill(-size + 2, -size + 2, size - 2, size - 2, spot.kind().color);
             g.pose().popMatrix();
             return;
         }
-        float scale = size * 2f / icon.extent();
-        g.pose().scale(scale, scale);
-        g.pose().translate(-icon.midX(), -icon.midY());
+        // Pixelgenau: in Bildschirmpunkten zeichnen, jeder Punkt der Textur gleich viele davon, die Ecke auf einem ganzen Punkt.
+        float screen = (float) Minecraft.getInstance().getWindow().getGuiScale();
+        Vector2f middle = g.pose().transformPosition(new Vector2f());
+        // Eher aufrunden: Abgerundet wäre ein schmaler Kopf (Kälte-Huhn) sonst nur halb so groß wie die anderen.
+        int each = Math.max(1, (int) Math.ceil(size * g.pose().m00() * screen * icon.texel() / Math.max(icon.width(), icon.height()) - 0.35f));
+        float scale = each / icon.texel();
+        int x = Math.round(middle.x * screen - icon.width() * scale / 2), y = Math.round(middle.y * screen - icon.height() * scale / 2);
+        g.pose().identity();
+        g.pose().scale(1 / screen, 1 / screen);
+        g.pose().translate(x, y);
         for (Face face : icon.faces()) {
             if (face.slant() == null) {
-                g.blit(icon.texture(), face.x0(), face.y0(), face.x1(), face.y1(), face.u0(), face.u1(), face.v0(), face.v1());
+                g.blit(icon.texture(), Math.round((face.x0() - icon.left()) * scale), Math.round((face.y0() - icon.top()) * scale),
+                        Math.round((face.x1() - icon.left()) * scale), Math.round((face.y1() - icon.top()) * scale),
+                        face.u0(), face.u1(), face.v0(), face.v1());
                 continue;
             }
             g.pose().pushMatrix();
+            g.pose().scale(scale, scale);
+            g.pose().translate(-icon.left(), -icon.top());
             g.pose().mul(face.slant());
             g.blit(GuiPipeline.TEXTURED, icon.texture(), 0, 0, face.u0() * SQUARE, face.v0() * SQUARE, SQUARE, SQUARE,
                     Math.round((face.u1() - face.u0()) * SQUARE), Math.round((face.v1() - face.v0()) * SQUARE), SQUARE, SQUARE, icon.tint());
@@ -112,12 +139,40 @@ public final class MobIcons {
         // Auch ein Junges bekommt das Gesicht der Großen: Modell und Textur passen dann sicher zusammen.
         state.isBaby = false;
         Identifier texture = living.getTextureLocation(state);
-        Model model = living instanceof AgeableMobRenderer ageable
-                ? ((AgeableMobRendererAccessor) ageable).milosmap$adultModel() : living.getModel();
+        Model model = model(living, state);
         boolean side = FROM_SIDE.contains(BuiltInRegistries.ENTITY_TYPE.getKey(entity.getType()).getPath());
         Icon icon = SHAPES.computeIfAbsent(new Shape(model, texture, side), shape -> face(model, texture, side));
         // Der Tropenfisch ist eine graue Textur, die das Spiel erst einfärbt: hier in seiner Grundfarbe.
         return icon != NONE && state instanceof TropicalFishRenderState fish ? icon.tinted(0xFF000000 | fish.baseColor) : icon;
+    }
+
+    /**
+     * Das Modell, das zur Textur dieser Kreatur gehört. Manche Zeichner stellen ihres erst beim Zeichnen um; {@code getModel}
+     * gäbe dann das der zuletzt gezeichneten Spielart, und etwa eine Kuh bekäme die Textur auf das falsche Modell.
+     */
+    private static Model model(LivingEntityRenderer<?, ?, ?> living, LivingEntityRenderState state) {
+        if (living instanceof AgeableMobRenderer<?, ?, ?> ageable) return ((AgeableMobRendererAccessor) ageable).milosmap$adultModel();
+        if (state instanceof CowRenderState cow && living instanceof CowRendererAccessor all && cow.variant != null) {
+            return adult(all.milosmap$models(), cow.variant.modelAndTexture().model());
+        }
+        if (state instanceof PigRenderState pig && living instanceof PigRendererAccessor all && pig.variant != null) {
+            return adult(all.milosmap$models(), pig.variant.modelAndTexture().model());
+        }
+        if (state instanceof ChickenRenderState chicken && living instanceof ChickenRendererAccessor all && chicken.variant != null) {
+            return adult(all.milosmap$models(), chicken.variant.modelAndTexture().model());
+        }
+        if (state instanceof NautilusRenderState nautilus && living instanceof ZombieNautilusRendererAccessor all && nautilus.variant != null) {
+            return (Model) all.milosmap$models().get(nautilus.variant.modelAndTexture().model());
+        }
+        if (state instanceof TropicalFishRenderState fish && living instanceof TropicalFishRendererAccessor all) {
+            return fish.pattern.base() == TropicalFish.Base.SMALL ? all.milosmap$small() : all.milosmap$large();
+        }
+        if (living instanceof SulfurCubeRendererAccessor cube) return cube.milosmap$normal();
+        return living.getModel();
+    }
+
+    private static Model adult(Map<?, ?> models, Object type) {
+        return ((AdultAndBabyModelPair<?>) models.get(type)).getModel(false);
     }
 
     private static Icon face(Model model, Identifier texture, boolean side) {
@@ -125,6 +180,8 @@ public final class MobIcons {
         // Der schräge Pferdehals ließe von vorn zwischen Ohren und Gesicht eine Lücke: für das Bild gerade stellen.
         if (model.root().hasChild("head_parts")) model.root().getChild("head_parts").xRot = 0;
         List<Face> head = new ArrayList<>(), parts = new ArrayList<>(), body = new ArrayList<>();
+        // Wie groß ein Punkt der Textur im jeweiligen Teil ist: Manche Modelle sind als Ganzes gestreckt (Pferd, Dorfbewohner).
+        Map<Face, Float> texels = new IdentityHashMap<>();
         model.root().visit(new PoseStack(), (pose, path, index, cube) -> {
             // Die Krempe des Dorfbewohners ist groß und fast leer: sie würde das Gesicht klein machen.
             if (path.contains("rim")) return;
@@ -137,6 +194,7 @@ public final class MobIcons {
                 if ((side ? normal.x : normal.z) > -0.7f) continue;
                 Face face = side ? slanted(pose, polygon) : flat(pose, polygon);
                 if (face == null) continue;
+                texels.put(face, pose.pose().getColumn(0, new Vector3f()).length() * 16);
                 body.add(face);
                 if (isHead) head.add(face);
                 if (isPart) parts.add(face);
@@ -156,7 +214,8 @@ public final class MobIcons {
             x1 = Math.max(x1, f.x1());
             y1 = Math.max(y1, f.y1());
         }
-        return new Icon(texture, List.copyOf(faces), (x0 + x1) / 2, (y0 + y1) / 2, Math.max(1, Math.max(x1 - x0, y1 - y0)), -1);
+        Face main = faces.stream().max(Comparator.comparingLong((Face f) -> (long) (f.x1() - f.x0()) * (f.y1() - f.y0()))).orElseThrow();
+        return new Icon(texture, List.copyOf(faces), x0, y0, Math.max(1, x1 - x0), Math.max(1, y1 - y0), texels.get(main), -1);
     }
 
     private static List<Face> onLargest(List<Face> faces) {

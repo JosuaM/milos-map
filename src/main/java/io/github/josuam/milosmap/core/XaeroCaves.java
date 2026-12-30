@@ -22,8 +22,11 @@ import java.util.TreeMap;
  * Kartenserver dort schon gesehen haben, bleibt. Xaeros Dateien werden nur gelesen.
  */
 public final class XaeroCaves {
-    /** „-2“: Bis 0.58.0 fielen fast alle Böden in Häusern weg; darum wird jede Schicht noch einmal gelesen. */
-    private static final String DONE = "xaero-caves-2.txt", COMPLETE = "fertig", SURFACE = "minecraft_overworld", DIM = "overworld";
+    /**
+     * „-3“: Bis 0.60.1 wählte die Automatik oft eine kleine Nebenkarte ohne Höhlen statt der Hauptkarte; darum wird noch einmal
+     * gelesen. („-2“: Bis 0.58.0 fielen fast alle Böden in Häusern weg.)
+     */
+    private static final String DONE = "xaero-caves-3.txt", COMPLETE = "fertig", SURFACE = "minecraft_overworld", DIM = "overworld";
     /** Boden unter einer Baumkrone ist keine Höhle. */
     private static final int CROWN = 24;
     /** So nah an einem bekannten Block derselben Säule ist es derselbe Boden, nur von einem anderen Tag. */
