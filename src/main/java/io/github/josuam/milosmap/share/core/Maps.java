@@ -83,7 +83,7 @@ public record Maps(List<Entry> list) {
 
     /** Asks the map server in the background for its maps. Public: no key needed. The future never fails. */
     public static CompletableFuture<Answer> ask(Line line) {
-        HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(15)).build();
+        HttpClient http = Edition.client().connectTimeout(Duration.ofSeconds(15)).build();
         HttpRequest request;
         try {
             request = HttpRequest.newBuilder(line.maps()).timeout(Duration.ofSeconds(20)).build();

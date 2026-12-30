@@ -1,5 +1,6 @@
 package io.github.josuam.milosmap.share;
 
+import io.github.josuam.milosmap.share.core.Edition;
 import io.github.josuam.milosmap.MilosMapClient;
 import io.github.josuam.milosmap.share.core.Release;
 import net.minecraft.ChatFormatting;
@@ -28,7 +29,7 @@ final class VersionNotice {
         MutableComponent version = Component.translatable("milos_map.share.chat.version", installed);
         if (release != null && release.newerThan(installed)) {
             MutableComponent update = Component.translatable("milos_map.share.chat.version_update", release.version());
-            if (release.link() != null) {
+            if (release.link() != null && !Edition.CURSEFORGE) {
                 update.withStyle(style -> style.withColor(ChatFormatting.AQUA).withUnderlined(true).withClickEvent(new ClickEvent.OpenUrl(release.link())));
             } else {
                 update.withStyle(style -> style.withColor(ChatFormatting.AQUA).withUnderlined(true).withClickEvent(new ClickEvent.RunCommand("/map update")));

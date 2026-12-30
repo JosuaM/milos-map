@@ -1,5 +1,6 @@
 package io.github.josuam.milosmap.share;
 
+import io.github.josuam.milosmap.share.core.Edition;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import io.github.josuam.milosmap.MilosMapClient;
@@ -26,7 +27,7 @@ public final class Diagnostics {
     private static final String HOST = "api.cc-insel.de";
     private static final java.net.URI OPEN = java.net.URI.create("https://" + HOST + "/s26/fehlerbericht");
     private static final String TEXT = "milos_map.diagnostics.";
-    private static final HttpClient HTTP = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
+    private static final HttpClient HTTP = Edition.client().connectTimeout(Duration.ofSeconds(5)).build();
     private static final Deque<String> EVENTS = new ArrayDeque<>();
     private static boolean sending;
     private static long nextReport;
@@ -100,6 +101,7 @@ public final class Diagnostics {
     }
 
     private static String adminKey() {
+        if (Edition.CURSEFORGE) return null; // diese Ausgabe liest keine Schlüssel aus der Umgebung
         String key = System.getenv("MILOSMAP_ADMIN_KEY");
         return key != null ? key : System.getenv("HRMP_ADMIN_KEY"); // so hieß sie vor Milo’s Map
     }

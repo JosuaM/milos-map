@@ -148,7 +148,7 @@ public final class Sender implements AutoCloseable {
     private final Listener listener;
     private final Outbox outbox;
     private final Thread thread;
-    private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(15)).build();
+    private final HttpClient http = Edition.client().connectTimeout(Duration.ofSeconds(15)).build();
     private volatile boolean running = true;
     private volatile boolean busy;
     /** Number of the current connection if its map server compares chunks, otherwise 0. */

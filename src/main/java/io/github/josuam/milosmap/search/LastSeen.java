@@ -1,5 +1,6 @@
 package io.github.josuam.milosmap.search;
 
+import io.github.josuam.milosmap.share.core.Edition;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -119,7 +120,7 @@ public final class LastSeen {
     }
 
     private static synchronized HttpClient client() {
-        if (client == null) client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(8)).build();
+        if (client == null) client = Edition.client().connectTimeout(Duration.ofSeconds(8)).build();
         return client;
     }
 }

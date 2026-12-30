@@ -1,5 +1,6 @@
 package io.github.josuam.milosmap.biome;
 
+import io.github.josuam.milosmap.share.core.Edition;
 import io.github.josuam.milosmap.core.SafeFile;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
@@ -489,7 +490,7 @@ public final class Biomes {
         MapStore current = store;
         CompletableFuture.runAsync(() -> {
             try {
-                if (http == null) http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(15)).build();
+                if (http == null) http = Edition.client().connectTimeout(Duration.ofSeconds(15)).build();
                 if (index) readIndex(current, from, get(base, token));
                 for (String key : wanted) readTile(current, from, serverDim, dim, key, get(URI.create(base + "/" + serverDim + "/" + key), token));
             } catch (InterruptedException e) {

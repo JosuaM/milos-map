@@ -1,5 +1,6 @@
 package io.github.josuam.milosmap.gallery;
 
+import io.github.josuam.milosmap.share.core.Edition;
 import java.util.concurrent.CompletableFuture;
 import java.nio.file.Path;
 import java.nio.file.Files;
@@ -190,7 +191,7 @@ public final class PictureViewScreen extends CompatScreen {
     }
 
     private void fetch(int mine, HttpRequest.Builder request, int most) {
-        HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
+        HttpClient client = Edition.client().connectTimeout(Duration.ofSeconds(10)).build();
         client.sendAsync(request.timeout(Duration.ofSeconds(20)).build(), HttpResponse.BodyHandlers.ofByteArray())
                 .thenApplyAsync(response -> response.statusCode() == 200 && response.body().length <= most ? read(response.body()) : null)
                 .whenComplete((picture, error) -> Minecraft.getInstance().execute(() -> {

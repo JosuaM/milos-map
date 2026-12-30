@@ -1,5 +1,6 @@
 package io.github.josuam.milosmap.share;
 
+import io.github.josuam.milosmap.share.core.Edition;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -35,7 +36,6 @@ import net.minecraft.network.chat.MutableComponent;
  * public member fingerprints. The real Mojang proof and the personal key are exchanged only after the player clicks.
  */
 public final class Discovery {
-    private static final URI INDEX = URI.create("https://raw.githubusercontent.com/JosuaM/milos-map/main/entdecken.json");
     private static final long RETRY_MS = 300_000;
     private static final int MOST_BYTES = 128 << 10;
 
@@ -124,19 +124,23 @@ public final class Discovery {
 
     /** The lookup itself, in the background. No server address is put into a request: every directory answers its whole public list. */
     private static Offer find(Request request) {
-        HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
+        HttpClient http = Edition.client().connectTimeout(Duration.ofSeconds(10)).build();
         try {
-            JsonObject index = json(fetch(http, INDEX, MOST_BYTES).body());
-            JsonElement verzeichnisse = index == null ? null : index.get("verzeichnisse");
-            if (verzeichnisse == null || !verzeichnisse.isJsonArray()) {
-                why = "unreadable";
-                return null;
-            }
             List<Server> servers = new ArrayList<>();
-            for (JsonElement element : verzeichnisse.getAsJsonArray()) {
-                if (!element.isJsonPrimitive() || servers.size() >= 8) continue;
-                Server found = server(element.getAsString());
-                if (found != null) servers.add(found);
+            if (Edition.DIRECTORY != null) {
+                servers.add(server(Edition.DIRECTORY));
+            } else {
+                JsonObject index = json(fetch(http, Edition.INDEX, MOST_BYTES).body());
+                JsonElement verzeichnisse = index == null ? null : index.get("verzeichnisse");
+                if (verzeichnisse == null || !verzeichnisse.isJsonArray()) {
+                    why = "unreadable";
+                    return null;
+                }
+                for (JsonElement element : verzeichnisse.getAsJsonArray()) {
+                    if (!element.isJsonPrimitive() || servers.size() >= 8) continue;
+                    Server found = server(element.getAsString());
+                    if (found != null) servers.add(found);
+                }
             }
             if (servers.isEmpty()) why = "no_directory";
             for (Server s : servers) {
@@ -259,7 +263,7 @@ public final class Discovery {
         if (proof == null) throw new IOException("bad address");
         Identity who = ShareClient.identity();
         if (who.certificate() == null) throw new CertificateMissing();
-        HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
+        HttpClient http = Edition.client().connectTimeout(Duration.ofSeconds(10)).build();
         try {
             HttpAnswer challenge = fetch(http, URI.create(scheme + "://" + authority + "/" + map + "/beitritt"), 4096);
             JsonObject first = json(challenge.body());

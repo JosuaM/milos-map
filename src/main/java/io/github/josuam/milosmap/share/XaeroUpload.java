@@ -1,5 +1,6 @@
 package io.github.josuam.milosmap.share;
 
+import io.github.josuam.milosmap.share.core.Edition;
 import io.github.josuam.milosmap.MilosMapClient;
 import io.github.josuam.milosmap.Settings;
 import io.github.josuam.milosmap.sharedmap.SharedMap;
@@ -134,7 +135,7 @@ public final class XaeroUpload implements Sender.Bulk {
         Map<String, Integer> tints = XaeroImport.tintColors(store);
         Path doneFile = store.root().resolve(DONE);
         Set<String> done = new HashSet<>(Files.isRegularFile(doneFile) ? Files.readAllLines(doneFile, StandardCharsets.UTF_8) : List.of());
-        try (HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(15)).build()) {
+        try (HttpClient http = Edition.client().connectTimeout(Duration.ofSeconds(15)).build()) {
             byte[] list = get(http, basis + "/index.js");
             if (list == null) throw new IOException("Die Grundkarte ist nicht erreichbar.");
             String text = new String(list, StandardCharsets.UTF_8);

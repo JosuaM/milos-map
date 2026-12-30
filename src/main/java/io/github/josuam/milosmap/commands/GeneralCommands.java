@@ -1,5 +1,6 @@
 package io.github.josuam.milosmap.commands;
 
+import io.github.josuam.milosmap.share.core.Edition;
 import static io.github.josuam.milosmap.commands.Cmd.leaf;
 import static io.github.josuam.milosmap.commands.Cmd.literal;
 import static io.github.josuam.milosmap.commands.Cmd.other;
@@ -27,6 +28,12 @@ final class GeneralCommands {
     private GeneralCommands() {}
 
     static void register(LiteralArgumentBuilder<FabricClientCommandSource> map) {
+        if (!Edition.CURSEFORGE) map
+                .then(literal("auto-update")
+                        .executes(ctx -> { Updater.auto(!Updater.auto()); return 1; })
+                        .then(leaf("on", ctx -> { Updater.auto(true); return 1; }))
+                        .then(leaf("off", ctx -> { Updater.auto(false); return 1; }))
+                        .then(other("all", "on", "off")));
         map.then(leaf("on", ctx -> { MilosMapClient.setEnabled(true); return 1; }))
                 .then(leaf("off", ctx -> { MilosMapClient.setEnabled(false); return 1; }))
                 .then(leaf("status", ctx -> { MilosMapClient.chat(MilosMapClient.prefixed(ShareClient.status())); return 1; }))
@@ -34,11 +41,6 @@ final class GeneralCommands {
                 .then(leaf("changelog", ctx -> changelog()))
                 .then(leaf("update", ctx -> { Updater.install(); return 1; }))
                 .then(ResetCommand.tree())
-                .then(literal("auto-update")
-                        .executes(ctx -> { Updater.auto(!Updater.auto()); return 1; })
-                        .then(leaf("on", ctx -> { Updater.auto(true); return 1; }))
-                        .then(leaf("off", ctx -> { Updater.auto(false); return 1; }))
-                        .then(other("all", "on", "off")))
                 // „lite“ heißt wie der Knopf (Sparmodus); „mini“ bleibt als alter Name.
                 .then(lite(literal("lite")))
                 .then(lite(quiet("mini")))

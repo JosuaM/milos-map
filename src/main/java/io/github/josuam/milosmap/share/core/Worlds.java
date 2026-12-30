@@ -247,7 +247,7 @@ public record Worlds(List<World> list, Map<String, String> lobbies) {
 
     /** Asks the map server in the background which worlds and areas apply. The future never fails. */
     public static CompletableFuture<Answer> ask(Line line) {
-        HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(15)).build();
+        HttpClient http = Edition.client().connectTimeout(Duration.ofSeconds(15)).build();
         HttpRequest request;
         try {
             request = HttpRequest.newBuilder(line.worlds()).timeout(Duration.ofSeconds(20)).header("Authorization", "Bearer " + line.key()).build();

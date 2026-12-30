@@ -1,5 +1,6 @@
 package io.github.josuam.milosmap.update;
 
+import io.github.josuam.milosmap.share.core.Edition;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import io.github.josuam.milosmap.MilosMapClient;
@@ -7,7 +8,6 @@ import io.github.josuam.milosmap.Settings;
 import io.github.josuam.milosmap.share.core.Release;
 import io.github.josuam.milosmap.share.core.Web;
 import java.io.IOException;
-import java.io.InputStream;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -15,9 +15,7 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.time.Duration;
-import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import net.fabricmc.loader.api.FabricLoader;
 import net.fabricmc.loader.api.ModContainer;
@@ -34,8 +32,7 @@ import net.minecraft.network.chat.Component;
 public final class Updater {
     private static final String BASE = "https://raw.githubusercontent.com/JosuaM/milos-map/main/download/";
     private static final String PAGE = "https://cc-insel.de/mod/";
-    private static final String TEMP = ".milosmap-update.tmp";
-    private static final int MOST_BYTES = 32 << 20;
+    static final String TEMP = ".milosmap-update.tmp";
 
     private record Offer(String version, String minecraft, String sha256) {
         String file() {
@@ -51,7 +48,7 @@ public final class Updater {
     private static volatile boolean busy, done;
 
     /** {@code /map auto-update}: neue Versionen beim Start selbst holen. Ausgeschaltet, solange man es nicht will. */
-    public static boolean auto() { return "on".equals(Settings.option("update.auto", "off")); }
+    public static boolean auto() { return Installer.AVAILABLE && "on".equals(Settings.option("update.auto", "off")); }
 
     public static void auto(boolean on) {
         Settings.setOption("update.auto", on ? "on" : "off");
@@ -130,6 +127,10 @@ public final class Updater {
                     install();
                     return;
                 }
+                if (!Installer.AVAILABLE) {
+                    say(Component.translatable("milos_map.update.curseforge", found.version()));
+                    return;
+                }
                 say(Component.translatable("milos_map.update.found", found.version()).append(" ")
                         .append(Component.translatable("milos_map.update.button").withStyle(style -> style
                                 .withColor(ChatFormatting.AQUA).withUnderlined(true).withClickEvent(new ClickEvent.RunCommand("/map update")))));
@@ -149,6 +150,10 @@ public final class Updater {
             say(Component.translatable("milos_map.update.none"));
             return;
         }
+        if (!Installer.AVAILABLE) {
+            say(Component.translatable("milos_map.update.curseforge", wanted.version()));
+            return;
+        }
         if (busy || done) {
             say(Component.translatable(done ? "milos_map.update.ready" : "milos_map.update.loading"));
             return;
@@ -158,11 +163,7 @@ public final class Updater {
         CompletableFuture.runAsync(() -> {
             Path temp = jar.resolveSibling(TEMP);
             try {
-                Files.write(temp, get("alle/" + wanted.file(), MOST_BYTES, 300));
-                if (!Swap.sha256(temp).equals(wanted.sha256())) throw new IOException("checksum does not match");
-                // Steht die alte Version im Dateinamen, bekommt die neue ihren; sonst bleibt der Name, wie er ist.
-                String name = jar.getFileName().toString().contains(version(MilosMapClient.MOD_ID)) ? wanted.file() : jar.getFileName().toString();
-                startSwap(jar, temp, jar.resolveSibling(name), wanted.sha256());
+                Installer.install(jar, wanted.file(), wanted.sha256(), version(MilosMapClient.MOD_ID));
                 done = true;
                 if (Minecraft.getInstance().player != null) told = true;
                 say(Component.translatable("milos_map.update.ready"));
@@ -184,28 +185,8 @@ public final class Updater {
         });
     }
 
-    /** Das kleine Austausch-Programm in einen eigenen Ordner legen und starten; es wartet, bis das Spiel beendet ist. */
-    private static void startSwap(Path old, Path download, Path target, String sha256) throws IOException {
-        Path folder = Files.createTempDirectory("milosmap-update");
-        String resource = Swap.class.getName().replace('.', '/') + ".class";
-        Path file = folder.resolve(resource);
-        Files.createDirectories(file.getParent());
-        try (InputStream in = Swap.class.getClassLoader().getResourceAsStream(resource)) {
-            if (in == null) throw new IOException("helper is missing");
-            Files.copy(in, file, StandardCopyOption.REPLACE_EXISTING);
-        }
-        boolean windows = System.getProperty("os.name").startsWith("Windows");
-        Path java = Path.of(System.getProperty("java.home"), "bin", windows ? "javaw.exe" : "java");
-        new ProcessBuilder(List.of(java.toString(), "-cp", folder.toString(), Swap.class.getName(), Long.toString(ProcessHandle.current().pid()),
-                old.toAbsolutePath().toString(), download.toAbsolutePath().toString(), target.toAbsolutePath().toString(), sha256))
-                .directory(folder.getParent().toFile())
-                .redirectOutput(ProcessBuilder.Redirect.DISCARD)
-                .redirectError(ProcessBuilder.Redirect.DISCARD)
-                .start();
-    }
-
-    private static byte[] get(String path, int most, long seconds) throws IOException, InterruptedException {
-        try (HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(15)).build()) {
+    static byte[] get(String path, int most, long seconds) throws IOException, InterruptedException {
+        try (HttpClient http = Edition.client().connectTimeout(Duration.ofSeconds(15)).build()) {
             HttpResponse<byte[]> response = Web.get(http, HttpRequest.newBuilder(URI.create(BASE + path)).build(), most, seconds);
             if (response.statusCode() != 200) throw new IOException("HTTP " + response.statusCode());
             return response.body();

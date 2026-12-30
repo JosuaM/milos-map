@@ -1,5 +1,6 @@
 package io.github.josuam.milosmap.sharedmap;
 
+import io.github.josuam.milosmap.share.core.Edition;
 import io.github.josuam.milosmap.MilosMapClient;
 import io.github.josuam.milosmap.core.SafeFile;
 import io.github.josuam.milosmap.share.core.NetStats;
@@ -52,7 +53,7 @@ final class SharedDownloads {
     }
 
     HttpClient client() {
-        if (http == null) http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(15)).build();
+        if (http == null) http = Edition.client().connectTimeout(Duration.ofSeconds(15)).build();
         return http;
     }
 

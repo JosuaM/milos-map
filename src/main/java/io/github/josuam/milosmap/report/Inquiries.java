@@ -1,5 +1,6 @@
 package io.github.josuam.milosmap.report;
 
+import io.github.josuam.milosmap.share.core.Edition;
 import com.google.gson.Gson;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -36,7 +37,7 @@ public final class Inquiries {
     private static final int KEEP = 10, MESSAGES = 60;
     private static final long KEEP_MS = Duration.ofDays(90).toMillis();
     private static final long POLL_NANOS = Duration.ofMinutes(3).toNanos();
-    private static final HttpClient HTTP = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
+    private static final HttpClient HTTP = Edition.client().connectTimeout(Duration.ofSeconds(5)).build();
 
     public record Message(boolean developer, String text, long time) {}
 

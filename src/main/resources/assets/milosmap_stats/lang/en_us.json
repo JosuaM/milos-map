@@ -9,7 +9,7 @@
   "milosmap_stats.no": "No, don't count",
   "milosmap_stats.thanks": "Thanks! Your numbers are in: /mapstats",
   "milosmap_stats.declined": "The mod counts nothing, counted numbers are deleted, the clan stats show only your name. Changed your mind: /mapstats ja",
-  "milosmap_stats.no_member": "The clan stats are for members of the island only.",
+  "milosmap_stats.no_member": "Island members only. Want to join, or is this a mistake? Ask on our Discord.",
   "milosmap_stats.unreachable": "The stats server cannot be reached right now.",
   "milosmap_stats.not_sent": "Your stats could not be sent right now. The mod will try again later.",
   "milosmap_stats.totals_failed": "Your totals could not be sent. Open the statistics again later.",

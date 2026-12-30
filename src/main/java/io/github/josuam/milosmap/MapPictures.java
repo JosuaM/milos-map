@@ -1,5 +1,6 @@
 package io.github.josuam.milosmap;
 
+import io.github.josuam.milosmap.share.core.Edition;
 import io.github.josuam.milosmap.mapimage.GpuImage;
 import io.github.josuam.milosmap.share.core.Web;
 import java.net.URI;
@@ -46,7 +47,7 @@ public final class MapPictures {
 
     /** {@code null}, wenn es das nicht gibt oder nicht kommt. Nicht auf dem Spielthread. */
     public static byte[] fetch(URI address, int most) throws InterruptedException {
-        try (HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build()) {
+        try (HttpClient http = Edition.client().connectTimeout(Duration.ofSeconds(10)).build()) {
             HttpResponse<byte[]> answer = Web.get(http, HttpRequest.newBuilder(address).timeout(Duration.ofSeconds(15)).build(), most, 20);
             return answer.statusCode() == 200 ? answer.body() : null;
         } catch (java.io.IOException | IllegalArgumentException e) {

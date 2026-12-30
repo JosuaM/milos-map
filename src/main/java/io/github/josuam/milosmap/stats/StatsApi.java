@@ -1,5 +1,6 @@
 package io.github.josuam.milosmap.stats;
 
+import io.github.josuam.milosmap.share.core.Edition;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import io.github.josuam.milosmap.share.ShareClient;
@@ -37,7 +38,7 @@ final class StatsApi {
         }
     }
 
-    private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
+    private final HttpClient http = Edition.client().connectTimeout(Duration.ofSeconds(10)).build();
     private String session;
     private long until;
     /** So viel geht die Uhr dieses PCs gegenüber dem Server nach (ms). */

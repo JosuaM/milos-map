@@ -1,5 +1,6 @@
 package io.github.josuam.milosmap.share;
 
+import io.github.josuam.milosmap.share.core.Edition;
 import io.github.josuam.milosmap.mapscreen.CompatScreen;
 import io.github.josuam.milosmap.mapscreen.MapScreen;
 import io.github.josuam.milosmap.MilosMapClient;
@@ -121,7 +122,7 @@ public final class ShareScreen extends CompatScreen {
             if (i < SERVER_OPTIONS && ShareConfig.line.isBlank()) button.active = false;
         }
         int bottom = Math.min(height - 22, y + (options.size() + 1) / 2 * 22 + 4);
-        String newer = Updater.newer();
+        String newer = Edition.CURSEFORGE ? null : Updater.newer(); // CurseForge: kein Knopf, die App aktualisiert
         if (newer != null) {
             addRenderableWidget(Button.builder(Component.translatable(T + "update", newer), b -> Updater.install()).bounds(x, bottom, w / 2 - 1, 20).build());
         }

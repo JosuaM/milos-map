@@ -1,5 +1,6 @@
 package io.github.josuam.milosmap.share;
 
+import io.github.josuam.milosmap.share.core.Edition;
 import io.github.josuam.milosmap.share.core.Line;
 import io.github.josuam.milosmap.share.core.PlayerHits;
 import java.net.URI;
@@ -58,7 +59,7 @@ public final class PlayerSearch {
     }
 
     private static synchronized HttpClient client() {
-        if (client == null) client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
+        if (client == null) client = Edition.client().connectTimeout(Duration.ofSeconds(10)).build();
         return client;
     }
 

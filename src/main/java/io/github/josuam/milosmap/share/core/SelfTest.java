@@ -53,6 +53,7 @@ public final class SelfTest {
         worlds();
         caves();
         maps();
+        edition();
         pace();
         limits();
         members();
@@ -171,6 +172,23 @@ public final class SelfTest {
         check(Maps.find(order, byId, "example.net", "9|9|9|9|9,9").map().equals("s26"), "the wildcard when nothing is named");
         check(Maps.find(order, byId, "other.net", "7|8|9|10|11,12") == null, "another server belongs to no map");
         check(Maps.find(order, byId, "example.net", null) == null && Maps.find(order, Map.of(), "example.net", "1|2") == null, "nothing before the world is recognised");
+    }
+
+    /** Die CurseForge-Ausgabe erreicht nur die fest eingebauten Adressen; die von GitHub jede. */
+    static void edition() throws Exception {
+        java.net.URI foreign = java.net.URI.create("https://maps.example.org/s26/welten");
+        check(Edition.allowed(foreign) != Edition.CURSEFORGE, "which addresses this edition reaches");
+        check(Edition.allowed(java.net.URI.create("wss://api.cc-insel.de/s26/senden")), "the own map server is reached");
+        if (!Edition.CURSEFORGE) return;
+        boolean refused = false;
+        try (var http = Edition.client().build()) {
+            http.send(java.net.http.HttpRequest.newBuilder(foreign).timeout(java.time.Duration.ofSeconds(5)).build(),
+                    java.net.http.HttpResponse.BodyHandlers.discarding());
+        } catch (java.io.IOException e) {
+            refused = e instanceof java.net.ConnectException;
+            if (!refused) System.out.println("unexpected: " + e);
+        }
+        check(refused, "a foreign address is not contacted");
     }
 
     static void check(boolean good, String what) {

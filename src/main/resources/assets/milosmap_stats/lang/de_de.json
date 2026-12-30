@@ -9,7 +9,7 @@
   "milosmap_stats.no": "Nein, nicht mitzählen",
   "milosmap_stats.thanks": "Danke! Deine Zahlen sind jetzt dabei: /mapstats",
   "milosmap_stats.declined": "Die Mod zählt nichts, Gezähltes ist gelöscht, in den Clan-Stats steht nur dein Name. Später doch: /mapstats ja",
-  "milosmap_stats.no_member": "Die Clan-Stats sind nur für Mitglieder der Insel.",
+  "milosmap_stats.no_member": "Nur für Insel-Mitglieder. Mitmachen oder Fehler bei uns? Im Insel-Discord melden.",
   "milosmap_stats.unreachable": "Der Stats-Server ist gerade nicht erreichbar.",
   "milosmap_stats.not_sent": "Die Stats konnten gerade nicht übertragen werden. Die Mod versucht es später noch einmal.",
   "milosmap_stats.totals_failed": "Die Gesamtwerte konnten nicht übertragen werden. Öffne die Statistiken später noch einmal.",

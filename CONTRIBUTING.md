@@ -9,6 +9,7 @@ Java 25 (JDK).
 ```
 ./gradlew build            # jar in build/libs/
 ./gradlew selfTest         # core without Minecraft
+./gradlew build selfTest -Pcurseforge   # CurseForge edition, jar in build/curseforge/libs/
 ./gradlew runClientGameTest   # real game, opens a window briefly
 ```
 

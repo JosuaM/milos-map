@@ -7,7 +7,7 @@ def NEU_HOECHSTENS = 500 // Zeilen für eine Datei, die nicht im Bestand steht
 tasks.register('architektur') {
     group = 'verification'
     description = 'Prüft die Architekturregeln und erzeugt CODEKARTE.md'
-    def quellen = fileTree('src') { include 'main/java/**/*.java', 'mc*/java/**/*.java' }
+    def quellen = fileTree('src') { include 'main/java/**/*.java', 'mc*/java/**/*.java', 'edition-*/java/**/*.java' }
     def bestandDatei = file('gradle/architektur-bestand.txt')
     def karte = file('CODEKARTE.md')
     inputs.files(quellen, bestandDatei)
@@ -39,6 +39,9 @@ tasks.register('architektur') {
                         fehler << "${rel}: der Kern darf ${ziel} nicht einbinden"
                 }
             }
+            // 1b. Verbindungen entstehen nur über Edition.client(): dort prüft die CurseForge-Ausgabe die Adresse.
+            if (name != 'Edition' && !name.endsWith('SelfTest') && text.contains('HttpClient.new'))
+                fehler << "${rel}: HttpClient nur über share.core.Edition.client() bauen"
             // 2. Das Wurzelpaket wächst nicht weiter.
             if (paket == '' && !(name in wurzelBestand))
                 fehler << "${rel}: neue Klassen gehören in ein Unterpaket, nicht in die Wurzel"
@@ -62,7 +65,7 @@ tasks.register('architektur') {
                 }
             }
             if (!satz) fehler << "${rel}: Klassenkommentar fehlt (ein Satz /** … */ über der Klasse)"
-            def ort = pfad.contains('/src/main/') ? '' : ' (je Minecraft-Version: src/mc…)'
+            def ort = pfad.contains('/src/main/') ? '' : pfad.contains('/src/edition-') ? ' (je Ausgabe: src/edition-…)' : ' (je Minecraft-Version: src/mc…)'
             pakete.computeIfAbsent(paket, { new TreeMap() })[name] = satz + ort
         }
 

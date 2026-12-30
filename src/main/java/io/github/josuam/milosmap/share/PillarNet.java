@@ -1,5 +1,6 @@
 package io.github.josuam.milosmap.share;
 
+import io.github.josuam.milosmap.share.core.Edition;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -164,7 +165,7 @@ public final class PillarNet {
 
     /** {@code null}: Das gibt es dort nicht (ein Kartenserver ohne Säulen, eine leere Gegend). */
     private static byte[] get(URI address, String token) throws IOException, InterruptedException {
-        if (http == null) http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(15)).build();
+        if (http == null) http = Edition.client().connectTimeout(Duration.ofSeconds(15)).build();
         if (!count()) throw new IOException("enough requests for today");
         HttpRequest.Builder request = HttpRequest.newBuilder(address).header("Accept-Encoding", "gzip"); // die Übersicht einer großen Karte
         if (token != null) request.header("Authorization", "Bearer " + token);

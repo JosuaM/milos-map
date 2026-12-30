@@ -1,5 +1,6 @@
 package io.github.josuam.milosmap.photos;
 
+import io.github.josuam.milosmap.share.core.Edition;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import io.github.josuam.milosmap.MilosMapClient;
@@ -66,7 +67,7 @@ final class PhotoUpload {
             return;
         }
         Minecraft mc = Minecraft.getInstance();
-        HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
+        HttpClient client = Edition.client().connectTimeout(Duration.ofSeconds(10)).build();
         client.sendAsync(HttpRequest.newBuilder(line.forMap(access.map()).action("blobs")).timeout(Duration.ofSeconds(60))
                         .header("Authorization", "Bearer " + token).header("Content-Type", "image/jpeg")
                         .POST(HttpRequest.BodyPublishers.ofByteArray(bytes)).build(), HttpResponse.BodyHandlers.ofString())

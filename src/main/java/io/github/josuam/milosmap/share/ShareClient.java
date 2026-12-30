@@ -1,5 +1,6 @@
 package io.github.josuam.milosmap.share;
 
+import io.github.josuam.milosmap.share.core.Edition;
 import io.github.josuam.milosmap.MilosMapClient;
 import io.github.josuam.milosmap.biome.Biomes;
 import io.github.josuam.milosmap.share.core.Identity;
@@ -103,6 +104,7 @@ public final class ShareClient {
                 return Component.translatable(line == null || line.isBlank()
                         ? "milos_map.share.problem.no_line" : "milos_map.share.problem.bad_line");
             }
+            if (!Edition.allowed(Line.parse(use).socket())) return Component.translatable("milos_map.share.problem.other_server");
             // What another map server said about its maps, worlds and areas does not apply to this one.
             if (!use.equals(ShareConfig.line)) ShareConfig.clearRemote();
             ShareConfig.line = use;
