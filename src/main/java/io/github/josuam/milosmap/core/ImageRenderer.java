@@ -334,7 +334,7 @@ public final class ImageRenderer {
                     Region region = ground.full(bx, bz);
                     // Höhe und Art mit einem Blick auf die Säule: wie Region#surfaceHeight, das Wasser nur einmal gesucht.
                     int water = region == null ? -1 : region.waterLayer(j, store.palette);
-                    int h = region == null ? Short.MIN_VALUE : water >= 0 ? region.height[water][j] : region.topHeight(j);
+                    int h = region == null ? Short.MIN_VALUE : water >= 0 ? region.height[water][j] : region.surfaceHeight(j, store.palette);
                     heights[i] = h == Short.MIN_VALUE ? Float.NaN : h;
                     if (h == Short.MIN_VALUE) continue;
                     if (water >= 0) {
@@ -494,7 +494,7 @@ public final class ImageRenderer {
                 int x = x0 + dx, z = z0 + dz, j = Region.index(x, z);
                 Region region = ground.full(x, z);
                 int layer = region.waterLayer(j, store.palette);
-                if (layer < 0) for (layer = Region.LAYERS - 1; layer > 0 && region.paletteId[layer][j] == 0; ) layer--;
+                if (layer < 0) for (layer = store.palette.showsIce(region.paletteId[0][j]) ? 0 : Region.LAYERS - 1; layer > 0 && region.paletteId[layer][j] == 0; ) layer--;
                 int own = region.paletteId[layer][j], id = own, tint = 0xFFFFFF;
                 if (own == 0) return -1;
                 if (part == Relief3d.Part.TRUNK) {

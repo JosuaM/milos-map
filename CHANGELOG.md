@@ -1,5 +1,12 @@
 # Änderungen
 
+## 0.60.1
+**Fehlerbehebung**
+
+- Eisflächen liegen in der räumlichen Ansicht wieder auf der Höhe des Wassers.
+- Beim Zoomen verschieben sich die Blöcke nicht mehr nach.
+- Unter der räumlichen Karte scheint nichts mehr doppelt durch.
+
 ## 0.60.0
 **Großes Update**
 

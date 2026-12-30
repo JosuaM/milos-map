@@ -116,7 +116,7 @@ public final class Region {
      */
     public int surfaceHeight(int i, Palette palette) {
         int water = waterLayer(i, palette);
-        return water >= 0 ? height[water][i] : topHeight(i);
+        return water >= 0 ? height[water][i] : palette.showsIce(paletteId[0][i]) ? height[0][i] : topHeight(i);
     }
 
     /** Die Höhe ohne Blick aufs Wasser: die Oberkante des untersten Blocks, {@link Short#MIN_VALUE} ohne Daten. */

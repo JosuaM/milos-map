@@ -85,6 +85,13 @@ public final class Palette {
         waters = known; // erst damit sehen es die zeichnenden Fäden
     }
 
+    /** Ob der Block mit dieser Nummer Eis ist: Als Decke liegt es obenauf, seine Höhe zählt statt der des Grunds darunter. */
+    boolean showsIce(int id) {
+        if (id <= 0 || id >= entries.size()) return false;
+        String name = get(id).blockName();
+        return name != null && (name.endsWith(":ice") || name.endsWith("_ice"));
+    }
+
     /** Ob ein Block mit dieser Nummer in dieser Schicht eine Wasseroberfläche ist. */
     boolean showsWater(int id, int layer) {
         byte[] known = waters;

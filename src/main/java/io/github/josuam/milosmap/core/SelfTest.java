@@ -547,7 +547,7 @@ public final class SelfTest {
         float[] corners = house.corners();
         for (int i = 0, last = 3 * Relief3d.Mesh.NUMBERS; i < corners.length; i += 4 * Relief3d.Mesh.NUMBERS) {
             if (corners[i + 5] == Relief3d.FLAT) blocks += Math.round((corners[i + last] - corners[i]) * (corners[i + last + 1] - corners[i + 1]));
-            else walls++;
+            else if (corners[i + 5] != Relief3d.BEHIND) walls++;
         }
         require(blocks == n * n && walls == 2 * (10 + 12) * 6, "house walls down to the ground");
         require(house.over()[12 * n + 10] == 70 && house.over()[0] == 64 && house.terrain()[0] == 64 && house.peaks()[3 * n / 4 + 3] == 70 && house.lows()[0] == 64, "heights of a piece");

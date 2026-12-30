@@ -117,7 +117,8 @@ public final class Camera3d {
      * ist das Gelände um die Mitte, die Kamera richtet sich nach dem Höchsten und Tiefsten im Bild. {@code null}: noch nichts bekannt.
      */
     private Goal goal(double mx, double mz, double points, double halfX, double halfZ, double diagonal, double high) {
-        double step = Math.max(2.5, 0.2 * halfZ), sum = 0, weights = 0;
+        // Immer dieselben Stellen um die Mitte, gleich wie weit hinein gezoomt: Sonst verschöben sich die Höhen mit dem Zoom.
+        double step = 4, sum = 0, weights = 0;
         for (int j = -3; j <= 3; j++) {
             for (int i = -3; i <= 3; i++) {
                 double x = mx + i * step, z = mz + j * step;
@@ -164,11 +165,14 @@ public final class Camera3d {
      */
     public void follow(double mx, double mz, double pixels, double wide, double high, double frameWide, double frameHigh, double night, long now) {
         double points = pixels / scale(frameHigh), diagonal = Math.hypot(frameWide, frameHigh) / 2 / pixels, tall = frameHigh / pixels;
-        double t = 1 - Math.exp(-Math.min(100, Math.max(0, now - time)) / 110.0);
-        dark = !started || Math.abs(night - dark) < 0.01 ? night : dark + (night - dark) * t * 0.6;
+        double lag = 1 - Math.exp(-Math.min(100, Math.max(0, now - time)) / 110.0);
+        dark = !started || Math.abs(night - dark) < 0.01 ? night : dark + (night - dark) * lag * 0.6;
         started = true;
         time = now;
         double free = tilt(points, diagonal, tall, 0, 0);
+        // Beim Zoomen steht die Kamera sofort richtig; nachgezogen wird nur beim Schieben und wenn Neues geladen ist.
+        double t = pixels != lastPixels ? 1 : lag;
+        lastPixels = pixels;
         boolean moved = mx != middleX || mz != middleZ || free != lastFree;
         // Steht alles still, bleibt die Kamera, wo sie ist.
         if (quiet && !moved) return;
@@ -193,7 +197,7 @@ public final class Camera3d {
         tilt = free * share;
     }
 
-    private double lastFree = Double.NaN;
+    private double lastFree = Double.NaN, lastPixels = Double.NaN;
 
     /** Ob sich beim nächsten Bild noch etwas bewegt. */
     public boolean settled(double night) { return quiet && dark == night; }

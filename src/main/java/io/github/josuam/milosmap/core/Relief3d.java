@@ -188,13 +188,12 @@ public final class Relief3d {
             solid.corner(x1, z1, bottom, u1, v1, tile, light, PillarMesh.FREE);
         }
         if (blocks != null) PillarMesh.build(n, blocks, solid, deep, clear);
-        boolean open = cut < Float.MAX_VALUE;
         // Dahinter ist es dunkel: Durch ein Fenster oder in einen Schacht sähe man sonst auf das flache Kartenbild darunter.
         for (int z = 0; z < n; z++) {
             for (int x = 0; x < n; ) {
-                if (!behind(h, n, blocks, open, x, z)) { x++; continue; }
+                if (!behind(h, n, x, z)) { x++; continue; }
                 int to = x + 1;
-                while (to < n && behind(h, n, blocks, open, to, z)) to++;
+                while (to < n && behind(h, n, to, z)) to++;
                 for (int c = 0; c < 4; c++) solid.corner((c & 1) == 0 ? x : to, z + (c >> 1), 0, 0, 0, BEHIND, 1, PillarMesh.FREE);
                 x = to;
             }
@@ -221,9 +220,9 @@ public final class Relief3d {
         return new Mesh(n, corners, solid.quads(), deep.quads(), clear.quads(), over, field, peaks, lows);
     }
 
-    private static boolean behind(float[] h, int n, Blocks blocks, boolean open, int x, int z) {
+    private static boolean behind(float[] h, int n, int x, int z) {
         float here = h[(z + MARGIN) * (n + 2 * MARGIN) + x + MARGIN];
-        return open ? here == here : blocks != null && blocks.column(x, z) != null;
+        return here == here;
     }
 
     private static final int[][] SIDES = {{0, 1}, {1, 0}, {0, -1}, {-1, 0}};
