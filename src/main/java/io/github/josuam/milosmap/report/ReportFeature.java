@@ -18,6 +18,11 @@ public final class ReportFeature implements Feature {
     private Component problem;
 
     @Override
+    public void tick(Minecraft mc) {
+        Inquiries.tick(mc);
+    }
+
+    @Override
     public void init() {
         ClientTickEvents.END_CLIENT_TICK.register(mc -> {
             if (!asked) return;
@@ -26,14 +31,20 @@ public final class ReportFeature implements Feature {
         });
     }
 
+    /** Wartet eine Antwort, zeigt sich zuerst der Verlauf; von dort geht es auch zu einem neuen Bericht. */
     public static void open(Screen parent) {
-        Minecraft.getInstance().setScreenAndShow(new ReportScreen(parent));
+        Minecraft.getInstance().setScreenAndShow(Inquiries.unread() > 0 ? new InquiryScreen(parent) : new ReportScreen(parent));
+    }
+
+    /** Gleich nach dem Senden gibt es kurz keinen neuen Bericht; eine Antwort lässt sich trotzdem lesen. */
+    private static Component blocked() {
+        return Inquiries.unread() > 0 ? null : Diagnostics.blocked();
     }
 
     @Override
     public void commands(LiteralArgumentBuilder<FabricClientCommandSource> map) {
         map.then(Cmd.leaf("report", ctx -> {
-            Component blocked = Diagnostics.blocked();
+            Component blocked = blocked();
             if (blocked != null) Diagnostics.chat(blocked);
             else asked = true;
             return 1;
@@ -43,7 +54,7 @@ public final class ReportFeature implements Feature {
     @Override
     public void settings(SidePanel panel) {
         panel.button("report", "alert", "milos_map.diagnostics.button", () -> {
-            problem = Diagnostics.blocked();
+            problem = blocked();
             if (problem != null) panel.rebuild();
             else open(Minecraft.getInstance().gui.screen());
         });

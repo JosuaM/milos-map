@@ -5,6 +5,7 @@ import io.github.josuam.milosmap.MilosMapClient;
 import io.github.josuam.milosmap.MapScreen;
 import io.github.josuam.milosmap.Settings;
 import io.github.josuam.milosmap.friends.FriendsFeature;
+import io.github.josuam.milosmap.report.Inquiries;
 import io.github.josuam.milosmap.report.ReportFeature;
 import io.github.josuam.milosmap.report.ReportScreen;
 import java.io.IOException;
@@ -83,5 +84,21 @@ final class MeldungScene {
         } catch (IOException e) {
             throw new AssertionError(e);
         }
+        replies(ctx);
+    }
+
+    /** Nach dem Senden und der Verlauf mit dem Entwickler, mit erfundenen Nachrichten: gesendet wird nichts. */
+    private static void replies(ClientGameTestContext ctx) {
+        ctx.runOnClient(mc -> ((ReportScreen) mc.gui.screen()).done(true));
+        ctx.waitTicks(10);
+        ctx.takeScreenshot("meldung-gesendet");
+        long now = System.currentTimeMillis();
+        ctx.runOnClient(mc -> Inquiries.preview(List.of(
+                new Inquiries.Message(true, "Danke für den Bericht! Passiert das auch ohne Sodium, und in welcher Welt warst du?", now - 1_800_000),
+                new Inquiries.Message(false, "Nur mit Sodium. Im Nether.", now - 600_000))));
+        ctx.runOnClient(mc -> ReportFeature.open(null));
+        ctx.waitTicks(10);
+        ctx.takeScreenshot("meldung-verlauf");
+        ctx.runOnClient(mc -> Inquiries.preview(null));
     }
 }

@@ -14,6 +14,7 @@ import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.ChatFormatting;
@@ -70,7 +71,7 @@ public final class Diagnostics {
     }
 
     /** Sendet genau das Übergebene. Nur auf ausdrücklichen Knopfdruck; die Antwort kommt auf dem Spielthread. */
-    public static void send(JsonObject data, Consumer<Component> result, Runnable sent) {
+    public static void send(JsonObject data, Consumer<Component> result, BiConsumer<java.net.URI, String> sent) {
         Component problem = blocked();
         if (problem != null) {
             result.accept(problem);
@@ -82,10 +83,12 @@ public final class Diagnostics {
         sending = true;
         result.accept(Component.translatable(TEXT + "sending"));
         Minecraft mc = Minecraft.getInstance();
-        post(line == null ? OPEN : line.action("fehlerbericht"), line == null ? null : line.key(), data).thenAccept(status -> mc.execute(() -> {
+        java.net.URI to = line == null ? OPEN : line.action("fehlerbericht");
+        post(to, line == null ? null : line.key(), data).thenAccept(answer -> mc.execute(() -> {
+            int status = answer.status();
             sending = false;
             if (status == 201 || status == 429) nextReport = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
-            if (status == 201) sent.run();
+            if (status == 201) sent.accept(to, answer.body());
             result.accept(switch (status) {
                 case 201 -> message("sent", true);
                 case 401 -> message("no_line", false);
@@ -128,7 +131,8 @@ public final class Diagnostics {
         data.addProperty("adresse", address);
         data.addProperty("kennung", world);
         var connection = mc.getConnection();
-        post(line.forMap(map).action("lobby"), key, data).thenAccept(status -> mc.execute(() -> {
+        post(line.forMap(map).action("lobby"), key, data).thenAccept(answer -> mc.execute(() -> {
+            int status = answer.status();
             if (mc.getConnection() != connection) return;
             if (status == 200) ShareClient.reloadMaps();
             chat(switch (status) {
@@ -144,15 +148,18 @@ public final class Diagnostics {
         return line != null && line.host().equals(HOST) && line.socket().getScheme().equals("wss");
     }
 
-    private static CompletableFuture<Integer> post(java.net.URI to, String key, JsonObject data) {
+    /** Status 0: keine Antwort. */
+    private record Answer(int status, String body) {}
+
+    private static CompletableFuture<Answer> post(java.net.URI to, String key, JsonObject data) {
         try {
             HttpRequest.Builder builder = HttpRequest.newBuilder(to).timeout(Duration.ofSeconds(10)).header("Content-Type", "application/json");
             if (key != null) builder.header("Authorization", "Bearer " + key);
             HttpRequest request = builder.POST(HttpRequest.BodyPublishers.ofString(data.toString())).build();
-            return HTTP.sendAsync(request, HttpResponse.BodyHandlers.discarding())
-                    .handle((response, error) -> response == null ? 0 : response.statusCode());
+            return HTTP.sendAsync(request, HttpResponse.BodyHandlers.ofString())
+                    .handle((response, error) -> response == null ? new Answer(0, "") : new Answer(response.statusCode(), response.body()));
         } catch (IllegalArgumentException e) {
-            return CompletableFuture.completedFuture(401);
+            return CompletableFuture.completedFuture(new Answer(401, ""));
         }
     }
 

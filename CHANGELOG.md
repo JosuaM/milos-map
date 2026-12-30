@@ -1,5 +1,12 @@
 # Änderungen
 
+## 0.62.0
+**Großes Update**
+
+- Auf deinen Fehlerbericht kann der Entwickler jetzt antworten: Die Mod sagt es dir im Chat, und unter `/map report` schreibst du zurück, auf jedem Server.
+- Klarer gesagt, wohin ein Fehlerbericht geht: an den Entwickler der Mod, nicht an den Minecraft-Server.
+- Nach dem Senden steht „Fertig“ in der Mitte.
+
 ## 0.61.0
 **Großes Update**
 
