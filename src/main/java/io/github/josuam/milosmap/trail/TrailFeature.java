@@ -204,7 +204,8 @@ public final class TrailFeature implements Feature {
 
     /** Eine eigene Handlung: an den Kartenserver (wenn geteilt wird) und in die Spur auf diesem PC. */
     private static void done(String type, Level level, BlockPos pos, Block block, String details, boolean unsure) {
-        Members.record(type, level, pos, block, details, unsure);
+        // Schaut nur der Finder zu, geht nichts an den Kartenserver.
+        if (recording() || Members.role() != null) Members.record(type, level, pos, block, details, unsure);
         keep(type, level, pos, BuiltInRegistries.BLOCK.getKey(block).toString(), details, unsure);
     }
 

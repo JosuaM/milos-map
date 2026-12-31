@@ -615,7 +615,8 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
 
     /** Eine Taste auf der Karte selbst: Kopf, Werkzeug eines Teils der Mod, Schieben oder Aufziehen. */
     private boolean pressMap(MouseButtonEvent e) {
-        if (e.button() == LEFT && (pressedHead = marks.headAt(e.x(), e.y())) != null) {
+        boolean button = Settings.enabled && Features.all().stream().anyMatch(f -> f.overButton(this, e.x(), e.y()));
+        if (e.button() == LEFT && !button && (pressedHead = marks.headAt(e.x(), e.y())) != null) {
             pressedX = e.x();
             pressedY = e.y();
             draggingMap = true;

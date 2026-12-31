@@ -179,6 +179,12 @@ public final class SelfTest {
         java.net.URI foreign = java.net.URI.create("https://maps.example.org/s26/welten");
         check(Edition.allowed(foreign) != Edition.CURSEFORGE, "which addresses this edition reaches");
         check(Edition.allowed(java.net.URI.create("wss://api.cc-insel.de/s26/senden")), "the own map server is reached");
+        check(Edition.allowed(java.net.URI.create("https://kacheln.cc-insel.de/hd/a.bin")), "the public tile store is reached");
+        check("https://kacheln.cc-insel.de/hd/u/0_0.webp?v=ab".equals(String.valueOf(
+                Web.store(java.net.URI.create("https://cc-insel.de/kacheln/hd/u/0_0.webp?v=ab")))), "a tile is asked for in the public store first");
+        for (String other : new String[] {"https://cc-insel.de/kacheln/hd/live/0_0.bin", "https://cc-insel.de/kacheln/liste.json",
+                "https://cc-insel.de/kacheln/a.js", "https://cc-insel.de/s26map/a.png", "https://api.cc-insel.de/kacheln/a.bin"})
+            check(Web.store(java.net.URI.create(other)) == null, "only there: " + other);
         if (!Edition.CURSEFORGE) return;
         boolean refused = false;
         try (var http = Edition.client().build()) {

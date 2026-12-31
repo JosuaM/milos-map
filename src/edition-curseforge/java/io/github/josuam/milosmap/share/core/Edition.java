@@ -24,7 +24,7 @@ public final class Edition {
 
     /** Alle Gegenstellen der Mod. Die eigene Maschine steht für die Selbsttests dabei. */
     private static final Set<String> HOSTS = Set.of(
-            "cc-insel.de", "api.cc-insel.de", "karte.cc-insel.de", "stats-api.cc-insel.de",
+            "cc-insel.de", "api.cc-insel.de", "karte.cc-insel.de", "stats-api.cc-insel.de", "kacheln.cc-insel.de",
             "raw.githubusercontent.com", "server.castcrafter.de",
             "127.0.0.1", "localhost");
 

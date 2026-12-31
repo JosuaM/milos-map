@@ -29,4 +29,17 @@ public final class Web {
             going.cancel(true); // ohne Wirkung, wenn die Antwort da ist
         }
     }
+
+    /**
+     * Dieselbe Datei im öffentlichen Kachelspeicher (er zählt nicht als Aufruf beim Kartenserver) oder {@code null}, wenn es
+     * sie dort nicht gibt: nur Kartenbilder und -daten unter {@code cc-insel.de/kacheln/}, nicht die Live-Bilder. Wer die
+     * Adresse nimmt, fragt bei jedem Fehlschlag die alte.
+     */
+    public static java.net.URI store(java.net.URI address) {
+        String path = address.getRawPath();
+        if (!"https".equals(address.getScheme()) || !"cc-insel.de".equals(address.getHost()) || path == null
+                || !path.startsWith("/kacheln/") || path.contains("/hd/live/") || !path.matches(".*\\.(bin|png|webp)")) return null;
+        String query = address.getRawQuery();
+        return java.net.URI.create("https://kacheln.cc-insel.de" + path.substring("/kacheln".length()) + (query == null ? "" : "?" + query));
+    }
 }

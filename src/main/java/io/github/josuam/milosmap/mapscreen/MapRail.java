@@ -23,7 +23,7 @@ import static io.github.josuam.milosmap.mapscreen.GuiStyle.text;
  */
 final class MapRail {
     /** Die Spalte rechts von unten nach oben; die Ecke darunter gehört dem kleinen Knopf für den Rest. */
-    private static final List<String> RAIL = List.of("waypoints", "tasks", "draw", "inbox", "admin");
+    private static final List<String> RAIL = List.of("waypoints", "tasks", "finder", "draw", "inbox", "admin");
     private static final List<String> MORE = List.of("share", "help", "gallery", "stats", "settings");
     private static final int ICON = 20, ICON_GAP = 4;
     /** Die unterste Stelle der Spalte liegt so viel höher als die Ecke. */

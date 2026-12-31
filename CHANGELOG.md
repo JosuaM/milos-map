@@ -1,5 +1,23 @@
 # Änderungen
 
+## 0.65.1
+**Fehlerbehebung**
+
+- Finder hat jetzt einen Knopf auf der Karte
+- Werkzeugknöpfe reagieren auch, wenn ein Spielerkopf darunter liegt
+- Die gemeinsame Karte lädt zuerst aus dem öffentlichen Kachelspeicher
+
+### Ausführlich
+#### Gemeinsame Karte
+- Kartenbilder und Kartendaten werden zuerst aus dem öffentlichen Kachelspeicher kacheln.cc-insel.de geladen
+- Ist dort etwas nicht zu haben, kommt es wie bisher von cc-insel.de; die Live-Bilder kommen immer von dort
+- Die CurseForge-Fassung darf sich mit dem Kachelspeicher verbinden
+#### Finder
+- Knopf in der Knopfspalte rechts auf der Karte; ohne geladene Welt wird er nicht angezeigt
+- Ist die Spur ausgeschaltet, wird Gesetztes und Abgebautes in keinem Fall an den Kartenserver gegeben
+#### Behobene Fehler
+- Liegt ein Spielerkopf unter einem Werkzeugknopf, bekommt der Knopf den Klick
+
 ## 0.65.0
 **Großes Update**
 

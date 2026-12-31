@@ -39,6 +39,9 @@ public interface Feature {
     /** Über allem auf der Karte: eigene Knöpfe, Symbole, Hinweise. */
     default void drawOver(GuiGraphicsExtractor g, MapView view, int mouseX, int mouseY) {}
 
+    /** Liegt hier ein eigener Knopf? Er hat dann Vorrang vor Spielerköpfen darunter. */
+    default boolean overButton(MapView view, double x, double y) { return false; }
+
     /** {@code true}: der Klick gehört dieser Funktion; die Karte bewegt sich dann nicht, Ziehen und Loslassen kommen auch hierher. */
     default boolean mousePressed(MapView view, MouseButtonEvent event) { return false; }
 

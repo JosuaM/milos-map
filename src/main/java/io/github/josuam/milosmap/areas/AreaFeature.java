@@ -261,6 +261,14 @@ public final class AreaFeature implements Feature {
     }
 
     @Override
+    public boolean overButton(MapView view, double x, double y) {
+        int[] at = DrawingFeature.extraButton(view);
+        if (at == null) return false;
+        return inside(at, x, y) || editing && (inside(above(at, 0), x, y) || wand && inside(above(at, 1), x, y)
+                || !selected.isEmpty() && inside(above(at, 2), x, y));
+    }
+
+    @Override
     public boolean mousePressed(MapView view, MouseButtonEvent event) {
         look(view);
         int[] at = DrawingFeature.extraButton(view);

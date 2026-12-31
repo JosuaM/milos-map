@@ -22,6 +22,7 @@ import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * Herunterladen und Zwischenspeicher der gemeinsamen Karte: Dateien mit Fassung, die Übersichtsbilder und die Tageszählung der
@@ -104,7 +105,16 @@ final class SharedDownloads {
     /** One file of the website, fetched at once; {@code null} if there is nothing to be had. */
     byte[] get(String address, int most) throws IOException, InterruptedException {
         HttpRequest request = HttpRequest.newBuilder(URI.create(address)).timeout(Duration.ofSeconds(20)).build();
-        HttpResponse<byte[]> response = Web.get(client(), request, most, MOST_SECONDS);
+        HttpResponse<byte[]> response = null;
+        HttpRequest stored = stored(request);
+        if (stored != null) {
+            try {
+                response = Web.get(client(), stored, most, MOST_SECONDS);
+            } catch (IOException e) {
+                // Dann die alte Adresse.
+            }
+        }
+        if (response == null || response.statusCode() != 200) response = Web.get(client(), request, most, MOST_SECONDS);
         if (response.statusCode() != 200) {
             SharedMap.problem = "milos_map.shared.unreachable";
             return null;
@@ -133,9 +143,27 @@ final class SharedDownloads {
 
     /** One file in the background: never more than {@link #MOST_BYTES}, and given up for good after {@link #MOST_SECONDS}. */
     private CompletableFuture<HttpResponse<byte[]>> fetch(HttpRequest request) {
-        var going = client().sendAsync(request, HttpResponse.BodyHandlers.limiting(HttpResponse.BodyHandlers.ofByteArray(), MOST_BYTES));
+        HttpRequest stored = stored(request);
+        var going = new AtomicReference<>(send(stored == null ? request : stored));
+        CompletableFuture<HttpResponse<byte[]>> answer = stored == null ? going.get().copy() : going.get()
+                .handle((response, failure) -> {
+                    if (response != null && response.statusCode() == 200) return CompletableFuture.completedFuture(response);
+                    going.set(send(request));
+                    return going.get();
+                }).thenCompose(next -> next);
         // A copy gets the deadline: completing the original would leave the download running.
-        return going.copy().orTimeout(MOST_SECONDS, TimeUnit.SECONDS).whenComplete((response, failure) -> going.cancel(true));
+        return answer.orTimeout(MOST_SECONDS, TimeUnit.SECONDS).whenComplete((response, failure) -> going.get().cancel(true));
+    }
+
+    private CompletableFuture<HttpResponse<byte[]>> send(HttpRequest request) {
+        return client().sendAsync(request, HttpResponse.BodyHandlers.limiting(HttpResponse.BodyHandlers.ofByteArray(), MOST_BYTES));
+    }
+
+    /** Dieselbe Anfrage an den öffentlichen Kachelspeicher, oder {@code null}. Nie mit Schlüssel. */
+    private static HttpRequest stored(HttpRequest request) {
+        URI address = Web.store(request.uri());
+        if (address == null || request.headers().firstValue("Authorization").isPresent()) return null;
+        return HttpRequest.newBuilder(address).timeout(request.timeout().orElse(Duration.ofSeconds(20))).build();
     }
 
     /**

@@ -538,6 +538,11 @@ public final class DrawingFeature implements Feature {
     // ----- Maus und Tasten ---------------------------------------------------------------------------------------------------
 
     @Override
+    public boolean overButton(MapView view, double x, double y) {
+        return button(view, x, y) >= 0 || swatch(view, x, y) >= 0;
+    }
+
+    @Override
     public boolean mousePressed(MapView view, MouseButtonEvent event) {
         look(view);
         if (event.button() != InputConstants.MOUSE_BUTTON_LEFT) return false;

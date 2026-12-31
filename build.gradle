@@ -375,3 +375,8 @@ loom {
 
 // Architekturregeln und Code-Karte (ARCHITEKTUR.md).
 apply from: 'architektur.gradle'
+
+// Test-Instanzen entpacken LWJGL in einen eigenen Ordner: Sonst sperren sie die Dateien des normalen Spiels (shaderc.dll).
+loom.runs.configureEach {
+    vmArg "-Dorg.lwjgl.system.SharedLibraryExtractPath=${System.getProperty("java.io.tmpdir")}/lwjgl_claude_dev"
+}
