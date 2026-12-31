@@ -160,8 +160,7 @@ public final class AreaFeature implements Feature {
             shapes.add(rings);
             if (!onScreen(view, rings)) continue;
             boolean chosen = editing && area.id().equals(selected);
-            fill(quads, view, rings, (chosen ? 0x50000000 : 0x28000000) | area.color());
-            for (List<double[]> r : rings) outline(quads, view, r, true, chosen ? 2 : 1, 0xFF000000 | area.color());
+            AreaPainter.paint(quads, view, area, rings, chosen);
         }
         if (!fresh.isEmpty() && dimension.equals(freshOn)) {
             List<double[]> line = new ArrayList<>(fresh.stream().map(p -> screen(view, p)).toList());
@@ -170,7 +169,7 @@ public final class AreaFeature implements Feature {
             for (int i = 0; i < fresh.size(); i++) handle(quads, line.get(i), i == 0 ? 3 : 2, 0xFFFFFFFF);
         }
         quads.draw(g);
-        for (int i = 0; i < areas.size(); i++) label(g, view, areas.get(i), shape(areas.get(i)), shapes.get(i));
+        for (int i = 0; i < areas.size(); i++) AreaPainter.label(g, view, areas.get(i), shape(areas.get(i)), shapes.get(i));
         Area area = editing ? chosen(view) : null;
         if (area == null || !AreaBook.mayShape(area)) return;
         Quads handles = new Quads(g);
@@ -182,20 +181,6 @@ public final class AreaFeature implements Feature {
             }
         }
         handles.draw(g);
-    }
-
-    private static void label(GuiGraphicsExtractor g, MapView view, Area area, List<List<int[]>> rings, List<List<double[]>> shape) {
-        if (!onScreen(view, shape)) return;
-        int[] box = Areas.bounds(rings);
-        double wide = Math.abs(view.screenX(box[2]) - view.screenX(box[0]));
-        if (wide < 24) return;
-        double[] middle = Areas.labelPoint(rings);
-        double[] at = view.place(middle[0], middle[1]);
-        int x = (int) at[0], y = (int) at[1] - (area.assignedName().isEmpty() ? 4 : 9);
-        if (view.font().width(area.name()) <= wide + 40) g.text(view.font(), area.name(), x - view.font().width(area.name()) / 2, y, 0xFFFFFFFF, true);
-        if (!area.assignedName().isEmpty()) {
-            g.text(view.font(), area.assignedName(), x - view.font().width(area.assignedName()) / 2, y + 10, 0xFF000000 | area.color(), true);
-        }
     }
 
     @Override

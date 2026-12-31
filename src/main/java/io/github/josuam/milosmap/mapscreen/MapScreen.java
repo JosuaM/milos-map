@@ -506,7 +506,8 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
         removeWidget(box);
     }
 
-    private void focusSearch() {
+    /** Das Seitenfeld zu und den Cursor ins Suchfeld (auch für den Item-Finder). */
+    public void focusSearch() {
         if (panel.section() != null) panel.close();
         if (search.field() != null) setFocused(search.field());
     }

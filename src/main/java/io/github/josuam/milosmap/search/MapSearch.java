@@ -46,7 +46,8 @@ import net.minecraft.network.chat.Component;
  */
 public final class MapSearch {
     /** Das Eingabefeld, sein Kasten und die Trefferliste. */
-    public static final int LEFT = 6, BOTTOM = 6, WIDTH = 150, BOX = 20, LIST = 230;
+    // Links neben dem Feld steht der Knopf des Item-Finders (6 bis 26).
+    public static final int LEFT = 30, BOTTOM = 6, WIDTH = 150, BOX = 20, LIST = 230;
     /** Darüber steht die Ebenenwahl. */
     private static final int TOP = 30;
     private static final int ROW = 20, PLAYERS = 6, PLACES = 6, BIOMES = 4, MINE = 4;
@@ -70,6 +71,14 @@ public final class MapSearch {
 
         /** Ob ein genau getippter Name mit Base schon beim Tippen dorthin führt. */
         default boolean autoJump() { return true; }
+    }
+
+    /** Ob das Feld gerade dem Item-Finder gehört: Er liest den Text, die Spielersuche schweigt. */
+    public static boolean finderMode;
+
+    /** Was im Feld steht. */
+    public String text() {
+        return query;
     }
 
     public record Row(String name, String uuid, String tag, int color, boolean online, boolean ours, boolean map, String link) {}
@@ -175,7 +184,7 @@ public final class MapSearch {
             server = null;
             jumped = "";
         }
-        if (q.isEmpty()) return;
+        if (q.isEmpty() || finderMode) return;
         load();
         if (now - typedAt < SETTLE_MS) return;
         server = PlayerSearch.find(q);
@@ -332,7 +341,7 @@ public final class MapSearch {
 
     /** Ob die Trefferliste offen ist. */
     public boolean open() {
-        return box != null && shown && !query.isBlank();
+        return !finderMode && box != null && shown && !query.isBlank();
     }
 
     /** Selbst Hingestelltes aus dem Finder, das zum Suchwort passt. */
@@ -400,7 +409,7 @@ public final class MapSearch {
         if (box == null || !shown) return;
         int top = edge() - BOX;
         boolean active = box.isFocused() || mx >= LEFT && mx < LEFT + WIDTH && my >= top && my < top + BOX;
-        g.fill(LEFT, top, LEFT + WIDTH, top + BOX, active ? 0xF4101010 : 0x90101010);
+        g.fill(LEFT, top, LEFT + WIDTH, top + BOX, finderMode ? 0xF4505050 : active ? 0xF4101010 : 0x90101010);
         g.outline(LEFT, top, WIDTH, BOX, active ? 0xFFA0A0A0 : 0x80808080);
         Icons.draw(g, "search", LEFT + 4, top + 4);
     }

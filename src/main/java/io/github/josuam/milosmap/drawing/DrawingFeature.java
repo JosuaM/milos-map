@@ -140,6 +140,11 @@ public final class DrawingFeature implements Feature {
         return self != null && self.open ? place(view, self.buttons()) : null;
     }
 
+    /** Ob Malen oder Planen offen ist und die Spalte rechts übernimmt: Deren übrige Knöpfe weichen dann. */
+    public static boolean takesRail() {
+        return false;
+    }
+
     public static boolean toolChosen() {
         return self != null && self.tool != Tool.NONE;
     }
