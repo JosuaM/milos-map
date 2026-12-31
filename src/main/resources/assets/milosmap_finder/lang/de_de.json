@@ -1,0 +1,15 @@
+{
+  "milosmap_finder.title": "Finder",
+  "milosmap_finder.hint": "Wo steht mein …",
+  "milosmap_finder.nothing": "Nichts gefunden.",
+  "milosmap_finder.back": "Zurück",
+  "milosmap_finder.next": "Weiter",
+  "milosmap_finder.overworld": "Oberwelt",
+  "milosmap_finder.nether": "Nether",
+  "milosmap_finder.end": "Ende",
+  "milosmap_finder.message": "Fund: %s bei %s %s %s (%s)",
+  "milosmap_finder.record": "Finder: Gesetztes merken",
+  "milosmap_finder.record.tip": "Nur auf diesem PC. Damit findest du deine Blöcke, Kisten und Shulker wieder.",
+  "milosmap_finder.clear": "Finder leeren",
+  "milosmap_finder.clear.tip": "Vergisst alles, was der Finder sich in dieser Welt gemerkt hat."
+}

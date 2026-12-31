@@ -28,6 +28,7 @@ import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BiConsumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
@@ -74,6 +75,23 @@ public final class TrailFeature implements Feature {
     private String movedIn = "";
     private BlockPos movedTo;
 
+    private static BlockWatcher watching;
+    private static OwnActions watched;
+
+    /** Meldet jemanden an, der bei den eigenen Handlungen mitschaut (der Finder). */
+    public static void watch(BlockWatcher watcher) {
+        watching = watcher;
+        if (watched != null) watched.watcher = watcher;
+    }
+
+    /** Geht die gespeicherte Spur dieser Datei durch: gesetzt ({@code true}) und abgebaut, die ältesten zuerst. */
+    public static void replay(Path file, BiConsumer<Boolean, History.Entry> change) {
+        for (History.Entry e : new LocalTrail(file).entries()) {
+            boolean placed = e.type().equals(History.PLACED);
+            if ((placed || e.type().equals(History.BROKEN)) && e.block() != null && e.placed()) change.accept(placed, e);
+        }
+    }
+
     static boolean recording() {
         return "on".equals(Settings.option(RECORD, "on"));
     }
@@ -111,6 +129,8 @@ public final class TrailFeature implements Feature {
     @Override
     public void init() {
         actions.init();
+        watched = actions;
+        actions.watcher = watching;
         ClientLifecycleEvents.CLIENT_STOPPING.register(client -> {
             if (local != null) write(local.save());
             WRITER.shutdown();

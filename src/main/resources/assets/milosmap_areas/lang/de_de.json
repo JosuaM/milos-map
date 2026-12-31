@@ -1,0 +1,22 @@
+{
+  "milosmap_areas.settings": "Name, Farbe, Sichtbarkeit",
+  "milosmap_areas.title": "Gebiet",
+  "milosmap_areas.tool": "Gebiet",
+  "milosmap_areas.help": "Klicken = Ecke. Erste Ecke oder Enter = fertig. Klick in ein Gebiet = bearbeiten.",
+  "milosmap_areas.new": "Gebiet %s",
+  "milosmap_areas.shown": "Gebiete zeigen",
+  "milosmap_areas.name": "Name",
+  "milosmap_areas.save": "Name speichern",
+  "milosmap_areas.local": "Nur ich",
+  "milosmap_areas.all": "Alle",
+  "milosmap_areas.assign_name": "Spielername",
+  "milosmap_areas.assign": "Zuweisen",
+  "milosmap_areas.owner": "Gehört %s",
+  "milosmap_areas.yours": "Deins: Du darfst die Ecken ändern.",
+  "milosmap_areas.delete": "Gebiet löschen",
+  "milosmap_areas.wand": "Zauberstab: ein Klick markiert die Fläche",
+  "milosmap_areas.wand.level0": "Stufe 1: genau derselbe Block",
+  "milosmap_areas.wand.level1": "Stufe 2: ähnliche Blöcke",
+  "milosmap_areas.wand.level2": "Stufe 3: alles Land bis zum Wasser",
+  "milosmap_areas.wand.none": "Hier findet der Zauberstab keine Fläche (Wasser, leer oder zu groß)."
+}

@@ -39,11 +39,14 @@ public final class SelfTest {
         movement();
         changelog();
         autoJoin();
+        AreaSelfTest.run();
+        WandSelfTest.run();
         io.github.josuam.milosmap.waypoints.WaypointsSelfTest.run();
         io.github.josuam.milosmap.report.ReportSelfTest.run();
         io.github.josuam.milosmap.inbox.InboxSelfTest.run();
         io.github.josuam.milosmap.tasks.TasksSelfTest.run();
         io.github.josuam.milosmap.trail.TrailSelfTest.run();
+        io.github.josuam.milosmap.finder.FinderSelfTest.run(folder.resolve("finder-" + System.nanoTime()));
         io.github.josuam.milosmap.minimap.MinimapSelfTest.run();
         io.github.josuam.milosmap.stats.StatsSelfTest.run();
         io.github.josuam.milosmap.EtappeSelfTest.run(folder.resolve("etappe-" + System.nanoTime()));

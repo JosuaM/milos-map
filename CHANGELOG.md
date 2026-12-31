@@ -1,5 +1,34 @@
 # Änderungen
 
+## 0.65.0
+**Großes Update**
+
+- Gebiete auf der Karte zeichnen und bearbeiten
+- Zauberstab: ein Klick markiert Dach, Feld oder Insel
+- Finder: wo steht mein Block, meine Kiste, meine Shulker (/map find)
+- Events können auf ein Gebiet begrenzt werden
+
+### Ausführlich
+#### Gebiete
+- Werkzeug neben den Zeichenwerkzeugen: Ecken klicken, die erste Ecke oder Enter schließt die Fläche
+- Ecken blockgenau ziehen, in der Kantenmitte einfügen, mit Rechtsklick entfernen
+- Stift-Knopf über dem Werkzeug: Name, Farbe, sichtbar für nur dich, alle oder eine Gruppe, löschen
+- „Nur ich“ geht auch ohne Verbindung zur Karte
+- Das Team kann ein Gebiet einem Spieler zuweisen; er darf die Ecken ändern, sein Name steht in der Fläche
+- Gebiete lassen sich in den Einstellungen ausblenden
+#### Zauberstab
+- Ein Klick markiert die zusammenhängende Fläche und legt sie als Gebiet an
+- Drei Stufen: genau derselbe Block, ähnliche Blöcke, alles Land bis zum Wasser
+- Höchstens 250 000 Blöcke (Stufe 3: eine Million) und 400 Ecken
+#### Finder
+- Neuer Reiter „Finder“: Suche nach Block, eigenem Namen oder Inhalt, die nächsten zuerst
+- Merkt selbst Gesetztes sowie den Inhalt von Shulkern und selbst geöffneten Kisten; Abgebautes verschwindet
+- Treffer auf der Karte, in der Suche unter „Meins“ und über `/map find`
+- Einen Fund per Postfach an ein Mitglied schicken
+- Alles bleibt auf deinem PC
+#### Events
+- Bei Events mit Gebiet zählt nur, was darin gesetzt oder abgebaut wird; der Ort wird nicht übertragen
+
 ## 0.64.0
 **Großes Update**
 

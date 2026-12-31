@@ -29,8 +29,16 @@ public final class LocalStrokes {
     private int revision;
     private boolean unread;
 
+    private final String type;
+
     public LocalStrokes(Path file) {
+        this(file, "drawing");
+    }
+
+    /** Dieselbe Ablage für andere Kartenobjekte (Gebiete). */
+    public LocalStrokes(Path file, String type) {
         this.file = file;
+        this.type = type;
         load();
     }
 
@@ -52,7 +60,7 @@ public final class LocalStrokes {
             }
         } catch (RuntimeException e) {
             try {
-                Files.move(file, file.resolveSibling(FILE + ".broken"), StandardCopyOption.REPLACE_EXISTING);
+                Files.move(file, file.resolveSibling(file.getFileName() + ".broken"), StandardCopyOption.REPLACE_EXISTING);
             } catch (IOException stays) {
                 unread = true;
                 strokes.clear();
@@ -78,7 +86,7 @@ public final class LocalStrokes {
         if (unread) throw new IOException(FILE + " cannot be read");
         JsonObject copy = object.deepCopy();
         copy.addProperty("id", id);
-        copy.addProperty("typ", "drawing");
+        copy.addProperty("typ", type);
         strokes.put(id, copy);
         while (strokes.size() > MOST) strokes.remove(strokes.keySet().iterator().next());
         save();

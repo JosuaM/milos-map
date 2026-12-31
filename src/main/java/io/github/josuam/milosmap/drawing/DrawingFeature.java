@@ -85,6 +85,12 @@ public final class DrawingFeature implements Feature {
     private Live live;
     private long pressedAt;
 
+    private static DrawingFeature self;
+
+    public DrawingFeature() {
+        self = this;
+    }
+
     private boolean open, palette;
     private Tool tool = Tool.NONE;
     private int color = saved(COLOR, COLORS.length);
@@ -127,6 +133,27 @@ public final class DrawingFeature implements Feature {
         } catch (NumberFormatException e) {
             return 0;
         }
+    }
+
+    /** Der freie Platz neben den Werkzeugen (für das Gebiet-Werkzeug), {@code null}, solange sie zu sind. */
+    public static int[] extraButton(MapView view) {
+        return self != null && self.open ? place(view, self.buttons()) : null;
+    }
+
+    public static boolean toolChosen() {
+        return self != null && self.tool != Tool.NONE;
+    }
+
+    /** Die Werkzeuge bleiben offen, keines ist gewählt. */
+    public static void noTool() {
+        if (self == null) return;
+        self.tool = Tool.NONE;
+        self.palette = false;
+    }
+
+    /** Die gewählte Zeichenfarbe als {@code #rrggbb}. */
+    public static String chosenColor() {
+        return COLORS[saved(COLOR, COLORS.length)];
     }
 
     /** Schließt die Werkzeuge (ein Fenster der Karte geht auf). */

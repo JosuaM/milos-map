@@ -20,6 +20,7 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BaseContainerBlockEntity;
+import net.minecraft.world.level.block.state.BlockState;
 
 /**
  * Was der Spieler selbst tut, soweit das Spiel es eindeutig zeigt: Blöcke setzen und abbauen und was er aus einer Kiste
@@ -34,7 +35,8 @@ final class OwnActions {
     /** Ein Block wird nach ½ s noch einmal angesehen; so viele warten höchstens. So lange darf eine Kiste zum Öffnen brauchen. */
     private static final int BLOCK_TICKS = 10, CHECKS = 100, OPEN_TICKS = 40, CONTENT_TICKS = 10;
 
-    private record Check(Level level, BlockPos pos, Block block, boolean placed, int due) {}
+    /** {@code before}: was beim Abbauen dort stand; {@code held}: was beim Setzen in der Hand lag. */
+    private record Check(Level level, BlockPos pos, Block block, boolean placed, int due, BlockState before, ItemStack held) {}
 
     private record Used(Level level, BlockPos pos, Block block, int at) {}
 
@@ -55,6 +57,7 @@ final class OwnActions {
 
     private final BooleanSupplier wanted;
     private final Sink sink;
+    BlockWatcher watcher;
     private final Deque<Check> checks = new ArrayDeque<>();
     private Used used;
     private Open open;
@@ -65,9 +68,18 @@ final class OwnActions {
         this.sink = sink;
     }
 
+    private boolean wanted() {
+        return wanted.getAsBoolean() || watcher != null && watcher.wants();
+    }
+
+    /** Ob hier der Block steht, den dieser Gegenstand setzt (auch die Wandfackel zur Fackel). */
+    private static boolean is(BlockState state, BlockItem item) {
+        return state.is(item.getBlock()) || state.getBlock().asItem() == item;
+    }
+
     void init() {
         UseBlockCallback.EVENT.register((player, level, hand, hit) -> {
-            if (level.isClientSide() && player == Minecraft.getInstance().player && wanted.getAsBoolean()) {
+            if (level.isClientSide() && player == Minecraft.getInstance().player && wanted()) {
                 ItemStack held = player.getItemInHand(hand);
                 // Geduckt mit etwas in der Hand wird gesetzt, sonst öffnet sich die Kiste.
                 if (level.getBlockEntity(hit.getBlockPos()) instanceof BaseContainerBlockEntity
@@ -75,19 +87,19 @@ final class OwnActions {
                     used = new Used(level, hit.getBlockPos().immutable(), level.getBlockState(hit.getBlockPos()).getBlock(), ticks);
                 } else if (held.getItem() instanceof BlockItem item) {
                     for (BlockPos pos : new BlockPos[] {hit.getBlockPos(), hit.getBlockPos().relative(hit.getDirection())}) {
-                        if (!level.getBlockState(pos).is(item.getBlock())) check(level, pos, item.getBlock(), true);
+                        if (!is(level.getBlockState(pos), item)) check(level, pos, item.getBlock(), true, null, held.copy());
                     }
                 }
             }
             return InteractionResult.PASS;
         });
         ClientPlayerBlockBreakEvents.AFTER.register((level, player, pos, state) -> {
-            if (wanted.getAsBoolean()) check(level, pos, state.getBlock(), false);
+            if (wanted()) check(level, pos, state.getBlock(), false, state, ItemStack.EMPTY);
         });
     }
 
-    private void check(Level level, BlockPos pos, Block block, boolean placed) {
-        if (checks.size() < CHECKS) checks.add(new Check(level, pos.immutable(), block, placed, ticks + BLOCK_TICKS));
+    private void check(Level level, BlockPos pos, Block block, boolean placed, BlockState before, ItemStack held) {
+        if (checks.size() < CHECKS) checks.add(new Check(level, pos.immutable(), block, placed, ticks + BLOCK_TICKS, before, held));
     }
 
     void tick(Minecraft mc) {
@@ -96,8 +108,13 @@ final class OwnActions {
             Check c = checks.poll();
             if (mc.level == null || c.level != mc.level) continue;
             // Es zählt nur, was ½ s später wirklich so ist: Der Server kann es abgelehnt haben.
-            if (mc.level.getBlockState(c.pos).is(c.block) != c.placed) continue;
-            sink.done(c.placed ? History.PLACED : History.BROKEN, c.level, c.pos, c.block, "", false);
+            BlockState now = mc.level.getBlockState(c.pos);
+            if ((c.placed ? is(now, (BlockItem) c.held.getItem()) : now.is(c.block)) != c.placed) continue;
+            if (watcher != null) {
+                if (c.placed) watcher.placed(c.level, c.pos, now, c.held);
+                else watcher.broken(c.level, c.pos, c.before);
+            }
+            sink.done(c.placed ? History.PLACED : History.BROKEN, c.level, c.pos, c.placed ? now.getBlock() : c.block, "", false);
         }
         watchBox(mc);
     }
@@ -130,6 +147,10 @@ final class OwnActions {
             Counts after = count(open.menu, player);
             String moved = History.moved(open.before.box, after.box, open.before.own, after.own);
             if (moved != null) sink.done(History.ACTION, open.used.level, open.used.pos, open.used.block, moved, true);
+            if (watcher != null) {
+                watcher.box(open.used.level, open.used.pos, open.menu.slots.stream()
+                        .filter(slot -> slot.container != player.getInventory()).map(Slot::getItem).toList());
+            }
         }
         open = null;
     }

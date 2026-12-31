@@ -43,6 +43,7 @@
   "milosmap_admin.log.drawing.loeschen": "drawing deleted",
   "milosmap_admin.log.trace.loeschen": "trail deleted",
   "milosmap_admin.title": "Management",
+  "milosmap_admin.search.mine": "Mine",
   "milosmap_admin.search.title": "Search",
   "milosmap_admin.section.overview": "Overview",
   "milosmap_admin.section.players": "Players",

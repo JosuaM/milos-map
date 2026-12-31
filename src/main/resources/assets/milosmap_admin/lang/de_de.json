@@ -43,6 +43,7 @@
   "milosmap_admin.log.drawing.loeschen": "Zeichnung gelöscht",
   "milosmap_admin.log.trace.loeschen": "Verlauf gelöscht",
   "milosmap_admin.title": "Verwaltung",
+  "milosmap_admin.search.mine": "Meins",
   "milosmap_admin.search.title": "Suche",
   "milosmap_admin.section.overview": "Übersicht",
   "milosmap_admin.section.players": "Spieler",

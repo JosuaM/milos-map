@@ -1,0 +1,15 @@
+{
+  "milosmap_finder.title": "Finder",
+  "milosmap_finder.hint": "Where is my …",
+  "milosmap_finder.nothing": "Nothing found.",
+  "milosmap_finder.back": "Back",
+  "milosmap_finder.next": "Next",
+  "milosmap_finder.overworld": "Overworld",
+  "milosmap_finder.nether": "Nether",
+  "milosmap_finder.end": "End",
+  "milosmap_finder.message": "Found: %s at %s %s %s (%s)",
+  "milosmap_finder.record": "Finder: remember placed blocks",
+  "milosmap_finder.record.tip": "Only on this PC. Lets you find your blocks, chests and shulkers again.",
+  "milosmap_finder.clear": "Empty finder",
+  "milosmap_finder.clear.tip": "Forgets everything the finder remembered in this world."
+}

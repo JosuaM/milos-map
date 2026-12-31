@@ -27,6 +27,16 @@ public final class StatsSelfTest {
         again.load(counts.save(now));
         require(again.pending().size() == 1 && again.pending().get(0).run().equals("lauf0001"), "survives a restart");
 
+        AreaEvents areas = new AreaEvents();
+        areas.take(com.google.gson.JsonParser.parseString("{\"events\":[{\"id\":\"abcdef12\",\"von\":0,\"bis\":100,\"gebiet\":{\"dimension\":\"overworld\",\"ringe\":[[[0,0],[10,0],[10,10],[0,10]]]}},{\"id\":\"ohne\"}]}").getAsJsonObject());
+        require(areas.at(50, "overworld", 5, 5).equals(List.of("abcdef12")) && areas.at(50, "nether", 5, 5).isEmpty()
+                && areas.at(100, "overworld", 5, 5).isEmpty() && areas.at(50, "overworld", 10, 5).isEmpty(), "area events");
+        Counts inside = new Counts("lauf0003");
+        inside.addIn(now, "abcdef12", "gesetzt", "minecraft:wheat");
+        Counts reread = new Counts("lauf0004");
+        reread.load(inside.save(now));
+        require(reread.pending().get(0).body().toString().contains("\"ev\":{\"abcdef12\":{\"gesetzt\":{\"minecraft:wheat\":1}}}"), "area counts survive");
+
         // Zwischendurch gehen nur fertige Eimer raus.
         Counts half = new Counts("lauf0003");
         half.add(now, "gesetzt", "minecraft:wheat", 1);

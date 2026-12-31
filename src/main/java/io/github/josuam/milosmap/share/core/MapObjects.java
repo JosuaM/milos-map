@@ -45,7 +45,7 @@ public final class MapObjects {
             JsonObject gone = all.remove(id);
             // Ausgeladen oder aufgelöst: die Zeichnungen der Gruppe gehören dann nicht mehr hierher.
             if (gone != null && "board".equals(text(gone, "typ"))) {
-                all.values().removeIf(o -> "drawing".equals(text(o, "typ")) && o.get("daten") instanceof JsonObject data
+                all.values().removeIf(o -> ("drawing".equals(text(o, "typ")) || "area".equals(text(o, "typ"))) && o.get("daten") instanceof JsonObject data
                         && id.equals(text(data, "board")));
             }
         }

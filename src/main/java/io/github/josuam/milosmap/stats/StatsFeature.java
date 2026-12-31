@@ -195,6 +195,7 @@ public final class StatsFeature implements Feature {
         if (due > uploadedBucket) {
             uploadedBucket = due;
             upload(false);
+            areaEvents();
             watch();
             save();
         }
@@ -238,6 +239,7 @@ public final class StatsFeature implements Feature {
                     store(server);
                     if (server.equals("ja")) {
                         upload(true);
+                        areaEvents();
                         watch();
                         remind();
                     } else counts.clear();
@@ -350,6 +352,12 @@ public final class StatsFeature implements Feature {
             if (value > 0) values.addProperty(String.valueOf(type.getRegistry().getKey(stat.getValue())), value);
         }
         return values;
+    }
+
+    /** Welche Events mit Gebiet laufen: damit die Mod weiß, wo sie mitzählen soll. */
+    private void areaEvents() {
+        if (refused) return;
+        task(() -> counter.areas.take(api.get("/events")), this::trouble);
     }
 
     /** Alles Geänderte hochladen, ohne {@code all} nur fertige Eimer. */

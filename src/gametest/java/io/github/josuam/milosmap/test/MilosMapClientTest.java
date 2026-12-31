@@ -398,6 +398,8 @@ public class MilosMapClientTest implements FabricClientGameTest {
         StatsScene.run(ctx);
         EtappeScene.run(ctx);
         WunschScene.run(ctx);
+        FinderScene.run(ctx);
+        GebieteScene.run(ctx);
         Vollstand.hauptteilBestanden = true;
     }
 
@@ -417,11 +419,13 @@ public class MilosMapClientTest implements FabricClientGameTest {
             case "Stats" -> StatsScene::run;
             case "Etappe" -> EtappeScene::run;
             case "Wunsch" -> WunschScene::run;
+            case "Finder" -> FinderScene::run;
+            case "Gebiete" -> GebieteScene::run;
             case "Spawnlicht" -> SpawnlichtScene::run;
             case "Gebietsrahmen" -> GebietsrahmenScene::run;
             case "Bedienung" -> BedienungsFehlerScene::run;
             case "Teilen" -> ctx -> {}; // läuft in ShareClientTest
-            default -> throw new AssertionError("Unbekannte Szene " + name + ": Geruest, Wegpunkt, Meldung, Minimap, Radar, Raum, Extras, Stats, Etappe, Wunsch, Teilen");
+            default -> throw new AssertionError("Unbekannte Szene " + name + ": Geruest, Wegpunkt, Meldung, Minimap, Radar, Raum, Extras, Stats, Etappe, Wunsch, Finder, Gebiete, Teilen");
         };
     }
 

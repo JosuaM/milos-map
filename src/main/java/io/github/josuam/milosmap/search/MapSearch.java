@@ -4,6 +4,7 @@ import io.github.josuam.milosmap.Keep;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import io.github.josuam.milosmap.feature.Cached;
+import io.github.josuam.milosmap.finder.FinderFeature;
 import io.github.josuam.milosmap.MapBridge;
 import io.github.josuam.milosmap.mapscreen.BiomeLayer;
 import io.github.josuam.milosmap.biome.Biomes;
@@ -48,7 +49,7 @@ public final class MapSearch {
     public static final int LEFT = 6, BOTTOM = 6, WIDTH = 150, BOX = 20, LIST = 230;
     /** Darüber steht die Ebenenwahl. */
     private static final int TOP = 30;
-    private static final int ROW = 20, PLAYERS = 6, PLACES = 6, BIOMES = 4;
+    private static final int ROW = 20, PLAYERS = 6, PLACES = 6, BIOMES = 4, MINE = 4;
     private static final long SETTLE_MS = 400;
     private static final String T = "milosmap_admin.search.";
     private static final String BASE_SET = "S26";
@@ -101,6 +102,7 @@ public final class MapSearch {
     private boolean loading, looking;
     /** Die Zeilen, wie sie gerade dastehen: Zeichnen und Klicken fragen dieselben, neu gerechnet wird nicht in jedem Bild. */
     private List<Line> lines = List.of();
+    private List<FinderFeature.Hit> mine = List.of();
     private String linesFor = "";
     private long linesAt;
 
@@ -333,17 +335,27 @@ public final class MapSearch {
         return box != null && shown && !query.isBlank();
     }
 
+    /** Selbst Hingestelltes aus dem Finder, das zum Suchwort passt. */
+    private List<Place> mine() {
+        mine = FinderFeature.hits(query, MINE);
+        return mine.stream().map(hit -> {
+            String dimension = Points.dimensionOf(hit.layer());
+            return new Place(hit.title(), "search", Map.of(dimension == null ? hit.layer() : dimension, new Points.Pos(hit.x(), null, hit.z())));
+        }).toList();
+    }
+
     /** Die Zeilen der Liste, höchstens so viele, wie zwischen Ebenenwahl und Suchfeld passen; von jeder Art bleibt etwas stehen. */
     private List<Line> lines() {
         long now = System.currentTimeMillis();
         if (query.equals(linesFor) && now - linesAt < 100) return lines;
         List<Row> players = players();
-        List<Place> places = places(), found = biomes();
+        List<Place> places = places(), found = biomes(), own = mine();
         boolean unknown = unknownName();
-        int[] count = {Math.min(PLAYERS, players.size()), Math.min(PLACES, places.size()), Math.min(BIOMES, found.size())};
+        int[] count = {Math.min(PLAYERS, players.size()), Math.min(PLACES, places.size()), Math.min(BIOMES, found.size()), own.size()};
         int most = Math.max(1, (edge() - BOX - 7 - TOP) / ROW);
         while (rows(count, unknown) > most) {
-            int longest = count[0] >= count[1] && count[0] >= count[2] ? 0 : count[1] >= count[2] ? 1 : 2;
+            int longest = 0;
+            for (int i = 1; i < count.length; i++) if (count[i] > count[longest]) longest = i;
             if (count[longest] <= 1) break;
             count[longest]--;
         }
@@ -353,6 +365,8 @@ public final class MapSearch {
         for (Place place : places.subList(0, count[1])) list.add(new Line(Kind.PLACE, "", null, place));
         if (count[2] > 0) list.add(new Line(Kind.HEADING, "biomes", null, null));
         for (Place place : found.subList(0, count[2])) list.add(new Line(Kind.PLACE, "", null, place));
+        if (count[3] > 0) list.add(new Line(Kind.HEADING, "mine", null, null));
+        for (Place place : own.subList(0, count[3])) list.add(new Line(Kind.PLACE, "", null, place));
         if (count[0] > 0) list.add(new Line(Kind.HEADING, "players", null, null));
         for (Row row : players.subList(0, count[0])) list.add(new Line(Kind.PLAYER, "", row, null));
         if (unknown) list.add(new Line(Kind.UNKNOWN, "", null, null));
@@ -472,7 +486,10 @@ public final class MapSearch {
                 else choose(line.player());
             }
             case UNKNOWN -> lookup();
-            default -> jump(line.place());
+            default -> {
+                jump(line.place());
+                point(line.place());
+            }
         }
         return true;
     }
@@ -482,8 +499,19 @@ public final class MapSearch {
         List<Row> players = players();
         if (!players.isEmpty()) choose(players.get(0));
         else if (!places().isEmpty()) jump(places().get(0));
+        else if (!mine().isEmpty()) {
+            Place first = mine().get(0);
+            jump(first);
+            point(first);
+        }
         else if (!biomes().isEmpty()) jump(biomes().get(0));
         else if (unknownName()) lookup();
+    }
+
+    /** Ein Treffer aus dem Finder wird auf der Karte markiert. */
+    private void point(Place place) {
+        if (!place.symbol().equals("search")) return;
+        mine.stream().filter(hit -> hit.title().equals(place.title())).findFirst().ifPresent(FinderFeature::point);
     }
 
     /** Der erste Klick auf einen Online-Spieler springt zu ihm; der zweite auf denselben öffnet seine Seite. */

@@ -22,6 +22,8 @@ public final class Counts {
     private static final class Bucket {
         final Map<String, Map<String, Integer>> things = new TreeMap<>();
         int time, active, xp, version, sent;
+        /** Je Gebiets-Event: was darin gesetzt oder abgebaut wurde. */
+        final Map<String, Map<String, Map<String, Integer>>> events = new TreeMap<>();
     }
 
     /** Je Spielstart ({@code lauf}) und Eimer; so überschreibt ein neuer Start nie, was ein früherer gezählt hat. */
@@ -41,6 +43,11 @@ public final class Counts {
     /** {@code kind}: abgebaut, gesetzt, benutzt, erlegt oder weg (dann in cm). */
     public synchronized void add(long now, String kind, String id, int n) {
         if (n > 0) bucket(now).things.computeIfAbsent(kind, k -> new TreeMap<>()).merge(id, n, Integer::sum);
+    }
+
+    /** Dasselbe wie {@link #add}, zusätzlich für ein Event mit Gebiet, in dem der Block liegt. */
+    public synchronized void addIn(long now, String event, String kind, String id) {
+        bucket(now).events.computeIfAbsent(event, e -> new TreeMap<>()).computeIfAbsent(kind, k -> new TreeMap<>()).merge(id, 1, Integer::sum);
     }
 
     public synchronized void time(long now, int seconds, boolean active) {
@@ -123,6 +130,19 @@ public final class Counts {
             ids.forEach(things::addProperty);
             o.add(kind, things);
         });
+        if (!bucket.events.isEmpty()) {
+            JsonObject events = new JsonObject();
+            bucket.events.forEach((event, kinds) -> {
+                JsonObject one = new JsonObject();
+                kinds.forEach((kind, ids) -> {
+                    JsonObject things = new JsonObject();
+                    ids.forEach(things::addProperty);
+                    one.add(kind, things);
+                });
+                events.add(event, one);
+            });
+            o.add("ev", events);
+        }
         if (bucket.time > 0) o.addProperty("zeit", bucket.time);
         if (bucket.active > 0) o.addProperty("aktiv", bucket.active);
         if (bucket.xp > 0) o.addProperty("xp", bucket.xp);
@@ -149,6 +169,13 @@ public final class Counts {
                     Map<String, Integer> ids = new TreeMap<>();
                     o.getAsJsonObject(kind).entrySet().forEach(e -> ids.put(e.getKey(), e.getValue().getAsInt()));
                     bucket.things.put(kind, ids);
+                }
+                if (o.has("ev")) for (var event : o.getAsJsonObject("ev").entrySet()) {
+                    for (var kind : event.getValue().getAsJsonObject().entrySet()) {
+                        Map<String, Integer> ids = new TreeMap<>();
+                        kind.getValue().getAsJsonObject().entrySet().forEach(e -> ids.put(e.getKey(), e.getValue().getAsInt()));
+                        bucket.events.computeIfAbsent(event.getKey(), e -> new TreeMap<>()).put(kind.getKey(), ids);
+                    }
                 }
                 bucket.time = o.has("zeit") ? o.get("zeit").getAsInt() : 0;
                 bucket.active = o.has("aktiv") ? o.get("aktiv").getAsInt() : 0;

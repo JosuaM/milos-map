@@ -71,6 +71,8 @@ final class Counter {
         }
     }
 
+    final AreaEvents areas = new AreaEvents();
+
     Counter(Counts counts, BooleanSupplier wanted, LongSupplier clock) {
         this.clock = clock;
         this.counts = counts;
@@ -115,7 +117,11 @@ final class Counter {
 
     private void count(Check c) {
         long now = clock.getAsLong();
-        counts.add(now, c.placed ? "gesetzt" : "abgebaut", id(c.block), 1);
+        String kind = c.placed ? "gesetzt" : "abgebaut";
+        counts.add(now, kind, id(c.block), 1);
+        String path = c.level.dimension().identifier().getPath();
+        String dimension = path.equals("the_nether") ? "nether" : path.equals("the_end") ? "end" : path;
+        for (String event : areas.at(now, dimension, c.pos.getX(), c.pos.getZ())) counts.addIn(now, event, kind, id(c.block));
         if (c.with != null) counts.add(now, "benutzt", id(c.with), 1);
     }
 

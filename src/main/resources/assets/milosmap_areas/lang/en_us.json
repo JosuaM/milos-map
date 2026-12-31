@@ -1,0 +1,22 @@
+{
+  "milosmap_areas.settings": "Name, colour, visibility",
+  "milosmap_areas.title": "Area",
+  "milosmap_areas.tool": "Area",
+  "milosmap_areas.help": "Click = corner. First corner or Enter = done. Click inside an area = edit.",
+  "milosmap_areas.new": "Area %s",
+  "milosmap_areas.shown": "Show areas",
+  "milosmap_areas.name": "Name",
+  "milosmap_areas.save": "Save name",
+  "milosmap_areas.local": "Only me",
+  "milosmap_areas.all": "Everyone",
+  "milosmap_areas.assign_name": "Player name",
+  "milosmap_areas.assign": "Assign",
+  "milosmap_areas.owner": "Belongs to %s",
+  "milosmap_areas.yours": "Yours: you may move the corners.",
+  "milosmap_areas.delete": "Delete area",
+  "milosmap_areas.wand": "Magic wand: one click marks the area",
+  "milosmap_areas.wand.level0": "Level 1: exactly the same block",
+  "milosmap_areas.wand.level1": "Level 2: similar blocks",
+  "milosmap_areas.wand.level2": "Level 3: all land up to the water",
+  "milosmap_areas.wand.none": "The wand finds no area here (water, empty or too large)."
+}
