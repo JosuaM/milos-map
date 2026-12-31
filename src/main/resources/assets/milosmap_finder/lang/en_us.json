@@ -1,15 +1,23 @@
 {
-  "milosmap_finder.title": "Finder",
+  "milosmap_finder.title": "Item finder",
   "milosmap_finder.hint": "Where is my …",
   "milosmap_finder.nothing": "Nothing found.",
-  "milosmap_finder.back": "Back",
-  "milosmap_finder.next": "Next",
+  "milosmap_finder.recent": "Recent",
+  "milosmap_finder.history": "History",
+  "milosmap_finder.unseen": "Not looked inside yet",
+  "milosmap_finder.empty": "Empty",
+  "milosmap_finder.copied": "Copied",
+  "milosmap_finder.carried": "with %s",
   "milosmap_finder.overworld": "Overworld",
   "milosmap_finder.nether": "Nether",
   "milosmap_finder.end": "End",
   "milosmap_finder.message": "Found: %s at %s %s %s (%s)",
   "milosmap_finder.record": "Finder: remember placed blocks",
-  "milosmap_finder.record.tip": "Only on this PC. Lets you find your blocks, chests and shulkers again.",
+  "milosmap_finder.record.tip": "On this PC. Lets you find your blocks, chests and shulkers again.",
+  "milosmap_finder.share": "Share containers",
+  "milosmap_finder.share.tip": "Via the map server: your containers and things with a name of their own.",
+  "milosmap_finder.consent": "Share containers?",
   "milosmap_finder.clear": "Empty finder",
-  "milosmap_finder.clear.tip": "Forgets everything the finder remembered in this world."
+  "milosmap_finder.clear.tip": "Forgets everything the finder remembered in this world.",
+  "milosmap_finder.rules.tracking": "sharing containers"
 }

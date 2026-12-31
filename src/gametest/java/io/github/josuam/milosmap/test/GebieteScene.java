@@ -5,7 +5,6 @@ import com.google.gson.JsonObject;
 import com.mojang.blaze3d.platform.InputConstants;
 import io.github.josuam.milosmap.MilosMapClient;
 import io.github.josuam.milosmap.Settings;
-import io.github.josuam.milosmap.drawing.DrawingFeature;
 import io.github.josuam.milosmap.drawing.LocalStrokes;
 import io.github.josuam.milosmap.mapscreen.MapScreen;
 import java.util.List;
@@ -44,13 +43,10 @@ final class GebieteScene {
             ctx.setScreen(MapScreen::new);
             ctx.waitTicks(30);
 
-            // Die Zeichenwerkzeuge öffnen, daneben das Gebiet-Werkzeug, darüber der Zauberstab.
-            int[] rail = ctx.computeOnClient(mc -> ((MapScreen) mc.gui.screen()).rail("draw"));
-            click(ctx, rail[0] + 10, rail[1] + 10);
-            int[] tool = ctx.computeOnClient(mc -> DrawingFeature.extraButton((MapScreen) mc.gui.screen()));
-            need(tool != null, "no place for the area tool");
-            click(ctx, tool[0] + 10, tool[1] + 10);
-            click(ctx, tool[0] + 10, tool[1] - 13);
+            // Die Zeichenwerkzeuge öffnen, dann Planen und dort den Zauberstab.
+            Werkzeug.klick(ctx, "draw");
+            Werkzeug.klick(ctx, "planner");
+            Werkzeug.klick(ctx, "wand");
             // Unterhalb der Werkzeugleiste klicken: sie liegt mit dem Zahnrad in der Spalte auf halber Höhe.
             clickBlock(ctx, pos[0] + 10.5, pos[1] + 3.5);
             ctx.waitTicks(60);
@@ -62,12 +58,15 @@ final class GebieteScene {
                     + (pos[0] + 6) + "," + (pos[1] + 5) + "]]]";
             need(ring.equals(square), "wand corners " + ring + ", expected " + square);
 
+            // Nach dem Anlegen steht rechts das Gebiete-Fenster; es läge über der Ecke.
+            ctx.runOnClient(mc -> ((MapScreen) mc.gui.screen()).closePanel());
+            ctx.waitTicks(5);
             // Eine Ecke ziehen (das Gebiet ist nach dem Anlegen gewählt).
             drag(ctx, pos[0] + 15, pos[1] + 5, pos[0] + 20, pos[1] + 9);
             need(ring(saved(ctx).getFirst()).contains("[" + (pos[0] + 20) + "," + (pos[1] + 9) + "]"), "corner not dragged: " + ring(saved(ctx).getFirst()));
 
             // Von Hand: Zauberstab aus, Klick daneben wählt ab, drei Ecken und Enter.
-            click(ctx, tool[0] + 10, tool[1] - 13);
+            Werkzeug.klick(ctx, "area");
             clickBlock(ctx, pos[0] - 4, pos[1] - 12);
             clickBlock(ctx, pos[0] - 24, pos[1] - 12);
             clickBlock(ctx, pos[0] - 4, pos[1] - 12);

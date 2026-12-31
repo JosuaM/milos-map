@@ -74,7 +74,7 @@ final class XaeroPickSelfTest {
         write(root.resolve("mw$4/0_0.zip"), new Patch("minecraft:grass_block", 70, 2, 0, 2, 1));
         write(root.resolve("mw$5/0_0.zip"), new Patch("minecraft:grass_block", 100, 2, 0, 2, 1));
 
-        XaeroPick pick = XaeroPick.of(null, maps, "mw$1", Set.of(), null);
+        XaeroPick pick = XaeroPick.of(null, XaeroDimension.OVERWORLD, maps, "mw$1", Set.of(), null);
         require(pick.takes("mw$1", 0, 0) && pick.takes("mw$1", 90, 90), "the main map counts entirely");
         require(!pick.takes("mw$2", 0, 0) && !pick.takes("mw$2", 2, 0) && !pick.takes("mw$2", 2, 1), "a map that contradicts is left out, also next to it");
         require(!pick.takes("mw$2", 3, 3), "a lone chunk of an unreliable map is left out");

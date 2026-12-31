@@ -56,10 +56,12 @@ final class FinderScene {
             ctx.waitTicks(20);
             need(ctx.computeOnClient(mc -> FinderFeature.at(mc.level, box).content().equals(Map.of("diamond", 5))), "content after opening");
 
+            ctx.runOnClient(mc -> FinderFeature.show(true));
             ctx.setScreen(() -> new MapScreen("finder"));
             ctx.waitTicks(60);
-            ctx.takeScreenshot("finder-reiter");
+            ctx.takeScreenshot("finder-fenster");
             ctx.setScreen(() -> null);
+            ctx.runOnClient(mc -> FinderFeature.show(false));
 
             server.runCommand("gamemode creative @a");
             ctx.waitTicks(10);

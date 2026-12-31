@@ -1,76 +1,132 @@
 package io.github.josuam.milosmap;
 
+import java.util.ArrayList;
 import java.util.List;
 import io.github.josuam.milosmap.mapscreen.Icons;
+import io.github.josuam.milosmap.core.HudLayout;
+import io.github.josuam.milosmap.core.Notices;
 import io.github.josuam.milosmap.feature.Features;
 import io.github.josuam.milosmap.minimap.MinimapRenderer;
+import io.github.josuam.milosmap.minimap.VoiceHeads;
 import io.github.josuam.milosmap.share.core.NetStats;
+import io.github.josuam.milosmap.tasks.TaskFeature;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.network.chat.Component;
+import net.minecraft.util.FormattedCharSequence;
 
 /**
- * What stands on the screen while you play, only when you asked for it: the progress of an image or import you started, the
- * gap display of your goal area and the network display.
+ * What stands on the screen while you play: top left everything that is going on (short notices, the progress of an image,
+ * import or upload, the gap display of your goal area), and the network display.
  */
-final class Hud {
-    private static boolean wasRendering;
-    private static long finished;
+public final class Hud {
+    private static final Notices<Component> NOTICES = new Notices<>(4);
+    /** So breit wird eine Meldung höchstens, dann geht sie in der nächsten Zeile weiter. */
+    private static final int WIDEST = 260;
+
+    /** Ein Stück des Blocks oben links: wie groß es ist und wie es an seine Stelle gezeichnet wird. */
+    private record Part(int width, int height, Painter painter) {}
+
+    private interface Painter {
+        void draw(GuiGraphicsExtractor g, int x, int y);
+    }
 
     private Hud() {}
+
+    /**
+     * Etwas Laufendes oder Erledigtes („gestartet“, „fertig“): kurz oben links statt im Chat, ohne „Milo’s Map:“ davor. Fehler
+     * und echte Nachrichten gehören weiter in den Chat. Von jedem Faden aus. Sind die Hinweiszeilen abgeschaltet, steht es
+     * doch im Chat: sonst ginge es verloren.
+     */
+    public static void notice(Component text) {
+        Minecraft.getInstance().execute(() -> {
+            if (!Settings.hud) MilosMapClient.chat(MilosMapClient.prefixed(text));
+            // Längeres bleibt länger stehen.
+            else NOTICES.add(text, Math.max(8000, Math.min(20_000, text.getString().length() * 90L)));
+        });
+    }
 
     static void draw(GuiGraphicsExtractor g) {
         Minecraft mc = Minecraft.getInstance();
         // Beim Tippen im Chat bleibt alles stehen (die Minimap soll dabei nicht verschwinden).
-        if (!Settings.enabled || mc.player == null || mc.gui.screen() != null && !(mc.gui.screen() instanceof ChatScreen)) return;
-        Features.each(feature -> feature.hud(g));
-        if (Settings.network) network(g, mc.font, g.guiWidth());
-        Font font = mc.font;
-        int y = 4;
-        // Sitzt die Minimap oben links (von Haus aus), beginnen die Zeilen darunter statt darauf.
-        int[] map = MinimapRenderer.covered(g.guiWidth(), g.guiHeight());
-        if (map != null && map[0] < 40 && map[1] < 40) y = map[1] + map[3] + 4;
-        if (!Settings.hud || MilosMapClient.store() == null) {
-            if (Settings.messung) messung(g, font, y);
-            return;
-        }
-        long now = System.currentTimeMillis();
-        boolean rendering = MilosMapClient.rendering;
-        if (wasRendering && !rendering) finished = now;
-        wasRendering = rendering;
-        if (rendering || now - finished < 8000) {
-            Component text = MilosMapClient.renderLine();
-            if (!text.getString().isEmpty()) {
-                int color = rendering ? 0xFFFFD060 : MilosMapClient.renderFailed ? 0xFFFF9090 : 0xFFB0E0B0;
-                g.fill(2, y - 1, 6 + font.width(text), y + 9, 0x90101820);
-                g.text(font, text, 4, y, color);
-                y += 13;
+        if (mc.player == null || mc.gui.screen() != null && !(mc.gui.screen() instanceof ChatScreen)) return;
+        // Erst sammeln, was oben links steht: Die Minimap weicht ihm schon in diesem Bild aus.
+        List<Part> parts = parts(mc.font, Math.min(WIDEST, g.guiWidth() - 40));
+        HudLayout.Heads heads = VoiceHeads.now(g.guiWidth(), g.guiHeight());
+        HudLayout.Box list = TaskFeature.pinnedBox();
+        HudLayout.Box block = null;
+        if (!parts.isEmpty()) {
+            int width = 0, height = 0;
+            for (Part part : parts) {
+                width = Math.max(width, part.width());
+                height += part.height();
             }
+            block = HudLayout.notices(width, height, heads, list, g.guiWidth());
         }
-        Component target = Guide.compactLine();
-        if (target != null) {
-            // Nur ein schlanker dunkler Hinweis: Zielsymbol, Richtung und Entfernung ohne große HUD-Fläche.
-            int w = font.width(target);
-            g.fill(2, y - 1, 22 + w, y + 13, 0xB0101820);
-            Icons.draw(g, "target", 5, y + 1);
-            g.text(font, target, 20, y + 2, 0xFFFFF080);
-            y += 15;
+        MinimapRenderer.avoid(heads, block, list);
+        // Ausgeschaltet bleibt nur die Meldung darüber.
+        if (Settings.enabled) {
+            Features.each(feature -> feature.hud(g));
+            if (Settings.network) network(g, mc.font, g.guiWidth());
         }
-        if (Settings.messung) messung(g, font, y);
+        if (block == null) return;
+        int y = block.y();
+        for (Part part : parts) {
+            part.painter().draw(g, block.x(), y);
+            y += part.height();
+        }
+    }
+
+    private static List<Part> parts(Font font, int widest) {
+        List<Part> parts = new ArrayList<>();
+        for (Component notice : NOTICES.visible(System.currentTimeMillis())) parts.add(text(font, notice, widest, 0xFFFFFFFF));
+        if (Settings.enabled && Settings.hud && MilosMapClient.store() != null) {
+            // Bild, Import und Hochladen: solange etwas läuft, und danach noch kurz das Ergebnis.
+            Component line = MilosMapClient.renderLine();
+            if (!line.getString().isEmpty()) {
+                int color = MilosMapClient.rendering ? 0xFFFFD060 : MilosMapClient.renderFailed ? 0xFFFF9090 : 0xFFB0E0B0;
+                parts.add(text(font, line, widest, color));
+            }
+            Component target = Guide.compactLine();
+            if (target != null) parts.add(target(font, target));
+        }
+        if (Settings.enabled && Settings.messung) parts.add(messung(font));
+        return parts;
+    }
+
+    private static Part text(Font font, Component words, int widest, int color) {
+        List<FormattedCharSequence> lines = font.split(words, widest);
+        int w = 0;
+        for (FormattedCharSequence line : lines) w = Math.max(w, font.width(line));
+        int width = w + 4, height = lines.size() * 10;
+        return new Part(width, height + 3, (g, x, y) -> {
+            g.fill(x, y, x + width, y + height, 0x90101820);
+            for (int i = 0; i < lines.size(); i++) g.text(font, lines.get(i), x + 2, y + 1 + i * 10, color);
+        });
+    }
+
+    /** Nur ein schlanker dunkler Hinweis: Zielsymbol, Richtung und Entfernung ohne große HUD-Fläche. */
+    private static Part target(Font font, Component words) {
+        int width = font.width(words) + 20;
+        return new Part(width, 15, (g, x, y) -> {
+            g.fill(x, y, x + width, y + 14, 0xB0101820);
+            Icons.draw(g, "target", x + 3, y + 2);
+            g.text(font, words, x + 18, y + 3, 0xFFFFF080);
+        });
     }
 
     /** The measuring values of the map speed, one small line each, below everything else at the top left. */
-    private static void messung(GuiGraphicsExtractor g, Font font, int y) {
+    private static Part messung(Font font) {
         List<String> lines = Messung.zeilen();
         int w = 0;
         for (String line : lines) w = Math.max(w, font.width(line));
-        g.fill(2, y - 1, 6 + w, y + lines.size() * 10 - 1, 0x90101820);
-        for (String line : lines) {
-            g.text(font, line, 4, y, 0xFFC0D8E8);
-            y += 10;
-        }
+        int width = w + 4, height = lines.size() * 10;
+        return new Part(width, height, (g, x, y) -> {
+            g.fill(x, y, x + width, y + height, 0x90101820);
+            for (int i = 0; i < lines.size(); i++) g.text(font, lines.get(i), x + 2, y + 1 + i * 10, 0xFFC0D8E8);
+        });
     }
 
     /** Sent (green, upwards) and received (blue, downwards) over the last minutes, two seconds per column, at the top right. */

@@ -1,5 +1,6 @@
 package io.github.josuam.milosmap.photos;
 
+import io.github.josuam.milosmap.Hud;
 import static io.github.josuam.milosmap.mapscreen.SidePanel.GAP;
 import static io.github.josuam.milosmap.mapscreen.SidePanel.PAD;
 import static io.github.josuam.milosmap.mapscreen.SidePanel.ROW;
@@ -215,7 +216,7 @@ public final class PhotoFeature implements Feature {
         if (photo == null || what.equals("no")) return 1;
         keep(photo);
         if (what.equals("share")) share(photo);
-        else say(Component.translatable(T + "added"));
+        else Hud.notice(Component.translatable(T + "added"));
         return 1;
     }
 
@@ -637,7 +638,7 @@ public final class PhotoFeature implements Feature {
                 && !Members.locked(photo.dimension(), photo.x(), photo.z());
         if (!server) {
             keep(photo.withMarker(target.key()));
-            say(Component.translatable(T + "attached", target.name()));
+            Hud.notice(Component.translatable(T + "attached", target.name()));
             return;
         }
         PhotoUpload.upload(Path.of(photo.file()), blob -> {
@@ -650,7 +651,7 @@ public final class PhotoFeature implements Feature {
             JsonObject request = Requests.request("aendern", "waypoint", object), data = new JsonObject();
             data.add("bilder", pictures);
             request.add("daten", data);
-            Requests.send(request, answer -> say(Component.translatable(T + "attached", target.name())), PhotoFeature::problem);
+            Requests.send(request, answer -> Hud.notice(Component.translatable(T + "attached", target.name())), PhotoFeature::problem);
         }, PhotoFeature::problem);
     }
 

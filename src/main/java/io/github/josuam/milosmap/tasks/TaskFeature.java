@@ -1,7 +1,9 @@
 package io.github.josuam.milosmap.tasks;
 
+import io.github.josuam.milosmap.Hud;
 import io.github.josuam.milosmap.waypoints.Symbols;
 import io.github.josuam.milosmap.Keep;
+import io.github.josuam.milosmap.core.HudLayout;
 import com.google.gson.JsonParseException;
 import com.google.gson.Gson;
 import java.util.function.Consumer;
@@ -263,7 +265,7 @@ public final class TaskFeature implements Feature {
         if (++ticks % 20 != 0 || Members.role() == null || !Members.objects().complete()) return;
         Tasks.Event event = running();
         if (event != null && announced.add(event.id())) {
-            say(Component.translatable(T + "event.running", event.name()), ChatFormatting.GOLD);
+            Hud.notice(Component.translatable(T + "event.running", event.name()).withStyle(ChatFormatting.GOLD));
         }
         if (!loaded) {
             for (JsonObject o : Members.objects().of("death")) seenDeaths.add(o.get("id").getAsString());
@@ -346,7 +348,7 @@ public final class TaskFeature implements Feature {
             JsonObject data = new JsonObject();
             data.addProperty("zustand", "beendet");
             request.add("daten", data);
-            Requests.send(request, answer -> say(Component.translatable(T + "event.stopped", one.name()), ChatFormatting.YELLOW),
+            Requests.send(request, answer -> Hud.notice(Component.translatable(T + "event.stopped", one.name()).withStyle(ChatFormatting.YELLOW)),
                     problem -> say(problem, ChatFormatting.RED));
         }
     }
@@ -513,10 +515,16 @@ public final class TaskFeature implements Feature {
 
     @Override
     public void hud(GuiGraphicsExtractor g) {
+        HudLayout.Box box = pinnedBox();
+        if (box != null) drawPinned(g, box.x(), box.y(), false);
+    }
+
+    /** Wo die angepinnte Liste jetzt im Spiel steht; {@code null}: nicht zu sehen. Minimap und Meldungen weichen ihr aus. */
+    public static HudLayout.Box pinnedBox() {
         Minecraft mc = Minecraft.getInstance();
         String side = pinned();
         if (side.equals("off") || Members.role() == null || mc.gui.screen() != null && !(mc.gui.screen() instanceof ChatScreen)
-                || open().isEmpty()) return;
+                || open().isEmpty()) return null;
         int height = pinnedHeight();
         int screenWidth = mc.getWindow().getGuiScaledWidth(), screenHeight = mc.getWindow().getGuiScaledHeight();
         int x = switch (side) {
@@ -525,7 +533,7 @@ public final class TaskFeature implements Feature {
             default -> (int) Math.round(share("tasksPinX") * (screenWidth - PINNED_WIDTH));
         };
         int y = side.equals("free") ? (int) Math.round(share("tasksPinY") * (screenHeight - height)) : (screenHeight - height) / 2;
-        drawPinned(g, x, y, false);
+        return new HudLayout.Box(x, y, PINNED_WIDTH, height);
     }
 
     private static List<Tasks.Task> open() {

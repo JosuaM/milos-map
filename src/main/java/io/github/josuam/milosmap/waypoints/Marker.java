@@ -1,6 +1,9 @@
 package io.github.josuam.milosmap.waypoints;
 
+import io.github.josuam.milosmap.core.MemberList;
 import io.github.josuam.milosmap.mapimage.Quads;
+import io.github.josuam.milosmap.people.People;
+import io.github.josuam.milosmap.people.Person;
 import java.util.List;
 import java.util.Locale;
 import java.util.regex.Pattern;
@@ -100,6 +103,17 @@ public final class Marker {
             Symbols.draw(g, icon, x - size / 2, y - size / 2, size);
         } else {
             dot(g, x, y, radius, color, rim);
+        }
+    }
+
+    /** Die Mitglieder an einem Punkt, je eine Zeile mit Kopf links vom Namen, mittig ab der Höhe {@code top}. */
+    static void people(GuiGraphicsExtractor g, Font font, int x, int top, List<MemberList.Member> members) {
+        if (members.isEmpty()) return;
+        int w = members.stream().mapToInt(m -> font.width(m.name())).max().orElse(0) + 21;
+        g.fill(x - w / 2, top, x - w / 2 + w, top + members.size() * 13 + 2, 0xA0101418);
+        for (int i = 0; i < members.size(); i++) {
+            MemberList.Member member = members.get(i);
+            People.draw(g, font, new Person(member.id(), member.name()), x - w / 2 + 3, top + 2 + i * 13);
         }
     }
 

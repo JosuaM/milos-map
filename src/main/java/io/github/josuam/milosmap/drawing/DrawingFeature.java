@@ -1,5 +1,6 @@
 package io.github.josuam.milosmap.drawing;
 
+import io.github.josuam.milosmap.Hud;
 import io.github.josuam.milosmap.core.MapStore;
 import java.nio.file.Path;
 import java.io.IOException;
@@ -11,7 +12,6 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.mojang.blaze3d.platform.InputConstants;
-import io.github.josuam.milosmap.mapscreen.GuiStyle;
 import io.github.josuam.milosmap.MilosMapClient;
 import io.github.josuam.milosmap.mapimage.Quads;
 import io.github.josuam.milosmap.Settings;
@@ -23,7 +23,6 @@ import io.github.josuam.milosmap.waypoints.Points;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
-import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
 import net.minecraft.client.Minecraft;
@@ -33,30 +32,28 @@ import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
 
 /**
- * Zeichnen auf der Karte (sichtbar nur, wenn die Werkzeuge offen sind oder das Auge an ist): freie Striche, Linien und Rechtecke in Farben, für alle mit derselben Karte. Der Knopf steht in der
- * Spalte rechts, die Werkzeuge klappen nach links aus; ein Strich wächst schon während des Ziehens bei allen ({@link Live}). Löschen: eigene, das Team alle.
- * Radiertes lässt sich zurückholen: Erst wenn die Werkzeuge weggelegt werden (oder nach {@value #UNDO_MS} ms), erfährt es der Kartenserver.
+ * Malen und Planen auf der Karte: Der Malen-Knopf in der Spalte rechts wird zu „Zurück“, die Werkzeuge stehen darüber
+ * ({@link ToolRail}). Malen sind freie Striche und Linien, für alle mit derselben Karte; ein Strich wächst schon während des
+ * Ziehens bei allen ({@link Live}). Löschen: eigene, das Team alle. Was die Planen-Werkzeuge tun, steht bei den Gebieten;
+ * hier liegt nur, welches gewählt ist. Modus, Werkzeug und Farben bleiben über Schließen und Neustart.
  *
  * <p>Gezeichnet wird bei allen, in einer Gruppe oder nur bei mir ({@link LocalStrokes}, geht auch ohne Verbindung). Jeder
  * Strich liegt sofort auf der Platte, bis der Kartenserver ihn bestätigt; so geht nichts verloren.
  */
 public final class DrawingFeature implements Feature {
-    private enum Tool { NONE, PEN, LINE, RECT, ERASER }
-
     /** Ein fertiger Strich: Blöcke {x, z}. */
     record Stroke(String id, String form, int color, int width, List<int[]> points, JsonObject object) {}
 
-    private static final String SHOWN = "drawingShown", COLOR = "drawingColor", TOOL = "drawingTool";
-    private static final String[] COLORS = {"#ff5555", "#ffaa00", "#ffff55", "#55ff55", "#55ffff", "#5599ff", "#ff55ff", "#ffffff"};
-    private static final int BUTTON = 20, STEP = 22, MOST_POINTS = 600, REACH = 6;
-    /** Die Strichdicken in Bildschirmpunkten der Spieloberfläche, in Mod und Webseite gleich gezählt. */
-    private static final int[] WIDTHS = {2, 4, 6};
-    private static final String WIDTH = "drawingWidth", BOARD = "drawingBoard", EVERY = "drawingAllGroups";
+    private static final String SHOWN = "drawingShown";
+    private static final int MOST_POINTS = 600, REACH = 6;
+    /** Die Strichdicke in Bildschirmpunkten der Spieloberfläche, in Mod und Webseite gleich gezählt. */
+    private static final int WIDTH = 2;
+    private static final String BOARD = "drawingBoard", EVERY = "drawingAllGroups";
     /** „Nur ich“. */
     static final String LOCAL = "lokal";
     /** So heißt die Zusatzfunktion des Kartenservers für Gruppen. */
     static final String GROUPS = "gruppen";
-    /** So lange nach dem letzten Radieren gilt „Rückgängig“. */
+    /** So lange nach dem letzten Radieren lässt sich Gelöschtes zurückholen. */
     private static final long UNDO_MS = 30_000;
     /** So oft wird ein Strich beim Ziehen gesichert. */
     private static final long SAVE_MS = 1000;
@@ -71,7 +68,9 @@ public final class DrawingFeature implements Feature {
         String form, id;
         int rev, sent;
         boolean busy, failed, finishing;
-        int color, width;
+        String color;
+        /** Für „Rückgängig“. */
+        Made made;
         /** Die Sicherung in der eigenen Ablage. */
         String kept;
         long at;
@@ -87,15 +86,13 @@ public final class DrawingFeature implements Feature {
 
     private static DrawingFeature self;
 
+    private final Toolbar toolbar = new Toolbar(this);
+
     public DrawingFeature() {
         self = this;
     }
 
-    private boolean open, palette;
-    private Tool tool = Tool.NONE;
-    private int color = saved(COLOR, COLORS.length);
     private static boolean closeWanted, reopenWanted;
-    private int width = saved(WIDTH, WIDTHS.length);
     /** Der Strich, der gerade gezogen wird, in der eigenen Ablage. */
     private String wip;
     private long wipAt;
@@ -122,43 +119,36 @@ public final class DrawingFeature implements Feature {
     private final Set<String> deleting = new HashSet<>();
     /** Was ein Zug mit dem Radierer genommen hat: eigene Ablage-Einträge und Striche beim Server, die noch niemand gelöscht hat. */
     private record Erased(List<JsonObject> local, List<Stroke> server) {}
-    private final List<Erased> erased = new ArrayList<>();
     /** Der laufende Zug, {@code null}: Er hat noch nichts genommen. */
     private Erased erasingNow;
-    private long erasedAt;
 
-    private static int saved(String key, int most) {
-        try {
-            return Math.max(0, Math.min(most - 1, Integer.parseInt(Settings.option(key, "0"))));
-        } catch (NumberFormatException e) {
-            return 0;
+    /** Ein gerade gemalter Strich, solange „Rückgängig“ ihn wegnehmen kann. */
+    private final class Made {
+        private String kept, id;
+        private boolean unwanted;
+        private Stroke waiting;
+
+        void remove() {
+            unwanted = true;
+            if (waiting != null) pending.remove(waiting);
+            dropOwn(kept);
+            if (id != null) delete(id, null);
         }
-    }
-
-    /** Der freie Platz neben den Werkzeugen (für das Gebiet-Werkzeug), {@code null}, solange sie zu sind. */
-    public static int[] extraButton(MapView view) {
-        return self != null && self.open ? place(view, self.buttons()) : null;
     }
 
     /** Ob Malen oder Planen offen ist und die Spalte rechts übernimmt: Deren übrige Knöpfe weichen dann. */
     public static boolean takesRail() {
-        return false;
+        return self != null && self.toolbar.open() && Settings.enabled && MilosMapClient.store() != null;
     }
 
-    public static boolean toolChosen() {
-        return self != null && self.tool != Tool.NONE;
+    /** Der Umschalter zu Planen (der Spieltest „Gebiete“ fragt danach). */
+    public static int[] extraButton(MapView view) {
+        return Toolbar.button(view, "planner");
     }
 
-    /** Die Werkzeuge bleiben offen, keines ist gewählt. */
-    public static void noTool() {
-        if (self == null) return;
-        self.tool = Tool.NONE;
-        self.palette = false;
-    }
-
-    /** Die gewählte Zeichenfarbe als {@code #rrggbb}. */
+    /** Die Farbe für ein neues Gebiet, das außerhalb der Werkzeuge entsteht (Entwurf abschließen), als {@code #rrggbb}. */
     public static String chosenColor() {
-        return COLORS[saved(COLOR, COLORS.length)];
+        return Toolbar.areaColor();
     }
 
     /** Schließt die Werkzeuge (ein Fenster der Karte geht auf). */
@@ -168,6 +158,11 @@ public final class DrawingFeature implements Feature {
 
     public static void reopenTools() {
         reopenWanted = true;
+    }
+
+    /** Die Werkzeuge sind gerade neu geöffnet: ein früheres Schließen zählt nicht mehr. */
+    static void keepTools() {
+        closeWanted = false;
     }
 
     private static LocalStrokes local() {
@@ -213,40 +208,48 @@ public final class DrawingFeature implements Feature {
         return board != null && (board.mine(me()) || Members.team()) ? chosen : LOCAL;
     }
 
-    private static boolean hidden() {
+    boolean hidden() {
         return !"on".equals(Settings.option(SHOWN, "off"));
     }
 
-    /** Wer eine neue Karte öffnet, beginnt ohne Werkzeug. */
-    private void look(MapView view) {
+    void toggleHidden() {
+        Settings.setOption(SHOWN, hidden() ? "on" : null);
+    }
+
+    /** Ob es eine Karte gibt, für die etwas gespeichert werden kann. */
+    boolean ready() {
+        return local() != null;
+    }
+
+    /** Vor allem, was die Karte zeigt: Eine neue Karte beginnt mit den Werkzeugen, wie sie zuletzt waren. */
+    void look(MapView view) {
         if (closeWanted) {
             closeWanted = false;
-            stop();
+            toolbar.leave();
         }
         if (view != shownIn) {
-            stop();
+            abort();
             shownIn = view;
-            reopenWanted = false;
+            toolbar.restore();
         }
         if (reopenWanted) {
             reopenWanted = false;
-            startTools();
+            if (toolbar.mode() == Toolbar.Mode.OFF) toolbar.enter(Toolbar.Mode.PAINT);
         }
+        toolbar.usable(view.rail("draw") != null);
     }
 
-    private void startTools() {
-        open = true;
-        Tool last = Tool.values()[saved(TOOL, Tool.values().length)];
-        tool = last == Tool.NONE ? Tool.PEN : last;
-    }
-
-    /** Legt die Werkzeuge weg. Was schon bei den anderen wächst, bleibt und wird geschlossen: offen stünde es dort für immer. */
-    private void stop() {
+    /** Ein angefangener Zug endet. Was schon bei den anderen wächst, bleibt und wird geschlossen: offen stünde es dort für immer. */
+    void abort() {
         if (drawing) release();
-        forget();
-        open = palette = drawing = erasing = false;
-        tool = Tool.NONE;
+        drawing = erasing = false;
+        erasingNow = null;
         current.clear();
+    }
+
+    void undo() {
+        erasingNow = null;
+        Undo.back();
     }
 
     // ----- Die Striche -------------------------------------------------------------------------------------------------------
@@ -316,8 +319,8 @@ public final class DrawingFeature implements Feature {
         JsonObject object = new JsonObject(), data = new JsonObject();
         object.addProperty("dimension", dimension);
         data.addProperty("form", form);
-        data.addProperty("farbe", COLORS[color]);
-        data.addProperty("breite", WIDTHS[width]);
+        data.addProperty("farbe", toolbar.paintColor());
+        data.addProperty("breite", WIDTH);
         data.add("punkte", points(points));
         object.add("daten", data);
         return object;
@@ -407,167 +410,41 @@ public final class DrawingFeature implements Feature {
     @Override
     public void draw(GuiGraphicsExtractor g, MapView view, int mouseX, int mouseY) {
         look(view);
-        if (hidden() && tool == Tool.NONE) return;
+        if (hidden() && toolbar.mode() != Toolbar.Mode.PAINT) return;
         Quads quads = new Quads(g);
         for (Stroke s : strokes(view)) if (visible(view, s.points)) path(quads, view, corners(view, s.form, s.points), s.width, s.color);
-        if (drawing && !current.isEmpty()) path(quads, view, corners(view, form(), blocks()), WIDTHS[width], argb(color));
+        if (drawing && !current.isEmpty()) path(quads, view, corners(view, form(), blocks()), WIDTH, Colors.argb(toolbar.paintColor()));
         quads.draw(g);
     }
 
-    // ----- Die Werkzeuge -----------------------------------------------------------------------------------------------------
-
-    private static int argb(int index) {
-        return 0xFF000000 | Integer.parseInt(COLORS[index].substring(1), 16);
-    }
-
-    private static final String[] NAMES = {"close", "pen", "line", "rect", "eraser", "color", "hide", "width", "board", "undo"};
-
-    /** „Rückgängig“ steht nur da, solange es etwas zurückzuholen gibt. */
-    private int buttons() {
-        return !open ? 1 : erased.isEmpty() ? NAMES.length - 1 : NAMES.length;
-    }
-
-    /** Die linke obere Ecke von Knopf {@code i}: die Spalte rechts, die Werkzeuge links daneben. */
-    private static int[] place(MapView view, int i) {
-        int[] rail = view.rail("draw");
-        return rail == null ? null : new int[] {rail[0] - i * STEP, rail[1]};
-    }
-
-    /** Welcher Knopf unter dem Zeiger liegt, {@code -1} keiner. */
-    private int button(MapView view, double x, double y) {
-        if (local() == null) return -1;
-        for (int i = 0; i < buttons(); i++) {
-            int[] at = place(view, i);
-            if (at != null && x >= at[0] && x < at[0] + BUTTON && y >= at[1] && y < at[1] + BUTTON) return i;
-        }
-        return -1;
-    }
-
-    /** Die Farben stehen über dem Farbknopf, ganz im Bild. */
-    private int[] palette(MapView view) {
-        int[] at = place(view, 5);
-        return at == null ? null : new int[] {Math.min(at[0], view.width() - SidePanel.RAIL - COLORS.length * 16 - 4), at[1] - 18};
-    }
-
-    private int swatch(MapView view, double x, double y) {
-        if (!palette) return -1;
-        int[] at = palette(view);
-        if (at == null || y < at[1] || y >= at[1] + 16 || x < at[0]) return -1;
-        int index = (int) ((x - at[0]) / 16);
-        return index < COLORS.length && (x - at[0]) % 16 < 14 ? index : -1;
-    }
+    // ----- Die Werkzeuge ({@link Toolbar}) -----------------------------------------------------------------------------------
 
     @Override
     public void drawOver(GuiGraphicsExtractor g, MapView view, int mouseX, int mouseY) {
         look(view);
-        if (local() == null) return;
-        int over = button(view, mouseX, mouseY);
-        for (int i = 0; i < buttons(); i++) {
-            int[] at = place(view, i);
-            if (at == null) continue;
-            boolean chosen = open && (i == 0 || i >= 1 && i <= 4 && tool.ordinal() == i);
-            String symbol = i == 0 ? "edit" : switch (i) {
-                case 1 -> "edit";
-                case 2 -> "line";
-                case 3 -> "rect";
-                case 4 -> "eraser";
-                case 5, 7 -> "";
-                case 8 -> board().equals(LOCAL) ? "lock" : board().isEmpty() ? "people" : "account";
-                case 9 -> "undo";
-                default -> hidden() ? "hide" : "view";
-            };
-            if (i == 7) {
-                // Die Strichdicke als Strich in der gewählten Farbe.
-                GuiStyle.button(g, at[0], at[1], BUTTON, BUTTON, over == i, true);
-                g.fill(at[0] + 4, at[1] + 10 - WIDTHS[width] / 2, at[0] + 16, at[1] + 10 - WIDTHS[width] / 2 + WIDTHS[width], argb(color));
-            } else if (symbol.isEmpty()) {
-                GuiStyle.button(g, at[0], at[1], BUTTON, BUTTON, over == i || palette, true);
-                g.fill(at[0] + 5, at[1] + 5, at[0] + 15, at[1] + 15, argb(color));
-            } else GuiStyle.iconButton(g, at[0], at[1], symbol, over == i, chosen);
-        }
-        int[] colours = palette ? palette(view) : null;
-        if (colours != null) {
-            for (int i = 0; i < COLORS.length; i++) {
-                int x = colours[0] + i * 16, y = colours[1] + 1;
-                g.fill(x - 1, y - 1, x + 15, y + 15, i == color ? 0xFFFFFFFF : 0xFF000000);
-                g.fill(x + 1, y + 1, x + 13, y + 13, argb(i));
-            }
-        }
-        if (over >= 0 && !(palette && over == 5)) {
-            String name = over == 0 ? open ? "close" : "start" : over == 6 ? hidden() ? "show" : "hide" : NAMES[over];
-            String words = over == 8 ? boardName() : Component.translatable("milosmap_drawing." + name).getString();
-            // Über der Knopfreihe (und über den Farben), nie darunter oder auf den Nachbarknöpfen.
-            int[] at = place(view, over);
-            GuiStyle.tooltip(g, view.font(), words, at[0] + BUTTON / 2 - view.font().width(words) / 2 - 4, at[1] - (palette ? 36 : 17),
-                    view.width(), view.height());
-        }
+        toolbar.draw(g, view, mouseX, mouseY);
     }
 
-    private static String boardName() {
+    static String boardName() {
         String board = board();
         if (board.equals(LOCAL)) return SidePanel.text("milosmap_drawing.board.local");
         Boards.Board group = board.isEmpty() ? null : group(board);
         return group == null ? SidePanel.text("milosmap_drawing.board.all") : group.name();
     }
 
-    private void press(MapView view, int index) {
-        if (!open) {
-            view.closePanel();
-            closeWanted = false;
-            startTools();
-            return;
-        }
-        boolean was = palette;
-        palette = false;
-        switch (index) {
-            case 0 -> {
-                open = false;
-                tool = Tool.NONE;
-            }
-            case 1 -> tool = Tool.PEN;
-            case 2 -> tool = Tool.LINE;
-            case 3 -> tool = Tool.RECT;
-            case 4 -> tool = Tool.ERASER;
-            case 5 -> palette = !was;
-            case 7 -> {
-                width = (width + 1) % WIDTHS.length;
-                Settings.setOption(WIDTH, Integer.toString(width));
-            }
-            case 8 -> view.open("boards");
-            case 9 -> undo();
-            default -> Settings.setOption(SHOWN, hidden() ? "on" : null);
-        }
-        if (tool != Tool.NONE) Settings.setOption(TOOL, Integer.toString(tool.ordinal()));
-    }
-
     // ----- Maus und Tasten ---------------------------------------------------------------------------------------------------
 
     @Override
     public boolean overButton(MapView view, double x, double y) {
-        return button(view, x, y) >= 0 || swatch(view, x, y) >= 0;
+        return toolbar.button(view, x, y) != null;
     }
 
     @Override
     public boolean mousePressed(MapView view, MouseButtonEvent event) {
         look(view);
         if (event.button() != InputConstants.MOUSE_BUTTON_LEFT) return false;
-        int swatch = swatch(view, event.x(), event.y());
-        if (swatch >= 0) {
-            GuiStyle.clickSound();
-            color = swatch;
-            Settings.setOption(COLOR, Integer.toString(color));
-            palette = false;
-            if (tool == Tool.ERASER) tool = Tool.PEN;
-            return true;
-        }
-        int button = button(view, event.x(), event.y());
-        if (button >= 0) {
-            GuiStyle.clickSound();
-            press(view, button);
-            return true;
-        }
-        if (tool == Tool.NONE || Points.dimensionOf(view.layer()) == null) return false;
-        palette = false;
+        if (toolbar.click(view, event.x(), event.y())) return true;
+        if (!toolbar.open() || toolbar.mode() != Toolbar.Mode.PAINT || Points.dimensionOf(view.layer()) == null) return false;
         if (foreign()) {
             // Ohne Einladung: erst fragen, der zweite Klick schreibt.
             if (!asked.equals(board())) {
@@ -577,7 +454,7 @@ public final class DrawingFeature implements Feature {
             }
             allowed.add(asked);
         }
-        if (tool == Tool.ERASER) {
+        if (toolbar.tool() == Toolbar.Tool.ERASER) {
             erasing = true;
             erasingNow = null;
             erase(view, event.x(), event.y());
@@ -603,11 +480,11 @@ public final class DrawingFeature implements Feature {
         if (!drawing || current.isEmpty()) return;
         double[] to = view.pointed(event.x(), event.y());
         double[] last = current.get(current.size() - 1);
-        if (tool != Tool.PEN && current.size() > 1) current.set(current.size() - 1, to);
-        else if (tool != Tool.PEN || Math.hypot(view.screenX(to[0]) - view.screenX(last[0]), view.screenZ(to[1]) - view.screenZ(last[1])) >= 2)
+        if (!pen() && current.size() > 1) current.set(current.size() - 1, to);
+        else if (!pen() || Math.hypot(view.screenX(to[0]) - view.screenX(last[0]), view.screenZ(to[1]) - view.screenZ(last[1])) >= 2)
             current.add(to);
         // Mehr Punkte nimmt der Kartenserver nicht je Strich: hier schließen und am selben Punkt weiterzeichnen.
-        if (tool == Tool.PEN && drawnFor != null && current.size() >= LIVE_MOST) {
+        if (pen() && drawnFor != null && current.size() >= LIVE_MOST) {
             release();
             begin(to);
         }
@@ -630,12 +507,17 @@ public final class DrawingFeature implements Feature {
         // Auch mitten im Ziehen gesichert: ein Absturz nimmt höchstens die letzte Sekunde.
         if (drawing && System.currentTimeMillis() - wipAt >= SAVE_MS) {
             wipAt = System.currentTimeMillis();
-            List<int[]> points = tool == Tool.PEN ? blocks(LIVE_MOST) : blocks();
+            List<int[]> points = pen() ? blocks(LIVE_MOST) : blocks();
             wip = keepOwn(wip, Points.dimensionOf(drawnOn), form(), points);
         }
-        if (!erased.isEmpty() && (mc.gui.screen() != shownIn || System.currentTimeMillis() - erasedAt >= UNDO_MS)) forget();
+        if (!Undo.empty()) {
+            if (mc.gui.screen() != shownIn) {
+                Undo.commit(0);
+                Undo.clear();
+            } else Undo.commit(UNDO_MS);
+        }
         // Die Karte ging mitten im Strich zu.
-        if (drawing && mc.gui.screen() != shownIn) stop();
+        if (drawing && mc.gui.screen() != shownIn) abort();
         // Auch beim Stillhalten kommt an, was noch fehlt.
         else if (drawing && live != null) grow();
     }
@@ -652,7 +534,7 @@ public final class DrawingFeature implements Feature {
 
     /** Die Punkte des laufenden Strichs: beim Stift alle, sonst Anfang und Ende. */
     private List<int[]> drawn() {
-        if (tool != Tool.PEN) return blocks();
+        if (!pen()) return blocks();
         List<int[]> points = blocks(Integer.MAX_VALUE);
         return points.size() > LIVE_MOST ? points.subList(0, LIVE_MOST) : points;
     }
@@ -660,14 +542,13 @@ public final class DrawingFeature implements Feature {
     private void start(List<int[]> points) {
         Live line = live = new Live();
         line.form = form();
-        line.color = color;
-        line.width = width;
+        line.color = toolbar.paintColor();
         List<int[]> first = points.size() > LIVE_CHUNK ? points.subList(0, LIVE_CHUNK) : points;
         line.sent = first.size();
         line.last = points(first).toString();
         line.busy = true;
         line.at = System.currentTimeMillis();
-        JsonObject data = data(drawnFor, line.form, line.color, line.width, first);
+        JsonObject data = data(drawnFor, line.form, line.color, first);
         data.addProperty("zustand", "offen");
         JsonObject request = Requests.request("anlegen", "drawing");
         request.add("daten", data);
@@ -733,6 +614,11 @@ public final class DrawingFeature implements Feature {
     /** Losgelassen: den Rest senden und den Strich schließen; kam er nie an, als Ganzes anlegen wie ein kurzer. */
     private void finish(Live line) {
         if (line.busy) return;
+        if (line.made != null && line.made.unwanted) {
+            // Schon zurückgenommen, während noch gesendet wurde.
+            if (line.id != null) delete(line.id, line.rev);
+            return;
+        }
         if (line.points.isEmpty()) {
             // Zurück auf den Anfang gezogen: das Angefangene wieder wegnehmen.
             if (line.id != null) {
@@ -745,8 +631,8 @@ public final class DrawingFeature implements Feature {
         }
         if (line.id == null) {
             pending.remove(line.preview);
-            // Farbe, Dicke und Gruppe wie beim Loslassen, auch wenn inzwischen anderes gewählt ist.
-            send(line.preview.object.deepCopy(), line.form, line.color, line.width, line.points, line.kept);
+            // Farbe und Gruppe wie beim Loslassen, auch wenn inzwischen anderes gewählt ist.
+            send(line.preview.object.deepCopy(), line.form, line.color, line.points, line.kept, line.made);
             return;
         }
         // Auch nach einem Fehler beim Wachsen den Rest noch einmal senden: sonst fehlte er, ohne dass es jemand sagt.
@@ -757,6 +643,13 @@ public final class DrawingFeature implements Feature {
     private void keep(Live line) {
         pending.remove(line.preview);
         dropOwn(line.kept);
+        if (line.made != null) {
+            line.made.id = line.id;
+            if (line.made.unwanted) {
+                delete(line.id, line.rev);
+                return;
+            }
+        }
         for (JsonObject object : Members.objects().of("drawing")) {
             if (!line.id.equals(object.get("id").getAsString())) continue;
             JsonObject copy = object.deepCopy();
@@ -790,15 +683,23 @@ public final class DrawingFeature implements Feature {
         wip = null;
         if (whole && dimension != null) kept = keepOwn(kept, dimension, form, points);
         else dropOwn(kept);
+        Made made = null;
+        if (whole && dimension != null) {
+            made = new Made();
+            made.kept = kept;
+            Undo.push(made::remove, null);
+        }
         if (line == null) {
             // „Nur ich“: die eigene Ablage ist der Strich.
-            if (dimension != null && whole && drawnFor != null) send(drawnFor, form, color, width, points, kept);
+            if (made != null && drawnFor != null) send(drawnFor, form, toolbar.paintColor(), points, kept, made);
             return;
         }
+        line.made = made;
         line.finishing = true;
         line.points = whole ? List.copyOf(points) : List.of();
-        line.preview = new Stroke("", form, argb(line.color), WIDTHS[line.width], line.points, drawnFor);
+        line.preview = new Stroke("", form, Colors.argb(line.color), WIDTH, line.points, drawnFor);
         line.kept = whole ? kept : null;
+        if (made != null) made.waiting = line.preview;
         if (whole) {
             pending.add(line.preview);
             if (kept != null) flying.add(kept);
@@ -810,7 +711,7 @@ public final class DrawingFeature implements Feature {
     private void lost(String kept, Component problem) {
         if (kept != null) flying.remove(kept);
         say(problem);
-        if (kept != null) MilosMapClient.chat(MilosMapClient.prefixed(Component.translatable("milosmap_drawing.kept")));
+        if (kept != null) Hud.notice(Component.translatable("milosmap_drawing.kept"));
     }
 
     private static JsonObject preview(String dimension, String board) {
@@ -823,11 +724,11 @@ public final class DrawingFeature implements Feature {
     }
 
     private String form() {
-        return switch (tool) {
-            case LINE -> "linie";
-            case RECT -> "rechteck";
-            default -> "freihand";
-        };
+        return toolbar.tool() == Toolbar.Tool.LINE ? "linie" : "freihand";
+    }
+
+    private boolean pen() {
+        return toolbar.tool() == Toolbar.Tool.PEN;
     }
 
     /** Die gezogenen Stellen als Blöcke, ohne Wiederholungen und höchstens so viele, wie ein Strich tragen soll. */
@@ -858,28 +759,47 @@ public final class DrawingFeature implements Feature {
     }
 
     /** {@code base}: Dimension, Welt und Gruppe ({@link #drawnFor}). */
-    private static JsonObject data(JsonObject base, String form, int color, int width, List<int[]> points) {
+    private static JsonObject data(JsonObject base, String form, String color, List<int[]> points) {
         JsonObject data = base.deepCopy();
         data.addProperty("form", form);
-        data.addProperty("farbe", COLORS[color].toLowerCase(Locale.ROOT));
-        data.addProperty("breite", WIDTHS[width]);
+        data.addProperty("farbe", color);
+        data.addProperty("breite", WIDTH);
         data.add("punkte", points(points));
         return data;
     }
 
-    private void send(JsonObject base, String form, int color, int width, List<int[]> points, String kept) {
-        Stroke waiting = new Stroke("", form, argb(color), WIDTHS[width], points, base);
+    private void send(JsonObject base, String form, String color, List<int[]> points, String kept, Made made) {
+        Stroke waiting = new Stroke("", form, Colors.argb(color), WIDTH, points, base);
         pending.add(waiting);
+        if (made != null) made.waiting = waiting;
         if (kept != null) flying.add(kept);
         JsonObject request = Requests.request("anlegen", "drawing");
-        request.add("daten", data(base, form, color, width, points));
+        request.add("daten", data(base, form, color, points));
         Requests.send(request, answer -> {
             pending.remove(waiting);
             dropOwn(kept);
+            if (made == null || !answer.has("objekt")) return;
+            made.id = answer.getAsJsonObject("objekt").get("id").getAsString();
+            if (made.unwanted) delete(made.id, null);
         }, problem -> {
             pending.remove(waiting);
-            lost(kept, problem);
+            if (made == null || !made.unwanted) lost(kept, problem);
         });
+    }
+
+    /** Einen eigenen Strich beim Server wieder wegnehmen; {@code rev} ist {@code null}, wenn der Bestand ihn aktuell kennt. */
+    private void delete(String id, Integer rev) {
+        for (JsonObject object : Members.objects().of("drawing")) {
+            if (!id.equals(object.get("id").getAsString())) continue;
+            JsonObject request = Requests.request("loeschen", "drawing", object);
+            if (rev != null) request.addProperty("rev", rev);
+            deleting.add(id);
+            Requests.send(request, answer -> deleting.remove(id), problem -> {
+                deleting.remove(id);
+                say(problem);
+            });
+            return;
+        }
     }
 
     private void erase(MapView view, double x, double y) {
@@ -900,16 +820,15 @@ public final class DrawingFeature implements Feature {
 
     /** Der Schritt, in den das gerade Radierte gehört. */
     private Erased taken() {
-        erasedAt = System.currentTimeMillis();
-        if (erasingNow == null) erased.add(erasingNow = new Erased(new ArrayList<>(), new ArrayList<>()));
+        if (erasingNow == null) {
+            Erased step = erasingNow = new Erased(new ArrayList<>(), new ArrayList<>());
+            Undo.push(() -> restore(step), () -> forget(step));
+        }
         return erasingNow;
     }
 
-    /** Holt zurück, was der letzte Zug mit dem Radierer genommen hat. */
-    private void undo() {
-        if (erased.isEmpty()) return;
-        Erased step = erased.remove(erased.size() - 1);
-        erasingNow = null;
+    /** Holt zurück, was ein Zug mit dem Radierer genommen hat. */
+    private void restore(Erased step) {
         LocalStrokes own = local();
         for (JsonObject object : step.local) {
             if (own == null) break;
@@ -923,17 +842,14 @@ public final class DrawingFeature implements Feature {
     }
 
     /** Ab jetzt gilt das Radierte: Die Striche beim Server werden gelöscht. */
-    private void forget() {
-        for (Erased step : erased) {
-            for (Stroke s : step.server) {
-                Requests.send(Requests.request("loeschen", "drawing", s.object), answer -> deleting.remove(s.id), problem -> {
-                    deleting.remove(s.id);
-                    say(problem);
-                });
-            }
+    private void forget(Erased step) {
+        if (step == erasingNow) erasingNow = null;
+        for (Stroke s : step.server) {
+            Requests.send(Requests.request("loeschen", "drawing", s.object), answer -> deleting.remove(s.id), problem -> {
+                deleting.remove(s.id);
+                say(problem);
+            });
         }
-        erased.clear();
-        erasingNow = null;
     }
 
     private static String owner(JsonObject object) {
@@ -961,21 +877,21 @@ public final class DrawingFeature implements Feature {
     @Override
     public boolean keyPressed(MapView view, KeyEvent event) {
         look(view);
-        if (!open || event.key() != InputConstants.KEY_ESCAPE) return false;
-        stop();
-        return true;
+        // Esc schließt nur die Farbauswahl; die Werkzeuge bleiben, auch wenn die Karte zugeht.
+        return event.key() == InputConstants.KEY_ESCAPE && toolbar.closePalette();
     }
 
     @Override
     public void stopping() {
-        forget();
+        Undo.commit(0);
+        Undo.clear();
     }
 
     @Override
     public void disconnected() {
         live = null;
         pending.clear();
-        erased.clear();
+        Undo.clear();
         erasingNow = null;
         deleting.clear();
         flying.clear();

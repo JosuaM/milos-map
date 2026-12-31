@@ -102,7 +102,8 @@ public final class MapLayers {
         if (CaveWatcher.available() && Names.dimensionOf(currentLayer()).equals("minecraft_overworld")) {
             all.add(Names.CAVE);
         }
-        if (cutAllowed() && Names.dimensionOf(currentLayer()).equals("minecraft_overworld")) all.add(Names.CUT);
+        String cut = Names.cutOf(Names.dimensionOf(currentLayer()));
+        if (cutAllowed() && Names.isCut(cut)) all.add(cut);
         ClientLevel level = Minecraft.getInstance().level;
         if (scanner != null && level != null && level.dimensionType().hasCeiling()) {
             String dim = level.dimension().identifier().toString();

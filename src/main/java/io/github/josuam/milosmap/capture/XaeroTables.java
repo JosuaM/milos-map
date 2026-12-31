@@ -5,6 +5,7 @@ import io.github.josuam.milosmap.core.SafeFile;
 import io.github.josuam.milosmap.core.MapStore;
 import io.github.josuam.milosmap.core.Palette;
 import io.github.josuam.milosmap.core.XaeroImport;
+import io.github.josuam.milosmap.core.XaeroSteps;
 import java.io.IOException;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.InvocationTargetException;
@@ -37,7 +38,7 @@ import net.minecraft.world.level.block.state.properties.Property;
 public final class XaeroTables {
     private static final long BUDGET = 10_000_000L; // 10 ms per tick
     /** Raise only when the content of the tables changes; they take minutes to build. */
-    private static final String FORMAT = "1";
+    private static final String FORMAT = "2";
 
     private static Path root;
     /** The map the tables are built for. The folder alone is not enough: a map opened again later is a new object with its own palette. */
@@ -45,6 +46,9 @@ public final class XaeroTables {
     private static Iterator<BlockState> states;
     /** What to do as soon as the tables are written. */
     private static Runnable then;
+    /** Der Lauf, für den sie entstehen, und wie viele Blöcke schon drin sind. */
+    private static XaeroSteps steps;
+    private static int handled;
     private static PaletteBuilder palette;
     private static final List<String> blocks = new ArrayList<>();
     private static final List<String> tints = new ArrayList<>();
@@ -54,6 +58,9 @@ public final class XaeroTables {
 
     /** Ob die Tabellen für einen Import gerade entstehen. */
     public static boolean preparing() { return states != null; }
+
+    /** Ob es Tabellen gibt, gleich aus welcher Fassung: Für das Nachholen reichen sie. */
+    static boolean exists(MapStore store) { return Files.isRegularFile(store.root().resolve(XaeroImport.BLOCKS)); }
 
     static boolean ready(MapStore store) { return Files.isRegularFile(store.root().resolve(XaeroImport.BLOCKS)) && (version(store.root()).equals(FORMAT) || version(store.root()).equals("0.8.0")); }
 
@@ -74,7 +81,14 @@ public final class XaeroTables {
         }
         if (states == null) return;
         long end = System.nanoTime() + BUDGET;
-        while (states.hasNext() && System.nanoTime() < end) add(mc, level, store, states.next());
+        while (states.hasNext() && System.nanoTime() < end) {
+            add(mc, level, store, states.next());
+            handled++;
+        }
+        if (steps != null) {
+            steps.progress(handled, Block.BLOCK_STATE_REGISTRY.size());
+            XaeroStatus.show(steps);
+        }
         if (!states.hasNext()) {
             states = null;
             write();
@@ -85,7 +99,7 @@ public final class XaeroTables {
     }
 
     /** Builds the tables of this map over the next minutes and calls {@code whenReady} afterwards. Leaving the world ends it. */
-    static void prepare(MapStore store, Runnable whenReady) {
+    static void prepare(MapStore store, XaeroSteps run, Runnable whenReady) {
         then = whenReady;
         if (store == owner && states != null) return;
         owner = store;
@@ -95,6 +109,9 @@ public final class XaeroTables {
         tinted.clear();
         palette = new PaletteBuilder(store);
         states = Block.BLOCK_STATE_REGISTRY.iterator();
+        steps = run;
+        handled = 0;
+        if (run != null) XaeroStatus.begin(run, XaeroSteps.Step.TABLES);
     }
 
     /** All at once (for the test in the game). */
@@ -108,6 +125,7 @@ public final class XaeroTables {
         palette = new PaletteBuilder(store);
         for (BlockState state : Block.BLOCK_STATE_REGISTRY) add(mc, level, store, state);
         states = null;
+        steps = null;
         write();
     }
 

@@ -152,13 +152,14 @@ public final class Waypoints implements Feature {
         OwnPoints own = OwnPointsFeature.points();
         if (own != null) {
             for (OwnPoints.Own p : own.in(dimension)) {
+                if (!p.death() && SetStyles.hidden(p.setId())) continue;
                 spots.add(new Spot(p.name(), p.x(), p.y(), p.z(), color(p), p.icon() == null ? "" : p.icon(), p.death(),
                         p.death() ? "" : p.setId(), null, p));
             }
         }
         for (Points.Point point : points()) {
             Points.Pos pos = point.at(dimension);
-            if (pos == null) continue;
+            if (pos == null || SetStyles.hidden(point.group())) continue;
             spots.add(new Spot(point.title(), pos.x(), pos.y(), pos.z(), color(point), point.icon(), false, point.group(), point, null));
         }
         return spots;
@@ -494,10 +495,9 @@ public final class Waypoints implements Feature {
         double[] at = view.place(top.x() + 0.5, top.z() + 0.5);
         int x = (int) Math.round(at[0]), y = (int) Math.round(at[1]);
         mark(g, x, y, top, true);
-        Places.Info info = top.server() == null ? null : Places.of(top.server().id());
-        String below = info == null || info.members().isEmpty() ? words(top) : String.join(", ", info.members());
         Marker.label(g, view.font(), x, y + 8, top.name(),
-                below + "  ·  " + Component.translatable("milos_map.menu.copy_hint").getString());
+                words(top) + "  ·  " + Component.translatable("milos_map.menu.copy_hint").getString());
+        Marker.people(g, view.font(), x, y + 29, top.server() != null ? Places.memberList(top.server().id()) : top.own().members());
     }
 
     private static void mark(GuiGraphicsExtractor g, int x, int y, Spot spot, boolean marked) {
@@ -537,7 +537,7 @@ public final class Waypoints implements Feature {
             try {
                 OwnPoints own = OwnPointsFeature.points();
                 if (own != null) own.replace(old, new OwnPoints.Own(old.name(), dimension, x, old.y(), z, old.death(), old.set(),
-                        old.category(), old.icon()));
+                        old.category(), old.icon(), old.people()));
             } catch (IOException e) {
                 say(Component.translatable("milosmap_waypoints.own.failed"));
             }

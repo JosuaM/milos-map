@@ -1,5 +1,6 @@
 package io.github.josuam.milosmap.share;
 
+import io.github.josuam.milosmap.Hud;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonNull;
 import com.google.gson.JsonObject;
@@ -205,7 +206,7 @@ public final class Manage {
                 stand(answer);
                 return;
             }
-            ShareClient.say(Component.translatable(done.startsWith("milosmap_") ? done : T + done).withStyle(ChatFormatting.GREEN));
+            Hud.notice(Component.translatable(done.startsWith("milosmap_") ? done : T + done).withStyle(ChatFormatting.GREEN));
         }));
     }
 

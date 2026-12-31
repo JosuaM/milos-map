@@ -14,6 +14,7 @@ import io.github.josuam.milosmap.help.HelpFeature;
 import io.github.josuam.milosmap.inbox.InboxFeature;
 import io.github.josuam.milosmap.linkwatch.LinkWatchFeature;
 import io.github.josuam.milosmap.minimap.MinimapFeature;
+import io.github.josuam.milosmap.people.PeopleFeature;
 import io.github.josuam.milosmap.photos.PhotoFeature;
 import io.github.josuam.milosmap.radar.RadarFeature;
 import io.github.josuam.milosmap.report.ReportFeature;
@@ -34,7 +35,7 @@ public final class Features {
             new TrailFeature(), new HelpFeature(), new MinimapFeature(), new StatsFeature(),
             new RadarFeature(), new XaeroOffer(), new OwnPointsFeature(),
             new PhotoFeature(), new LinkWatchFeature(),
-            new FinderFeature());
+            new FinderFeature(), new PeopleFeature());
 
     private Features() {}
 

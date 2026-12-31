@@ -82,6 +82,7 @@ public final class PillarsSelfTest {
     }
 
     public static void run(Path folder) throws Exception {
+        TurnsSelfTest.run();
         spawn(folder);
         Volume v = world();
         byte[] seen = Pillars.seen(v, true, null);

@@ -1,5 +1,6 @@
 package io.github.josuam.milosmap.waypoints;
 
+import io.github.josuam.milosmap.core.MemberList;
 import io.github.josuam.milosmap.core.SafeFile;
 import com.google.gson.Gson;
 import com.google.gson.JsonParseException;
@@ -9,7 +10,9 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Private Wegpunkte, ihre Sets, Todespunkte und der Verlauf des Gelöschten, ganz ohne Kartenserver: eine Datei je Server im
@@ -28,14 +31,22 @@ public final class OwnPoints {
 
     /**
      * Ein Punkt. {@code dimension}: {@code overworld}, {@code nether} oder {@code end}. {@code set} {@code null}: das private
-     * Set; {@code category} und {@code icon} dürfen fehlen (ältere Dateien).
+     * Set; {@code category}, {@code icon} und {@code people} dürfen fehlen (ältere Dateien).
      */
-    public record Own(String name, String dimension, int x, int y, int z, boolean death, String set, String category, String icon) {
+    public record Own(String name, String dimension, int x, int y, int z, boolean death, String set, String category, String icon,
+            List<MemberList.Member> people) {
         public Own(String name, String dimension, int x, int y, int z, boolean death) {
             this(name, dimension, x, y, z, death, null, null, null);
         }
 
+        public Own(String name, String dimension, int x, int y, int z, boolean death, String set, String category, String icon) {
+            this(name, dimension, x, y, z, death, set, category, icon, null);
+        }
+
         public String setId() { return set == null ? PRIVATE : set; }
+
+        /** Die Mitglieder an diesem Punkt, nie {@code null}. */
+        public List<MemberList.Member> members() { return people == null ? List.of() : people; }
     }
 
     /** Ein selbst angelegtes privates Set. {@code until}: Ablauf in Millisekunden, 0 = dauerhaft; {@code color} darf fehlen. */
@@ -47,14 +58,18 @@ public final class OwnPoints {
      */
     public record Gone(Own point, String setName, String server, String color, long at) {}
 
-    /** {@code privateColor}: die Farbe des festen privaten Sets, das nicht unter {@code sets} steht. */
-    private record Saved(List<Own> points, List<LocalSet> sets, List<Gone> history, String privateColor) {}
+    /**
+     * {@code privateColor}: die Farbe des festen privaten Sets, das nicht unter {@code sets} steht; {@code lines}: je Set
+     * Linienart und Dicke seiner Gebiete.
+     */
+    private record Saved(List<Own> points, List<LocalSet> sets, List<Gone> history, String privateColor, Map<String, String> lines) {}
 
     private final Path file;
     private final List<Own> points = new ArrayList<>();
     private final List<LocalSet> sets = new ArrayList<>();
     private final List<Gone> history = new ArrayList<>();
     private String privateColor;
+    private final Map<String, String> lines = new HashMap<>();
     private int revision;
     private boolean unread;
 
@@ -81,6 +96,7 @@ public final class OwnPoints {
                 if (saved.sets() != null) saved.sets().stream().filter(s -> s != null && s.id() != null && s.name() != null).forEach(sets::add);
                 if (saved.history() != null) saved.history().stream().filter(g -> g != null && whole(g.point())).forEach(history::add);
                 privateColor = saved.privateColor();
+                if (saved.lines() != null) lines.putAll(saved.lines());
             }
             revision++;
         } catch (JsonParseException e) {
@@ -199,7 +215,7 @@ public final class OwnPoints {
         if (!history.remove(gone)) return null;
         Own p = gone.point();
         Own back = set(p.setId()) != null || PRIVATE.equals(p.setId()) ? p
-                : new Own(p.name(), p.dimension(), p.x(), p.y(), p.z(), p.death(), null, p.category(), p.icon());
+                : new Own(p.name(), p.dimension(), p.x(), p.y(), p.z(), p.death(), null, p.category(), p.icon(), p.people());
         points.add(back);
         save();
         return back;
@@ -250,6 +266,24 @@ public final class OwnPoints {
         save();
     }
 
+    /** Linienart und Dicke der Gebiete eines Sets („art:dicke“); leer: keine Vorgabe. */
+    public String line(String id) {
+        return lines.getOrDefault(id, "");
+    }
+
+    public void line(String id, String line) throws IOException {
+        ready();
+        if (line.isEmpty()) lines.remove(id);
+        else lines.put(id, line);
+        save();
+    }
+
+    /** Setzt die Mitglieder eines Punkts. */
+    public void people(Own own, List<MemberList.Member> people) throws IOException {
+        replace(own, new Own(own.name(), own.dimension(), own.x(), own.y(), own.z(), own.death(), own.set(), own.category(),
+                own.icon(), people.isEmpty() ? null : List.copyOf(people)));
+    }
+
     /** Löscht ein Set; seine Punkte stehen danach im Verlauf. */
     public boolean removeSet(String id) throws IOException {
         ready();
@@ -263,6 +297,7 @@ public final class OwnPoints {
             }
         }
         sets.remove(set);
+        lines.remove(id);
         save();
         return true;
     }
@@ -285,7 +320,7 @@ public final class OwnPoints {
         revision++;
         Files.createDirectories(file.getParent());
         Path temp = file.resolveSibling(FILE + ".tmp");
-        Files.writeString(temp, new Gson().toJson(new Saved(points, sets, history, privateColor)), StandardCharsets.UTF_8);
+        Files.writeString(temp, new Gson().toJson(new Saved(points, sets, history, privateColor, lines)), StandardCharsets.UTF_8);
         SafeFile.replace(temp, file);
     }
 }

@@ -35,28 +35,43 @@ public final class Names {
     /** The shared cave map at the height picked on the map screen. */
     public static final String CAVE = "minecraft_overworld_hoehle0";
 
+    private static final String SCHNITT = "_schnitt";
     /**
      * Die Oberwelt, aufgeschnitten auf einer Höhe: nichts Aufgezeichnetes, erst beim Zeichnen zusammengesetzt. So heißt sie auf der Höhe des
-     * Reglers ({@link MapStore#cutY}); mit einer Zahl dahinter ({@link #fixed}) bleibt sie auf dieser.
+     * Reglers ({@link MapStore#cutY}); mit einer Zahl dahinter ({@link #fixed}) bleibt sie auf dieser. Nether und End: {@link #cutOf}.
      */
-    public static final String CUT = "minecraft_overworld_schnitt";
-    private static final Pattern CUT_LAYER = Pattern.compile(CUT + "(-?\\d{1,5})?");
+    public static final String CUT = "minecraft_overworld" + SCHNITT;
+    private static final Pattern CUT_LAYER = Pattern.compile("minecraft_(?:overworld|the_nether|the_end)" + SCHNITT + "(-?\\d{1,5})?");
 
-    public static boolean isCut(String layer) { return layer.startsWith(CUT) && CUT_LAYER.matcher(plain(layer)).matches(); }
+    /** Die aufgeschnittene Ebene dieser Dimension; im Nether liegt damit alles unter der Decke offen. */
+    public static String cutOf(String dimension) { return MapStore.folderName(dimension) + SCHNITT; }
+
+    /** Die Oberfläche einer Dimension: im Nether die Decke. */
+    public static String surfaceLayer(String dimension) {
+        String folder = MapStore.folderName(dimension);
+        return folder.equals("minecraft_the_nether") ? folder + ROOF : folder;
+    }
+
+    /** Die gemeinsame Höhlenkarte dieser Dimension (heute nur für die Oberwelt gefüllt). */
+    public static String caveLayer(String dimension) { return MapStore.folderName(dimension) + CAVE.substring("minecraft_overworld".length()); }
+
+    public static boolean isCut(String layer) { return layer.contains(SCHNITT) && CUT_LAYER.matcher(plain(layer)).matches(); }
 
     /** Auf welcher Höhe diese Ebene ({@link #isCut}) aufgeschnitten ist. */
     public static int cutAt(String layer) {
-        String y = plain(layer).substring(CUT.length());
+        String id = plain(layer), y = id.substring(id.indexOf(SCHNITT) + SCHNITT.length());
         return y.isEmpty() ? MapStore.cutY() : Integer.parseInt(y);
     }
 
     /** Dieselbe Ebene; eine aufgeschnittene bleibt auf der jetzigen Höhe, auch wenn der Regler weiterwandert. */
     public static String fixed(String layer) {
-        return isCut(layer) ? CUT + cutAt(layer) + layer.substring(plain(layer).length()) : layer;
+        if (!isCut(layer)) return layer;
+        String id = plain(layer);
+        return id.substring(0, id.indexOf(SCHNITT) + SCHNITT.length()) + cutAt(layer) + layer.substring(id.length());
     }
 
     /** Die Ebene, auf der aufgezeichnet wird, was diese zeigt: zu einer aufgeschnittenen die ganze Oberfläche. */
-    public static String recorded(String layer) { return isCut(layer) ? dimensionOf(layer) : layer; }
+    public static String recorded(String layer) { return isCut(layer) ? surfaceLayer(dimensionOf(layer)) : layer; }
 
     public static boolean isCave(String layer) {
         String id = plain(layer);

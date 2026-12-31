@@ -95,7 +95,13 @@ final class AdminAreas {
         switch (kind) {
             case LOCK -> tab.panel.button("admin_create", "lock", T + "create_lock", this::createLock, null);
             case PUBLIC -> tab.panel.button("admin_create", "add", editing == null ? T + "create_public" : T + "save_public", this::createPublic, null);
-            case DELETE -> tab.panel.confirmed("admin_create", "eraser", T + "create_delete", this::createDelete);
+            case DELETE -> {
+                // Ohne „loeschmodus“ kennt der Kartenserver nur das Löschen: „Pausieren“ würde dort löschen.
+                boolean modes = Members.has("loeschmodus");
+                if (modes) tab.panel.button("admin_pause", "pause", "milosmap_drawing.zone.pause", () -> createDelete("pausieren"), null);
+                tab.panel.confirmed("admin_create", "delete", "milosmap_drawing.zone.map", () -> createDelete("karte"));
+                if (modes) tab.panel.confirmed("admin_create_all", "age", "milosmap_drawing.zone.all", () -> createDelete("alles"));
+            }
         }
         tab.secondColumn();
         tab.panel.heading(T + "existing");
@@ -219,7 +225,8 @@ final class AdminAreas {
         if (zones.isEmpty()) tab.panel.note(SidePanel.text(T + "nothing"));
     }
 
-    private void createDelete() {
+    /** {@code mode}: nur pausieren, die jetzigen Kacheln löschen oder auch alle früheren Stände. */
+    private void createDelete(String mode) {
         int[] r = rect();
         if (r == null) return;
         JsonObject c = Manage.cmd("ausblenden");
@@ -228,6 +235,7 @@ final class AdminAreas {
         if (!area.isBlank()) c.addProperty("name", area.strip());
         corners(c, r);
         if (!limits(c)) return;
+        c.addProperty("modus", mode);
         tab.run(c);
     }
 
@@ -235,7 +243,8 @@ final class AdminAreas {
         List<JsonObject> zones = list(tab.stand, "gebiete");
         for (int i = 0; i < zones.size(); i++) {
             JsonObject zone = zones.get(i);
-            row("delete" + i, text(zone, "name") + limitWords(zone), text(zone, "dim"), zone, () -> {
+            String paused = text(zone, "modus").equals("pausieren") ? " (" + SidePanel.text("milosmap_drawing.zone.pause") + ")" : "";
+            row("delete" + i, text(zone, "name") + limitWords(zone) + paused, text(zone, "dim"), zone, () -> {
                 JsonObject c = Manage.cmd("einblenden");
                 c.add("id", zone.get("id"));
                 c.add("gebiet", zone.get("id"));

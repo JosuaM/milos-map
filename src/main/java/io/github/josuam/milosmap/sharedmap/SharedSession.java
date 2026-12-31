@@ -135,8 +135,10 @@ final class SharedSession {
         long begin = System.nanoTime();
         for (int[] r : wanted.subList(0, Math.min(wanted.size(), SharedMap.MOST_TILES_IN_VIEW))) {
             if (Names.isCut(v.layer())) {
-                // Zusammengesetzt aus beiden: die Oberfläche und, wo niemand die Blöcke kennt, die Höhlenkarte.
-                if (!(tiles.build("minecraft_overworld", dimension, r[0], r[1]) | tiles.build(Names.CAVE, serverDim(Names.CAVE), r[0], r[1]))) continue;
+                // Zusammengesetzt aus beiden: die Oberfläche und, wo niemand die Blöcke kennt, die Höhlenkarte (nur Oberwelt).
+                String top = Names.surfaceLayer(Names.dimensionOf(v.layer()));
+                if (!(tiles.build(top, dimension, r[0], r[1])
+                        | (top.equals("minecraft_overworld") && tiles.build(Names.CAVE, serverDim(Names.CAVE), r[0], r[1])))) continue;
             } else if (!tiles.build(v.layer(), dimension, r[0], r[1])) continue;
             built = true;
             if (!current() || System.nanoTime() - begin > STEP_NANOS) return;

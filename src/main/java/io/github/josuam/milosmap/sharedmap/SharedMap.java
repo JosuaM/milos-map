@@ -84,7 +84,8 @@ public final class SharedMap {
 
     /** The server dimension that belongs on top of a layer, or {@code null} (a height under the nether ceiling has none). */
     static String dimensionFor(String layer) {
-        if (layer.equals("minecraft_overworld") || Names.isCut(layer)) return "overworld";
+        if (Names.isCut(layer)) return Names.dimensionLabel(layer);
+        if (layer.equals("minecraft_overworld")) return "overworld";
         if (Names.isCave(layer)) return CAVES;
         if (layer.equals("minecraft_the_nether_roof")) return "nether";
         if (layer.equals("minecraft_the_end")) return "end";

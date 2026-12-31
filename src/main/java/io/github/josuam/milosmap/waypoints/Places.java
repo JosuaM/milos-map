@@ -2,6 +2,7 @@ package io.github.josuam.milosmap.waypoints;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import io.github.josuam.milosmap.core.MemberList;
 import io.github.josuam.milosmap.feature.Text;
 import io.github.josuam.milosmap.share.Members;
 import java.util.ArrayList;
@@ -42,13 +43,9 @@ public final class Places {
         return words.equals("dorf") || words.contains("inseldorf") ? "dorf" : words.equals("schloss") ? "schloss" : "";
     }
 
-    private static List<String> names(String words) {
-        List<String> names = new ArrayList<>();
-        for (String part : words.split("[,;]")) {
-            String name = Text.plain(part.strip(), 32);
-            if (!name.isBlank() && !names.contains(name)) names.add(name);
-        }
-        return names;
+    /** Die Namen der Mitglieder: als Liste mit UUID, in älteren Wegpunkten als Text mit Kommas. */
+    private static List<String> names(JsonObject data) {
+        return MemberList.read(data.get("mitglieder")).stream().map(MemberList.Member::name).toList();
     }
 
     /** {@code null}, wenn das Objekt nicht zu lesen ist. */
@@ -72,7 +69,7 @@ public final class Places {
             String plan = string(data, "plan");
             return new Info(object.get("id").getAsString(), title, area(string(data, "ortsart"), title), Text.plain(text, 300),
                     plan.matches("[A-Za-z0-9][A-Za-z0-9._/-]{0,90}\\.(webp|jpe?g|png)") && !plan.contains("..") ? plan : "",
-                    names(string(data, "mitglieder")), pictures);
+                    names(data), pictures);
         } catch (RuntimeException e) {
             return null;
         }
@@ -100,8 +97,12 @@ public final class Places {
         return null;
     }
 
-    static String members(String id) {
-        Info info = of(id);
-        return info == null ? "" : String.join(", ", info.members());
+    static List<MemberList.Member> memberList(String id) {
+        for (JsonObject object : Members.objects().of("waypoint")) {
+            if (object.has("id") && object.get("id").getAsString().equals(id) && object.get("daten") instanceof JsonObject data) {
+                return MemberList.read(data.get("mitglieder"));
+            }
+        }
+        return List.of();
     }
 }

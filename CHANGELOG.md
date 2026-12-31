@@ -1,5 +1,62 @@
 # Änderungen
 
+## 0.67.0
+**Großes Update**
+
+- Neuer Item-Finder mit eigenem Knopf unten links: deine Behälter mit Inhalt, Verlauf und Markierung in der Welt
+- Malen und Planen neu: Straßen, Rechtecke, Gebiete, Zauberstab und Radierer
+- Gebiete haben Art, Status, Besitzer und Mitglieder und stehen alle bei den Sets, auch angefangene
+- Spielersuche mit Mitgliedskarte; frühere Namen und NameMC
+- Neue Anordnung: alles Übrige unten rechts hinter den drei Punkten; die Karte merkt sich, was offen war
+- Xaero-Import holt auch Nether und End und zeigt Schritt und Restzeit
+- Höhe auch in Nether und End wählbar; Blöcke liegen so gedreht wie im Spiel
+- Laufendes steht oben links, die Minimap weicht nur kurz aus
+
+### Ausführlich
+#### Anordnung
+- Unten rechts klappen die drei Punkte Einstellungen, Hilfe, Galerie und Stats aus; darüber liegen Malen, Post, Aufgaben, Wegpunkte und Verwaltung
+- „Verbinden“ und „Teilen“ liegen jetzt in den Einstellungen, mit Status-Punkt
+- Die Karte merkt sich offenes Fenster, ausgeklappte Leisten, Dimension und Höhe, auch nach einem Neustart
+- Esc klappt die Leiste unten rechts und den Höhenregler nicht mehr zu
+- Der Nether hat als Symbol Netherrack statt Netherit
+#### Item-Finder
+- Eigener Knopf mit Schalkerkiste unten links; der alte Reiter „Finder“ ist entfallen
+- Fenster „Zuletzt“ und „Verlauf“: Inhalt als Inventarfächer, Koordinaten kopieren, Markierung in der Welt
+- Funde stehen als Block-Symbole auf der Karte
+- Auch von anderen abgebaute Behälter werden in geladenen Chunks erkannt und wandern in den Verlauf
+- Behälter teilen (abschaltbar): wer deine Behälter benutzt und wo deine benannten Dinge sind; der Kartenserver kann das verbieten
+#### Malen und Planen
+- Werkzeuge als Symbole; Stift und Linie haben je eine eigene, gemerkte Farbe
+- Neuer Planen-Modus: Straße, Rechteck, Gebiet, Stift, Zauberstab, Radierer und „Rückgängig“
+- Gebiete mit geraden Kanten oder in Stufen
+- Strichdicken und das Rechteck beim Malen sind entfallen
+- Gebiete der Webseite lassen sich ausblenden
+- Team: Löschzone mit „Pausieren“, „Kacheln löschen“ oder „auch Aufzeichnungen löschen“; Öffentlich und Sperrzone direkt aufziehen
+#### Gebiete und Sets
+- Nach dem Markieren öffnet rechts ein Fenster: Name, Besitzer, Art, Status, Einrichtung, Set, Farbe, Mitglieder
+- Der Status ist die Farbe, die Art die Form; Sets bestimmen Linienart und Dicke
+- Alle Gebiete stehen in der Set-Liste, auch ohne Set: anspringen, ausblenden, umbenennen, löschen
+- Angefangene Gebiete bleiben als Entwurf erhalten und lassen sich weiterzeichnen
+- Eigene Gebiete bleiben auch ohne Verbindung sichtbar
+- Häuser des Dorfplans lassen sich bearbeiten (Team und Helfer)
+- Wegpunkte und Gebiete haben Mitglieder mit Kopf
+#### Suche und Mitgliedskarte
+- Klick auf einen Spieler zeigt seine Mitgliedskarte mit Basen, Discord und Stats und führt die Karte zu ihm oder seiner Base
+- Treffer von außerhalb der Mitgliederliste stehen in derselben Liste, auch per UUID
+- Frühere Namen werden gefunden, sobald die Mod sie einmal gesehen hat
+- „n“ öffnet die NameMC-Seite; die Trefferliste flackert nicht mehr
+- Postfach: Nachrichten ohne Absender-Kennung erscheinen wieder beim Empfänger und unter „Alle“
+#### Meldungen und Minimap
+- Laufendes und Erledigtes steht kurz oben links statt im Chat; Fehler und Nachrichten bleiben im Chat
+- Die Minimap bleibt an ihrem Platz und weicht nur kurz aus: Meldungen, Simple-Voice-Chat-Köpfen und der angehefteten Aufgabenliste
+#### Nether, End und Xaero
+- Der Xaero-Import übernimmt auch den Nether (Decke und alles darunter) und das End
+- Wer schon importiert hat, bekommt beides einmal von selbst nachgereicht
+- Jede Meldung zum Import nennt Schritt x von y, Fortschritt und Restzeit
+- Der Höhenregler schneidet auch im Nether (Y 5 bis 127) und im End (Y 0 bis 255)
+- 3D-Blöcke gibt es jetzt auch im Nether
+- Blöcke liegen in 2D, von der Seite und in 3D so gedreht wie im Spiel
+
 ## 0.66.0
 **Großes Update**
 

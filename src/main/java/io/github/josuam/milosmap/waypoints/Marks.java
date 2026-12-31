@@ -48,7 +48,7 @@ public final class Marks {
         boolean deaths = Members.member() && "on".equals(Settings.option("deathLayer", "on"));
         return MARKS.get(() -> read(dimension, waypoints, own, deaths), dimension, Members.objects().revision(), Members.world(),
                 Members.role(), waypoints, own, deaths, OwnPointsFeature.revision(), OwnPointsFeature.points(),
-                Settings.option(Waypoints.WORLD_ON, ""), Settings.option(Waypoints.WORLD_OFF, ""));
+                Settings.option(Waypoints.WORLD_ON, ""), Settings.option(Waypoints.WORLD_OFF, ""), SetStyles.offState());
     }
 
     /** Ein eigener Todespunkt, den auch der Kartenserver kennt, steht nur einmal da. */

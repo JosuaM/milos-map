@@ -1,5 +1,7 @@
 package io.github.josuam.milosmap.waypoints;
 
+import io.github.josuam.milosmap.areas.SetAreas;
+import io.github.josuam.milosmap.core.MemberList;
 import io.github.josuam.milosmap.panel.CoordinateBoxes;
 import io.github.josuam.milosmap.mapscreen.MapScreen;
 import io.github.josuam.milosmap.photos.PhotoFeature;
@@ -51,14 +53,15 @@ public final class WaypointPanel extends PanelTab {
     private static final class Form {
         /** {@code null}: ein neuer Punkt. */
         Waypoints.Spot spot;
-        String dimension, title = "", x, z, y = "", set = OwnPoints.PRIVATE, category = "", icon = "", members = "";
+        String dimension, title = "", x, z, y = "", set = OwnPoints.PRIVATE, category = "", icon = "";
+        List<MemberList.Member> people = List.of();
         /** Wo das Formular geöffnet wurde. */
         int fromX, fromZ;
     }
 
     /** Was vom Formular gemerkt wird (ohne den Punkt selbst). */
     private record Typed(String dimension, int fromX, int fromZ, String title, String x, String y, String z, String set, String category,
-            String icon, String members) {}
+            String icon, List<MemberList.Member> people) {}
 
     private static String key(Form form) {
         if (form.spot == null) return "wp.new";
@@ -89,7 +92,7 @@ public final class WaypointPanel extends PanelTab {
     private void keep() {
         if (form != null) {
             Keep.put(key(form), new Gson().toJson(new Typed(form.dimension, form.fromX, form.fromZ, form.title, form.x, form.y, form.z,
-                    form.set, form.category, form.icon, form.members)));
+                    form.set, form.category, form.icon, form.people)));
         }
         if (restored) Keep.put("wp.set", newSet);
     }
@@ -111,7 +114,7 @@ public final class WaypointPanel extends PanelTab {
         form.set = old.set();
         form.category = old.category();
         form.icon = old.icon();
-        form.members = old.members();
+        if (old.people() != null) form.people = old.people();
         if (same) {
             form.x = old.x();
             form.y = old.y();
@@ -145,7 +148,7 @@ public final class WaypointPanel extends PanelTab {
     }
 
     private static String now() {
-        return Members.objects().revision() + "|" + Members.role() + "|" + OwnPointsFeature.revision() + "|" + Symbols.revision();
+        return Members.objects().revision() + "|" + Members.role() + "|" + OwnPointsFeature.revision() + "|" + Symbols.revision() + "|" + SetAreas.state();
     }
 
     @Override
@@ -197,6 +200,7 @@ public final class WaypointPanel extends PanelTab {
 
     private void edit(Waypoints.Edit edit) {
         Waypoints.error = null;
+        editor.clear();
         choosing = null;
         asking = null;
         history = false;
@@ -220,7 +224,7 @@ public final class WaypointPanel extends PanelTab {
         form.icon = spot.icon();
         form.category = spot.own() != null ? spot.own().category() == null ? "" : spot.own().category() : Marker.categoryOf(spot.server().color());
         if (spot.y() != null) form.y = String.valueOf(spot.y());
-        if (spot.server() != null) form.members = Places.members(spot.server().id());
+        form.people = spot.server() != null ? Places.memberList(spot.server().id()) : spot.own().members();
         restore(form);
     }
 
@@ -249,6 +253,7 @@ public final class WaypointPanel extends PanelTab {
         List<Points.Point> points = Waypoints.points();
         if (!groups.isEmpty()) panel.heading("milosmap_waypoints.heading.shared");
         for (Points.Group group : groups) serverSet(panel, group, points.stream().filter(p -> p.group().equals(group.id())).toList());
+        SetAreas.loose(panel, open);
         panel.note(SidePanel.text("milosmap_waypoints.how_to_add"));
         panel.divider();
         panel.toggle("wp_shown", "milosmap_waypoints.shown", Waypoints::shown, () -> {
@@ -321,14 +326,16 @@ public final class WaypointPanel extends PanelTab {
     private void header(SidePanel panel, String id, String name, String symbol, int count, int extra, boolean world, Runnable flip, String tip,
             Integer color, String tint) {
         boolean expanded = open.contains(id);
-        String words = name + " (" + count + ")";
-        panel.row("wp_set_" + name, PAD, INNER - 23 - extra, ROW, (g, x, y, w, hovered) -> {
+        boolean sorts = !Waypoints.DEATHS_SET.equals(id), off = SetStyles.hidden(id);
+        String words = name + " (" + (count + (sorts ? SetAreas.count(id) : 0)) + ")";
+        if (sorts) SetStyleRows.shown(panel, id, PAD + INNER - 43);
+        panel.row("wp_set_" + name, PAD, INNER - (sorts ? 46 : 23) - extra, ROW, (g, x, y, w, hovered) -> {
             GuiStyle.button(g, x, y, w, ROW, hovered || expanded, true);
             Icons.draw(g, expanded ? "down" : "more", x + 3, y + 4);
             Icons.draw(g, symbol, x + 16, y + 4);
             int dot = Marker.color(null, tint, "", 0);
             if (dot != 0) Marker.dot(g, x + w - 8, y + ROW / 2, 2, dot, 0xFF101010);
-            g.text(panel.font(), panel.font().plainSubstrByWidth(words, w - (dot != 0 ? 48 : 36)), x + 32, y + 6, color == null ? GuiStyle.WHITE : color);
+            g.text(panel.font(), panel.font().plainSubstrByWidth(words, w - (dot != 0 ? 48 : 36)), x + 32, y + 6, off ? GuiStyle.MUTED : color == null ? GuiStyle.WHITE : color);
         }, at -> {
             if (!open.remove(id)) open.add(id);
             lifetimeFor = null;
@@ -352,7 +359,7 @@ public final class WaypointPanel extends PanelTab {
     }
 
     private void localContent(SidePanel panel, OwnPoints own, String id, OwnPoints.LocalSet set, List<OwnPoints.Own> points) {
-        if (points.isEmpty()) panel.note(SidePanel.text("milosmap_waypoints.empty"));
+        if (points.isEmpty() && SetAreas.count(id) == 0) panel.note(SidePanel.text("milosmap_waypoints.empty"));
         for (OwnPoints.Own point : points) {
             Waypoints.Spot spot = spotOf(point);
             row(panel, spot, point.dimension(), point.dimension().equals(shownDimension(panel)), 2);
@@ -364,14 +371,17 @@ public final class WaypointPanel extends PanelTab {
                     () -> Waypoints.delete(spot, panel.screen()));
             panel.gap(ROW + GAP);
         }
+        SetAreas.rows(panel, id);
         keyToggle(panel, id);
         setColor(panel, id, own.color(id), chosen -> {
+            SetAreas.recolor(id, own.color(id), chosen);
             try {
                 own.color(id, chosen);
             } catch (IOException e) {
                 failed(e);
             }
         });
+        SetStyleRows.build(panel, id);
         if (set == null) return;
         long left = set.hours() <= 0 ? 0 : hoursLeft(set.until());
         lifetime(panel, "wp_lifetime", id, left, hours -> {
@@ -502,7 +512,7 @@ public final class WaypointPanel extends PanelTab {
                 live == null ? "milosmap_waypoints.origin.server" : live ? "milosmap_waypoints.state.live" : "milosmap_waypoints.state.fetched",
                 live == null ? null : ONLINE, group.color());
         if (xaero) {
-            panel.icon("wp_fetch_" + group.name(), PAD + INNER - 43, "import", "milosmap_waypoints.fetch", () -> {
+            panel.icon("wp_fetch_" + group.name(), PAD + INNER - 66, "import", "milosmap_waypoints.fetch", () -> {
                 Waypoints.fetch(group, false);
                 open.add(group.id());
                 panel.rebuild();
@@ -515,7 +525,7 @@ public final class WaypointPanel extends PanelTab {
 
     private void serverContent(SidePanel panel, Points.Group group, List<Points.Point> points, boolean xaero, XaeroState.Scope fetched) {
         panel.note(SidePanel.text("milosmap_waypoints.visibility." + group.visibility()));
-        if (points.isEmpty()) panel.note(SidePanel.text("milosmap_waypoints.empty"));
+        if (points.isEmpty() && SetAreas.count(group.id()) == 0) panel.note(SidePanel.text("milosmap_waypoints.empty"));
         String shownIn = shownDimension(panel);
         boolean team = Members.team();
         for (Points.Point point : points) {
@@ -540,9 +550,11 @@ public final class WaypointPanel extends PanelTab {
             }
             panel.gap(ROW + GAP);
         }
+        SetAreas.rows(panel, group.id());
         keyToggle(panel, group.id());
         if (team) {
             setColor(panel, group.id(), group.color(), chosen -> {
+                SetAreas.recolor(group.id(), group.color(), chosen);
                 JsonObject data = new JsonObject();
                 if (chosen.isEmpty()) data.add("farbe", JsonNull.INSTANCE);
                 else data.addProperty("farbe", chosen);
@@ -550,6 +562,7 @@ public final class WaypointPanel extends PanelTab {
             });
             panel.team();
         }
+        SetStyleRows.build(panel, group.id());
         sharedLifetime(panel, group);
         if (xaero && fetched != null && fetched.groups.containsKey(group.id())) {
             panel.toggle("wp_live", "milosmap_waypoints.live.toggle", () -> fetched.groups.getOrDefault(group.id(), false), () -> {
@@ -708,6 +721,7 @@ public final class WaypointPanel extends PanelTab {
     }
 
     private final SymbolPicker symbols = new SymbolPicker();
+    private final MemberEditor editor = new MemberEditor();
 
     private void buildForm(SidePanel panel) {
         Form form = this.form;
@@ -745,11 +759,7 @@ public final class WaypointPanel extends PanelTab {
                 value -> form.category = value, value -> value.isEmpty() ? SidePanel.text("milosmap_waypoints.category.none")
                         : SidePanel.text("milosmap_waypoints.category." + value), Marker.categoryColor(form.category), "");
         symbols.build(panel, "wp_form_icon", form.icon, value -> form.icon = value);
-        // Mitglieder stehen nur an geteilten Punkten.
-        if (point != null || !form.set.startsWith(OwnPoints.PRIVATE)) {
-            panel.textBox("milosmap_waypoints.members", form.members, 200, value -> form.members = value);
-            panel.team();
-        }
+        editor.build(panel, "wp_form", form.people, list -> form.people = list);
         shownError = Waypoints.error;
         if (shownError != null) panel.note(shownError.getString(), 0xFFFF8080);
         panel.saveRow("wp_cancel", () -> close(panel), "wp_save", "milosmap_waypoints.save", () -> save(panel), null);
@@ -832,7 +842,7 @@ public final class WaypointPanel extends PanelTab {
             if (form.icon.isEmpty()) data.add("icon", JsonNull.INSTANCE);
             else data.addProperty("icon", form.icon);
         }
-        if (!form.members.strip().equals(Places.members(point.id()))) data.addProperty("mitglieder", form.members.strip());
+        if (!form.people.equals(Places.memberList(point.id()))) data.add("mitglieder", MemberEditor.wire(form.people));
         if (data.size() == 0) close(panel);
         else {
             sending = true;
@@ -848,11 +858,14 @@ public final class WaypointPanel extends PanelTab {
         String title = Text.plain(form.title, 32);
         try {
             if (form.spot == null) {
-                own.add(title, SidePanel.text("milosmap_waypoints.own.point"), form.dimension, x, y, z, form.set, form.category, form.icon);
+                OwnPoints.Own added = own.add(title, SidePanel.text("milosmap_waypoints.own.point"), form.dimension, x, y, z, form.set,
+                        form.category, form.icon);
+                if (!form.people.isEmpty()) own.people(added, form.people);
             } else {
                 OwnPoints.Own old = form.spot.own();
                 own.replace(old, new OwnPoints.Own(title.isBlank() ? old.name() : title, form.dimension, x, y, z, old.death(),
-                        OwnPoints.PRIVATE.equals(form.set) ? null : form.set, form.category, form.icon));
+                        OwnPoints.PRIVATE.equals(form.set) ? null : form.set, form.category, form.icon,
+                        form.people.isEmpty() ? null : form.people));
             }
             open.add(form.set);
             close(panel);
@@ -865,7 +878,7 @@ public final class WaypointPanel extends PanelTab {
         Form form = this.form;
         if (form == null) return;
         JsonObject request = Points.createPoint(group, title, form.dimension, pos, color, form.icon);
-        if (!form.members.isBlank()) request.getAsJsonObject("daten").addProperty("mitglieder", form.members.strip());
+        if (!form.people.isEmpty()) request.getAsJsonObject("daten").add("mitglieder", MemberEditor.wire(form.people));
         sending = true;
         Waypoints.send(request, answer -> {
             Keep.put("wp.new", "");

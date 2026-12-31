@@ -128,7 +128,7 @@ final class VerwaltungScene {
             ctx.waitFor(mc -> mc.gui.screen() instanceof MapScreen, 200);
             ctx.waitTicks(40);
             ctx.takeScreenshot("verwaltung-4-suche");
-            press(ctx, "player0");
+            press(ctx, "profile0");
             ctx.waitFor(mc -> mc.gui.screen() instanceof ConfirmLinkScreen, 100);
             ctx.waitTicks(5);
             ctx.takeScreenshot("verwaltung-5-profil");

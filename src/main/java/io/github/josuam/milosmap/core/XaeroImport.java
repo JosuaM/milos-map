@@ -1,9 +1,5 @@
 package io.github.josuam.milosmap.core;
 
-import java.io.BufferedInputStream;
-import java.io.DataInput;
-import java.io.DataInputStream;
-import java.io.EOFException;
 import java.io.IOException;
 import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
@@ -22,10 +18,9 @@ import java.util.Properties;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.stream.Stream;
-import java.util.zip.ZipInputStream;
 
 /**
- * Fills the map from the files of Xaero's World Map (surface of the overworld). Only chunks the map has never seen are
+ * Fills the map from the files of Xaero's World Map (the surface of every {@link XaeroDimension}). Only chunks the map has never seen are
  * filled, so nothing newer is overwritten. Works without Minecraft: which block gets which picture and colour comes from two
  * tables the mod writes while the game runs ({@code xaero-blocks.tsv}, {@code xaero-tints.tsv} in the folder of the world).
  */
@@ -38,9 +33,9 @@ public final class XaeroImport {
      * „-2“: Bis 0.62.0 kamen auch ähnliche andere Welten mit (Abbau-Welt mit Löchern). Wer früher importiert hat, bekommt das
      * einmal repariert ({@link #repair}).
      */
-    static final String DONE = "xaero-done-2.txt", OLD_DONE = "xaero-done.txt";
+    static final String DONE = XaeroDimension.OVERWORLD.done(), OLD_DONE = "xaero-done.txt";
     private static final String AGAIN = "xaero-reimport.txt";
-    private static final String LAYER = "minecraft_overworld";
+    private static final String LAYER = XaeroDimension.OVERWORLD.layer;
 
     /** What happens: {@code done} of {@code total} steps and a sentence. */
     public interface Listener {
@@ -60,7 +55,7 @@ public final class XaeroImport {
         void column(int x, int z, Column column);
     }
 
-    private record Look(int id, boolean opaque, boolean water, String tint) {}
+    record Look(int id, boolean opaque, boolean water, String tint) {}
 
     private XaeroImport() {}
 
@@ -94,19 +89,38 @@ public final class XaeroImport {
                 if (lock != null && lock.tryLock() == null) throw new IOException("Minecraft has this map open. Close the game or use the button in the game.");
                 MapStore store = open != null ? open : new MapStore(world, 8);
                 ChunkTimes times = openTimes != null ? openTimes : new ChunkTimes(store);
-                Set<Long> added = importWorld(store, times, key, profiles, settings.getProperty(MAP_SETTING, ""), listener, unknown);
+                Set<Long> added = importWorld(store, times, XaeroDimension.OVERWORLD, key, profiles, settings.getProperty(MAP_SETTING, ""), listener, unknown);
                 chunks += added.size();
             }
         }
         return new Result(chunks, unknown.size());
     }
 
+    /**
+     * Nether (die Decke) oder End in die offene Karte, wie die Oberwelt nur, wo noch nichts ist. Gibt Xaero dafür nichts her, ist das
+     * kein Fehler. Zurück: wie viele Chunks neu sind.
+     */
+    public static int surfaces(MapStore store, ChunkTimes times, Path profiles, XaeroDimension dim, String chosen, Listener listener) throws IOException {
+        int added = importWorld(store, times, dim, store.root().getFileName().toString(), profiles, chosen, listener, new HashSet<>()).size();
+        if (!listener.cancelled()) XaeroDimension.markComplete(store, dim.done());
+        return added;
+    }
+
+    /** Ob aus dieser Dimension noch nicht alles übernommen ist, obwohl schon einmal aus Xaero importiert wurde. */
+    public static boolean missing(MapStore store, XaeroDimension dim) {
+        return imported(store) && !XaeroDimension.complete(store, dim.done());
+    }
+
     // ---- for the upload to the shared map ----------------------------------------------------------------------------
 
     /** Xaero's files of this world, per region ({@code "rx_rz"}), the newest first. */
     public static Map<String, List<Path>> regionFiles(MapStore store, String worldKey, Path profiles, String chosen) throws IOException {
+        return regionFiles(store, XaeroDimension.OVERWORLD, worldKey, profiles, chosen);
+    }
+
+    public static Map<String, List<Path>> regionFiles(MapStore store, XaeroDimension dim, String worldKey, Path profiles, String chosen) throws IOException {
         TreeMap<String, List<Path>> regions = new TreeMap<>();
-        for (Path folder : sources(store, worldKey, profiles, chosen)) {
+        for (Path folder : sources(store, dim, worldKey, profiles, chosen)) {
             try (Stream<Path> files = Files.list(folder)) {
                 for (Path file : (Iterable<Path>) files::iterator) {
                     String name = file.getFileName().toString();
@@ -122,9 +136,9 @@ public final class XaeroImport {
      * Xaero's cave layers of this world, per region, the newest first: {@code caves/<layer>/<rx>_<rz>.zip} next to the surface. A layer holds
      * per column the first floor below the height the cave view started at (up to 30 blocks down); the heights are those of the world.
      */
-    static Map<String, List<Path>> caveFiles(MapStore store, String worldKey, Path profiles, String chosen) throws IOException {
+    static Map<String, List<Path>> caveFiles(MapStore store, XaeroDimension dim, String worldKey, Path profiles, String chosen) throws IOException {
         TreeMap<String, List<Path>> regions = new TreeMap<>();
-        for (Path folder : sources(store, worldKey, profiles, chosen)) {
+        for (Path folder : sources(store, dim, worldKey, profiles, chosen)) {
             Path caves = folder.resolve("caves");
             if (!Files.isDirectory(caves)) continue;
             try (Stream<Path> layers = Files.list(caves)) {
@@ -153,11 +167,15 @@ public final class XaeroImport {
      * each chunk from the newest file that has it. Unreadable files are left out.
      */
     public static Map<Long, Column[]> chunks(List<Path> files, int rx, int rz, XaeroPick pick) {
+        return chunks(XaeroDimension.OVERWORLD, files, rx, rz, pick);
+    }
+
+    public static Map<Long, Column[]> chunks(XaeroDimension dim, List<Path> files, int rx, int rz, XaeroPick pick) {
         Map<Long, Column[]> result = new LinkedHashMap<>();
         for (Path file : files) {
             Map<Long, Column[]> here = new LinkedHashMap<>();
             try {
-                surface(file, rx, rz, (x, z, c) -> here.computeIfAbsent((long) (x >> 4) << 32 | (z >> 4) & 0xFFFFFFFFL, k -> new Column[256])
+                dim.surface(file, rx, rz, (x, z, c) -> here.computeIfAbsent((long) (x >> 4) << 32 | (z >> 4) & 0xFFFFFFFFL, k -> new Column[256])
                         [(x & 15) << 4 | (z & 15)] = c);
             } catch (IOException | RuntimeException e) {
                 System.err.println("Skipped " + file + ": " + e);
@@ -174,7 +192,7 @@ public final class XaeroImport {
         void chunk(int cx, int cz, String[] names);
     }
 
-    private static final String BIOMES_DONE = "xaero-biome.txt";
+    private static final String BIOMES_DONE = XaeroDimension.OVERWORLD.biomes();
 
     /** Ob in diese Karte schon einmal aus Xaero übernommen wurde. */
     static boolean imported(MapStore store) {
@@ -186,14 +204,20 @@ public final class XaeroImport {
         return imported(store) && !Files.exists(store.root().resolve(BIOMES_DONE));
     }
 
+    /** Wie {@link #biomesMissing(MapStore)} für Nether oder End: erst, wenn deren Oberfläche übernommen ist. */
+    public static boolean biomesMissing(MapStore store, XaeroDimension dim) {
+        return XaeroDimension.complete(store, dim.done()) && !Files.exists(store.root().resolve(dim.biomes()));
+    }
+
     /**
-     * Die Biome aus Xaeros Oberwelt, Region für Region; was schon gelesen ist, bleibt liegen. Zurück: wie viele Chunks welche hatten.
+     * Die Biome aus Xaeros Karte einer Dimension, Region für Region; was schon gelesen ist, bleibt liegen. Zurück: wie viele Chunks
+     * welche hatten.
      */
-    public static int biomes(MapStore store, Path profiles, String chosen, BiomeSink sink, Listener listener) throws IOException {
+    public static int biomes(MapStore store, XaeroDimension dim, Path profiles, String chosen, BiomeSink sink, Listener listener) throws IOException {
         String worldKey = store.root().getFileName().toString();
-        Map<String, List<Path>> regions = regionFiles(store, worldKey, profiles, chosen);
-        XaeroPick pick = pick(store, worldKey, profiles, chosen, listener);
-        Path doneFile = store.root().resolve(BIOMES_DONE);
+        Map<String, List<Path>> regions = regionFiles(store, dim, worldKey, profiles, chosen);
+        XaeroPick pick = regions.isEmpty() ? XaeroPick.ALL : pick(store, dim, worldKey, profiles, chosen, listener);
+        Path doneFile = store.root().resolve(dim.biomes());
         Set<String> done = new HashSet<>(Files.isRegularFile(doneFile) ? Files.readAllLines(doneFile, StandardCharsets.UTF_8) : List.of());
         if (!Files.exists(doneFile)) Files.writeString(doneFile, "");
         int number = 0, taken = 0;
@@ -203,7 +227,7 @@ public final class XaeroImport {
             String mark = region.getKey() + "\t" + newest(region.getValue());
             if (done.contains(mark)) continue;
             String[] at = region.getKey().split("_");
-            for (var chunk : chunks(region.getValue(), Integer.parseInt(at[0]), Integer.parseInt(at[1]), pick).entrySet()) {
+            for (var chunk : chunks(dim, region.getValue(), Integer.parseInt(at[0]), Integer.parseInt(at[1]), pick).entrySet()) {
                 String[] names = biomesOf(chunk.getValue());
                 if (names == null) continue;
                 sink.chunk((int) (chunk.getKey() >> 32), chunk.getKey().intValue(), names);
@@ -238,11 +262,20 @@ public final class XaeroImport {
     /** One of Xaero's maps of this server: its name there and how many files it has. */
     public record XaeroMap(String name, int files) {}
 
+    /** Ob Xaero für diesen Server in dieser Dimension überhaupt eine Karte hat. */
+    public static boolean has(Path profiles, String worldKey, XaeroDimension dim) {
+        try {
+            return candidates(dim, worldKey, profiles).stream().anyMatch(maps -> !maps.isEmpty());
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
     /** The maps Xaero has for this server, over all profiles, the biggest first (for the choice in the game). */
     public static List<XaeroMap> maps(Path profiles, String worldKey) {
         Map<String, Integer> found = new HashMap<>();
         try {
-            for (var candidates : candidates(worldKey, profiles)) {
+            for (var candidates : candidates(XaeroDimension.OVERWORLD, worldKey, profiles)) {
                 for (var map : candidates.entrySet()) {
                     try (Stream<Path> files = Files.list(map.getKey())) {
                         int count = (int) files.filter(f -> f.getFileName().toString().endsWith(".zip")).count();
@@ -257,8 +290,8 @@ public final class XaeroImport {
                 .sorted((a, b) -> a.files() != b.files() ? b.files() - a.files() : a.name().compareTo(b.name())).toList();
     }
 
-    /** Per profile the overworld folders of this server with the name Xaero shows for each. */
-    private static List<Map<Path, String>> candidates(String worldKey, Path profiles) throws IOException {
+    /** Per profile the folders of this server and dimension with the name Xaero shows for each. */
+    private static List<Map<Path, String>> candidates(XaeroDimension dim, String worldKey, Path profiles) throws IOException {
         List<Map<Path, String>> result = new ArrayList<>();
         String server = worldKey.substring("server_".length());
         List<Path> all = new ArrayList<>();
@@ -275,7 +308,7 @@ public final class XaeroImport {
                 for (Path folder : (Iterable<Path>) servers::iterator) {
                     String name = folder.getFileName().toString();
                     if (!name.startsWith("Multiplayer_") || !name.substring(12).replaceAll("[^A-Za-z0-9_.-]", "_").equalsIgnoreCase(server)) continue;
-                    Path dimension = folder.resolve("null");
+                    Path dimension = folder.resolve(dim.folder);
                     if (!Files.isDirectory(dimension)) continue;
                     Map<String, String> names = names(folder.resolve("dimension_config.txt"));
                     names.putAll(names(dimension.resolve("dimension_config.txt")));
@@ -314,40 +347,59 @@ public final class XaeroImport {
      * the spawn point, so one world is often spread over several.
      */
     static List<Path> sources(MapStore store, String worldKey, Path profiles, String chosen) throws IOException {
+        return sources(store, XaeroDimension.OVERWORLD, worldKey, profiles, chosen);
+    }
+
+    /**
+     * Nether und End kennen die gewählte Karte nicht (Xaero benennt sie je Dimension anders): dort immer alle. Hat die eigene Karte dort
+     * noch gar nichts zum Vergleichen, zählt der Name des Servers.
+     */
+    private static List<Path> sources(MapStore store, XaeroDimension dim, String worldKey, Path profiles, String chosen) throws IOException {
+        String named = dim == XaeroDimension.OVERWORLD ? chosen : "";
         List<Path> result = new ArrayList<>(), all = new ArrayList<>();
-        boolean fits = false;
-        for (var candidates : candidates(worldKey, profiles)) {
+        boolean fits = false, compared = false;
+        for (var candidates : candidates(dim, worldKey, profiles)) {
             for (var candidate : candidates.entrySet()) {
-                if (!chosen.isEmpty()) {
-                    if (candidate.getValue().equals(chosen)) result.add(candidate.getKey());
+                if (!named.isEmpty()) {
+                    if (candidate.getValue().equals(named)) result.add(candidate.getKey());
                     continue;
                 }
                 all.add(candidate.getKey());
-                fits = fits || fit(store, candidate.getKey()) > SAME_WORLD;
+                if (fits) continue;
+                double fit = fit(store, dim, candidate.getKey());
+                fits = fit > SAME_WORLD;
+                compared |= fit >= 0;
             }
         }
-        return chosen.isEmpty() ? fits ? all : List.of() : result;
+        if (!named.isEmpty()) return result;
+        return fits || dim != XaeroDimension.OVERWORLD && !compared ? all : List.of();
     }
 
     /** So lange gilt eine einmal bestimmte Auswahl: Übernehmen, Höhlen, Biome und Hochladen folgen dicht aufeinander. */
     private static final long PICK_MS = 30 * 60_000;
-    private static String pickedFor;
-    private static long pickedAt;
-    private static XaeroPick picked;
+    private record Picked(XaeroPick pick, long at) {}
+    private static final Map<String, Picked> PICKS = new HashMap<>();
+
+    public static XaeroPick pick(MapStore store, String worldKey, Path profiles, String chosen, Listener listener) throws IOException {
+        return pick(store, XaeroDimension.OVERWORLD, worldKey, profiles, chosen, listener);
+    }
 
     /**
      * Welche Chunks aus welcher Karte zählen ({@link XaeroPick}); bei selbst gewählter Karte alles. Die Hauptkarte ist die mit den
      * meisten Gegenden unter denen, die zur eigenen Karte passen. Liest viele Dateien: nie auf dem Spielthread.
      */
-    public static synchronized XaeroPick pick(MapStore store, String worldKey, Path profiles, String chosen, Listener listener) throws IOException {
-        if (!chosen.isEmpty()) return XaeroPick.ALL;
-        String asked = store.root().toAbsolutePath() + "|" + worldKey + "|" + profiles.toAbsolutePath();
-        if (asked.equals(pickedFor) && System.currentTimeMillis() - pickedAt < PICK_MS) return picked;
+    public static synchronized XaeroPick pick(MapStore store, XaeroDimension dim, String worldKey, Path profiles, String chosen, Listener listener)
+            throws IOException {
+        if (!chosen.isEmpty() && dim == XaeroDimension.OVERWORLD) return XaeroPick.ALL;
+        String asked = store.root().toAbsolutePath() + "|" + worldKey + "|" + profiles.toAbsolutePath() + "|" + dim;
+        Picked before = PICKS.get(asked);
+        if (before != null && System.currentTimeMillis() - before.at() < PICK_MS) return before.pick();
         Map<String, List<Path>> maps = new LinkedHashMap<>();
         Map<String, Set<String>> regions = new HashMap<>();
         Set<String> fitting = new LinkedHashSet<>();
-        Set<Integer> imported = XaeroPick.importedStamps(store, List.of(DONE, OLD_DONE));
-        for (var candidates : candidates(worldKey, profiles)) {
+        boolean compared = false;
+        Set<Integer> imported = XaeroPick.importedStamps(store, List.of(dim.done(), OLD_DONE));
+        for (var candidates : candidates(dim, worldKey, profiles)) {
             for (Path folder : candidates.keySet()) {
                 String id = folder.getFileName().toString();
                 maps.computeIfAbsent(id, k -> new ArrayList<>()).add(folder);
@@ -360,24 +412,23 @@ public final class XaeroImport {
                         imported.add((int) Math.max(60, modified(file)));
                     }
                 }
-                if (fit(store, folder) > SAME_WORLD) fitting.add(id);
+                double fit = fit(store, dim, folder);
+                if (fit > SAME_WORLD) fitting.add(id);
+                compared |= fit >= 0;
             }
         }
+        // Nichts zum Vergleichen (noch nie im End gewesen): die größte Karte führt.
+        if (fitting.isEmpty() && !compared && dim != XaeroDimension.OVERWORLD) fitting.addAll(regions.keySet());
         String main = null;
         for (String id : fitting) if (main == null || regions.getOrDefault(id, Set.of()).size() > regions.getOrDefault(main, Set.of()).size()) main = id;
-        XaeroPick result = main == null ? XaeroPick.ALL : XaeroPick.of(store, maps, main, imported, listener);
-        if (listener == null || !listener.cancelled()) {
-            pickedFor = asked;
-            pickedAt = System.currentTimeMillis();
-            picked = result;
-        }
+        XaeroPick result = main == null ? XaeroPick.ALL : XaeroPick.of(store, dim, maps, main, imported, listener);
+        if (listener == null || !listener.cancelled()) PICKS.put(asked, new Picked(result, System.currentTimeMillis()));
         return result;
     }
 
     /** Für den Selbsttest und nach dem Aufräumen: neu bestimmen. */
     static synchronized void forgetPick() {
-        pickedFor = null;
-        picked = null;
+        PICKS.clear();
     }
 
     /**
@@ -391,12 +442,12 @@ public final class XaeroImport {
     /**
      * How well a Xaero folder fits the map: the share of columns, out of those both know, that show the same block. A server
      * with several worlds has one folder per world. Verglichen werden nur deckende Blöcke: Bei Weizen, Seegras oder Laub am Boden
-     * nennt Xaero die Pflanze, die Karte den Boden darunter.
+     * nennt Xaero die Pflanze, die Karte den Boden darunter. {@code -1}: zu wenig, um es zu sagen.
      */
-    private static double fit(MapStore store, Path folder) throws IOException {
+    private static double fit(MapStore store, XaeroDimension dim, Path folder) throws IOException {
         int[] same = {0}, both = {0};
         List<int[]> common = new ArrayList<>();
-        for (int[] r : store.regions(LAYER)) if (Files.isRegularFile(folder.resolve(r[0] + "_" + r[1] + ".zip"))) common.add(r);
+        for (int[] r : store.regions(dim.layer)) if (Files.isRegularFile(folder.resolve(r[0] + "_" + r[1] + ".zip"))) common.add(r);
         common.sort((a, b) -> a[0] != b[0] ? Integer.compare(a[0], b[0]) : Integer.compare(a[1], b[1]));
         Map<String, Look> looks = Files.isRegularFile(store.root().resolve(BLOCKS)) ? looks(store.root().resolve(BLOCKS)) : Map.of();
         // Über alle verteilt: erst jede so-und-so-vielte, dann die dazwischen, bis genug davon etwas hergeben.
@@ -404,11 +455,11 @@ public final class XaeroImport {
         for (int start = 0; start < step && used < SAMPLES; start++) {
             for (int n = start; n < common.size() && used < SAMPLES; n += step) {
                 int[] r = common.get(n);
-                Region region = store.readRegion(LAYER, r[0], r[1]);
+                Region region = store.readRegion(dim.layer, r[0], r[1]);
                 if (region == null || !anyKnown(region)) continue;
                 int before = both[0];
                 try {
-                    surface(folder.resolve(r[0] + "_" + r[1] + ".zip"), r[0], r[1], (x, z, c) -> {
+                    dim.surface(folder.resolve(r[0] + "_" + r[1] + ".zip"), r[0], r[1], (x, z, c) -> {
                         int i = Region.index(x, z);
                         Palette.Entry ours = store.palette.get(region.paletteId[Region.LAYERS - 1][i]);
                         if (ours == null || c.block() == null) return;
@@ -423,7 +474,7 @@ public final class XaeroImport {
                 if (both[0] - before >= 500) used++;
             }
         }
-        return both[0] < 2000 ? 0 : same[0] / (double) both[0];
+        return both[0] < 2000 ? -1 : same[0] / (double) both[0];
     }
 
     private static boolean anyKnown(Region region) {
@@ -436,14 +487,15 @@ public final class XaeroImport {
         return bracket < 0 ? state : state.substring(0, bracket);
     }
 
-    private static Set<Long> importWorld(MapStore store, ChunkTimes times, String worldKey, Path profiles, String chosen, Listener listener, Set<String> unknown) throws IOException {
-        Map<String, Look> looks = looks(store.root().resolve(BLOCKS));
-        Map<String, Integer> tints = tints(store.root().resolve(TINTS));
+    private static Set<Long> importWorld(MapStore store, ChunkTimes times, XaeroDimension dim, String worldKey, Path profiles, String chosen,
+            Listener listener, Set<String> unknown) throws IOException {
+        Tables tables = new Tables(store, unknown);
         listener.report(0, 1, "Looking for Xaero maps");
-        List<Path> folders = sources(store, worldKey, profiles, chosen);
+        List<Path> folders = sources(store, dim, worldKey, profiles, chosen);
+        if (folders.isEmpty() && dim != XaeroDimension.OVERWORLD) return new LinkedHashSet<>();
         if (folders.isEmpty() && !chosen.isEmpty()) throw new IOException("There is no Xaero map called " + chosen + " for " + worldKey + ".");
         if (folders.isEmpty()) throw new IOException("No Xaero map fits " + worldKey + ". Fly around once on this server with the mod, then try again.");
-        XaeroPick pick = pick(store, worldKey, profiles, chosen, listener);
+        XaeroPick pick = pick(store, dim, worldKey, profiles, chosen, listener);
 
         // Per region the files of all folders, oldest first: a newer file overwrites an older one.
         TreeMap<String, List<Path>> regions = new TreeMap<>();
@@ -455,7 +507,7 @@ public final class XaeroImport {
                 }
             }
         }
-        Path doneFile = store.root().resolve(DONE);
+        Path doneFile = store.root().resolve(dim.done());
         Set<String> done = new HashSet<>(Files.isRegularFile(doneFile) ? Files.readAllLines(doneFile, StandardCharsets.UTF_8) : List.of());
 
         Set<Long> added = new LinkedHashSet<>();
@@ -472,7 +524,8 @@ public final class XaeroImport {
                 String mark = file + "\t" + modified(file);
                 if (done.contains(mark)) continue;
                 try {
-                    fill(store, times, looks, tints, file, rx, rz, pick, here, unknown);
+                    fill(store, times, tables, dim.layer, dim.ground, rx, rz, modified(file), sink -> dim.surface(file, rx, rz, sink),
+                            (cx, cz) -> pick.takes(file, cx, cz), here);
                 } catch (IOException | RuntimeException e) {
                     System.err.println("Skipped " + file + ": " + e);
                     continue;
@@ -495,20 +548,49 @@ public final class XaeroImport {
         }
     }
 
-    private static void fill(MapStore store, ChunkTimes times, Map<String, Look> looks, Map<String, Integer> tints, Path file, int rx, int rz,
-            XaeroPick pick, Set<Long> claimed, Set<String> unknown) throws IOException {
-        long time = modified(file);
-        Region region = store.region(LAYER, rx, rz, true);
+    /** Die Tabellen eines Laufs; {@code unknown}: Blöcke, für die keine Zeile da war. */
+    static final class Tables {
+        final Map<String, Look> looks;
+        final Map<String, Integer> tints;
+        final Set<String> unknown;
+
+        Tables(MapStore store, Set<String> unknown) throws IOException {
+            looks = looks(store.root().resolve(BLOCKS));
+            tints = tints(store.root().resolve(TINTS));
+            this.unknown = unknown;
+        }
+    }
+
+    /** Woher die Spalten einer Gegend kommen. */
+    interface Columns {
+        void read(Sink sink) throws IOException;
+    }
+
+    /** Ob dieser Chunk aus dieser Quelle übernommen wird. */
+    interface Takes {
+        boolean chunk(int cx, int cz);
+    }
+
+    /**
+     * Trägt die Spalten einer Gegend in die Ebene {@code layer} ein, nur in Chunks, die dort noch niemand gesehen hat; sie bekommen das
+     * Alter {@code time}. {@code fallback}: was unter Blumen und dergleichen liegt, wo sonst nichts bekannt ist.
+     */
+    static void fill(MapStore store, ChunkTimes times, Tables tables, String layer, String fallback, int rx, int rz, long time, Columns columns,
+            Takes takes, Set<Long> claimed) throws IOException {
+        Region region = store.region(layer, rx, rz, true);
         store.hold(region);
         try {
-            fill(store, times, looks, tints, file, rx, rz, pick, claimed, unknown, region, time);
+            fill(store, times, tables, layer, fallback, time, columns, takes, claimed, region);
         } finally {
             store.release(region);
         }
     }
 
-    private static void fill(MapStore store, ChunkTimes times, Map<String, Look> looks, Map<String, Integer> tints, Path file, int rx, int rz,
-            XaeroPick pick, Set<Long> claimed, Set<String> unknown, Region region, long time) throws IOException {
+    private static void fill(MapStore store, ChunkTimes times, Tables tables, String layerId, String fallback, long time, Columns columns,
+            Takes takes, Set<Long> claimed, Region region) throws IOException {
+        Map<String, Look> looks = tables.looks;
+        Map<String, Integer> tints = tables.tints;
+        Set<String> unknown = tables.unknown;
         int before = region.version;
         Map<Long, Boolean> free = new HashMap<>();
         short[] ids = new short[Region.LAYERS];
@@ -517,10 +599,10 @@ public final class XaeroImport {
         Set<Long> filled = new HashSet<>();
         // Chests, banners and the like have no picture from above, and Xaero saved nothing below them: the ground next to them.
         Look[] ground = {null};
-        surface(file, rx, rz, (x, z, c) -> {
+        columns.read((x, z, c) -> {
             int cx = x >> 4, cz = z >> 4;
             long key = ImageRenderer.chunkKey(cx, cz);
-            if (!free.computeIfAbsent(key, k -> !claimed.contains(k) && pick.takes(file, cx, cz) && (times.seconds(LAYER, cx, cz) == 0 || empty(region, cx, cz)))) return;
+            if (!free.computeIfAbsent(key, k -> !claimed.contains(k) && takes.chunk(cx, cz) && (times.seconds(layerId, cx, cz) == 0 || empty(region, cx, cz)))) return;
             Arrays.fill(ids, (short) 0);
             Arrays.fill(heights, (short) 0);
             Arrays.fill(colors, 0);
@@ -546,7 +628,7 @@ public final class XaeroImport {
                 if (look != null) {
                     int at = look.opaque() ? Region.LAYERS - 1 : Math.min(layer, Region.LAYERS - 2);
                     // Flowers, grass, glass and the like: Xaero saved nothing below them, so the ground of this place goes there.
-                    Look below = ground[0] != null ? ground[0] : looks.get("minecraft:grass_block[snowy=false]");
+                    Look below = ground[0] != null ? ground[0] : looks.get(fallback);
                     if (!look.opaque() && below != null) {
                         ids[Region.LAYERS - 1] = (short) below.id();
                         heights[Region.LAYERS - 1] = (short) (c.height() - 1);
@@ -560,7 +642,7 @@ public final class XaeroImport {
             if (ids[0] == 0 && ids[1] == 0 && ids[2] == 0) return;
             // Nie eine Spalte ohne Boden (nur Wasser oder Glas, der Block darunter unbekannt): Man sähe durch die Karte hindurch.
             if (ids[Region.LAYERS - 1] == 0) {
-                Look below = ground[0] != null ? ground[0] : looks.get("minecraft:grass_block[snowy=false]");
+                Look below = ground[0] != null ? ground[0] : looks.get(fallback);
                 if (below != null) {
                     ids[Region.LAYERS - 1] = (short) below.id();
                     heights[Region.LAYERS - 1] = (short) (c.height() - 1);
@@ -571,10 +653,10 @@ public final class XaeroImport {
             filled.add(key);
         });
         for (long key : filled) {
-            times.mark(LAYER, region, (int) (key >> 32), (int) key, Math.max(60, time));
+            times.mark(layerId, region, (int) (key >> 32), (int) key, Math.max(60, time));
             claimed.add(key);
         }
-        if (region.version != before) store.keep(LAYER, region);
+        if (region.version != before) store.keep(layerId, region);
     }
 
     private static boolean empty(Region region, int cx, int cz) {
@@ -703,147 +785,8 @@ public final class XaeroImport {
         });
     }
 
-    /** Reads one region file ({@code <rx>_<rz>.zip}, save format 4 to 8) and hands over every saved column. */
+    /** Liest eine Gegend mit allen gespeicherten Spalten ({@link XaeroFile}). */
     static void read(Path file, int rx, int rz, Sink sink) throws IOException {
-        try (ZipInputStream zip = new ZipInputStream(new BufferedInputStream(Files.newInputStream(file), 1 << 16))) {
-            if (zip.getNextEntry() == null) throw new IOException("Empty file");
-            DataInputStream in = new DataInputStream(new BufferedInputStream(zip, 1 << 16));
-            int first = in.read();
-            if (first != 255) throw new IOException("Old Xaero format");
-            int version = in.readInt();
-            int minor = version & 0xFFFF, major = version >>> 16;
-            if (major < 4 || major > 8) throw new IOException("Unknown Xaero format " + major + "." + minor);
-            List<String> states = new ArrayList<>(), biomes = new ArrayList<>();
-            for (int tileChunk = in.read(); tileChunk >= 0; tileChunk = in.read()) {
-                int tcx = tileChunk >> 4, tcz = tileChunk & 15;
-                for (int tx = 0; tx < 4; tx++) {
-                    for (int tz = 0; tz < 4; tz++) {
-                        int parameters = in.readInt();
-                        if (parameters == -1) continue;
-                        int x0 = rx * Region.SIZE + tcx * 64 + tx * 16, z0 = rz * Region.SIZE + tcz * 64 + tz * 16;
-                        for (int bx = 0; bx < 16; bx++) {
-                            for (int bz = 0; bz < 16; bz++) {
-                                if (bx + bz > 0) parameters = in.readInt();
-                                sink.column(x0 + bx, z0 + bz, column(in, parameters, minor, major, states, biomes));
-                            }
-                        }
-                        if (minor >= 4) in.readByte();
-                        if (minor >= 6) {
-                            in.readInt();
-                            if (minor >= 7) in.readByte();
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    private static Column column(DataInputStream in, int p, int minor, int major, List<String> states, List<String> biomes) throws IOException {
-        String block = (p & 1) == 0 ? "minecraft:grass_block[snowy=false]" : state(in, (p & 0x200000) != 0, states);
-        int height;
-        if ((p & 64) != 0) height = in.readUnsignedByte();
-        else {
-            int high = (p >> (minor >= 4 ? 25 : 24)) & 15;
-            height = (((p >> 12) & 255) | (high << 8)) << 20 >> 20;
-        }
-        int top = height;
-        if (minor >= 4 && (p & 0x1000000) != 0) top = in.readUnsignedByte();
-        // Only one byte is saved; heights below 0 or above 255 continue from the block below.
-        if (top != height) {
-            top = (height & ~255) | top;
-            if (top < height) top += 256;
-        }
-        List<String> overlays = List.of();
-        if ((p & 2) != 0) {
-            int count = in.readUnsignedByte();
-            overlays = new ArrayList<>(count);
-            for (int i = 0; i < count; i++) overlays.add(overlay(in, minor, major, states));
-        }
-        int colorType = minor < 5 ? (p >> 2) & 3 : 0;
-        if (colorType == 3) in.readInt();
-        String biome = null; // nicht gespeichert: Farben nehmen dann die der Ebene, als Biom zählt es nicht
-        if ((colorType != 0 && colorType != 3) || (p & 0x100000) != 0) {
-            if ((p & 0x400000) != 0) {
-                String name = (p & 0x800000) != 0 ? "#" + in.readInt() : in.readUTF();
-                biome = name.indexOf(':') < 0 ? "minecraft:" + name : name;
-                biomes.add(biome);
-            } else {
-                biome = entry(biomes, in.readInt());
-            }
-        }
-        if (minor == 2 && (p & 16) != 0) in.readByte();
-        return new Column(block, height, top, overlays, biome);
-    }
-
-    private static String overlay(DataInputStream in, int minor, int major, List<String> states) throws IOException {
-        int o = in.readInt();
-        String block = (o & 1) == 0 ? "minecraft:water[level=0]" : state(in, (o & 1024) != 0, states);
-        if (minor < 1 && (o & 2) != 0) in.readInt();
-        int light = (o >> 8) & 3;
-        if (light == 2 || (o & 4) != 0) in.readInt();
-        if (minor < 8 && (o & 8) != 0) in.readInt();
-        return block;
-    }
-
-    private static String state(DataInputStream in, boolean fresh, List<String> states) throws IOException {
-        if (!fresh) return entry(states, in.readInt());
-        String state = stateName(in);
-        states.add(state);
-        return state;
-    }
-
-    private static String entry(List<String> list, int i) throws IOException {
-        if (i < 0 || i >= list.size()) throw new IOException("Broken Xaero file");
-        return list.get(i);
-    }
-
-    /** A block state in the game's binary format, as {@code name[property=value,…]} with sorted properties. */
-    private static String stateName(DataInput in) throws IOException {
-        byte type = in.readByte();
-        if (type != 10) throw new IOException("Broken block state");
-        in.readUTF();
-        Map<?, ?> root = (Map<?, ?>) tag(in, 10, 0);
-        Object name = root.get("Name") != null ? root.get("Name") : root.get("id");
-        Object properties = root.get("Properties") != null ? root.get("Properties") : root.get("properties");
-        String text = String.valueOf(name);
-        if (properties instanceof Map<?, ?> map && !map.isEmpty()) {
-            TreeMap<String, String> sorted = new TreeMap<>();
-            map.forEach((k, v) -> sorted.put(String.valueOf(k), String.valueOf(v)));
-            StringBuilder b = new StringBuilder(text).append('[');
-            sorted.forEach((k, v) -> b.append(k).append('=').append(v).append(','));
-            b.setCharAt(b.length() - 1, ']');
-            text = b.toString();
-        }
-        return text;
-    }
-
-    private static Object tag(DataInput in, int type, int depth) throws IOException {
-        if (depth > 16) throw new IOException("Broken block state");
-        switch (type) {
-            case 1: return in.readByte();
-            case 2: return in.readShort();
-            case 3: return in.readInt();
-            case 4: return in.readLong();
-            case 5: return in.readFloat();
-            case 6: return in.readDouble();
-            case 7: in.skipBytes(in.readInt()); return "";
-            case 8: return in.readUTF();
-            case 9: {
-                int inner = in.readByte(), n = in.readInt();
-                for (int i = 0; i < n; i++) tag(in, inner, depth + 1);
-                return "";
-            }
-            case 10: {
-                Map<String, Object> map = new LinkedHashMap<>();
-                for (int t = in.readByte(); t != 0; t = in.readByte()) {
-                    String key = in.readUTF();
-                    map.put(key, tag(in, t, depth + 1));
-                }
-                return map;
-            }
-            case 11: in.skipBytes(4 * in.readInt()); return "";
-            case 12: in.skipBytes(8 * in.readInt()); return "";
-            default: throw new EOFException("Broken block state");
-        }
+        XaeroFile.read(file, rx, rz, sink);
     }
 }

@@ -8,7 +8,8 @@ import java.util.Set;
 
 /**
  * Ein Eintrag des Dorfplans, wie ihn der Kartenserver nennt (Gebiet mit {@code art}): Haus, Grundstück, Feld und Platz haben
- * Ringe aus Blockecken, Straße und Wegpunkt eine Linie aus Blöcken. Farben wie auf der Webseite, nach dem Zustand.
+ * Ringe aus Blockecken, Straße und Wegpunkt eine Linie aus Blöcken. Farben wie auf der Webseite, nach dem Zustand; eine beim
+ * Planen gelegte Straße darf ihre eigene haben.
  */
 public record PlanShape(String art, String name, String owner, int color, List<List<int[]>> rings, List<int[]> line, int width) {
     private static final Set<String> AREAS = Set.of("haus", "grundstueck", "feld", "platz"), LINES = Set.of("strasse", "waypoint");
@@ -31,7 +32,9 @@ public record PlanShape(String art, String name, String owner, int color, List<L
                 if (line.isEmpty()) return null;
             } else return null;
             int width = data.has("breite") ? data.get("breite").getAsInt() : 3;
-            return new PlanShape(art, text(data, "name"), text(data, "besitzer"), color(art, text(data, "zustand")), rings, line, width);
+            String own = text(data, "farbe");
+            int color = art.equals("strasse") && own.matches("#[0-9a-fA-F]{6}") ? Integer.parseInt(own.substring(1), 16) : color(art, text(data, "zustand"));
+            return new PlanShape(art, text(data, "name"), text(data, "besitzer"), color, rings, line, width);
         } catch (RuntimeException unreadable) {
             return null;
         }

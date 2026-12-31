@@ -217,15 +217,14 @@ final class PostScene {
         ctx.setScreen(MapScreen::new);
         ctx.waitTicks(20);
         ctx.takeScreenshot("zeichnen-knopf");
-        tool(ctx, 0);
+        Werkzeug.klick(ctx, "pen");
         stroke(ctx, new double[][] {{150, 90}, {175, 70}, {200, 95}, {225, 70}, {250, 90}});
         ctx.waitFor(mc -> Members.objects().of("drawing").size() == 1, 600);
-        tool(ctx, 2);
+        Werkzeug.klick(ctx, "line");
         stroke(ctx, new double[][] {{140, 160}, {200, 160}, {260, 160}});
         ctx.waitFor(mc -> Members.objects().of("drawing").size() == 2, 600);
-        tool(ctx, 5);
-        swatch(ctx, 4);
-        tool(ctx, 3);
+        Werkzeug.farbe(ctx, "pen", 4);
+        Werkzeug.klick(ctx, "pen");
         stroke(ctx, new double[][] {{270, 100}, {300, 130}, {330, 150}});
         ctx.waitFor(mc -> Members.objects().of("drawing").size() == 3, 600);
         ctx.waitTicks(10);
@@ -258,20 +257,20 @@ final class PostScene {
         ctx.waitTicks(10);
         ctx.takeScreenshot("zeichnen-zweiter");
 
-        tool(ctx, 4);
+        Werkzeug.klick(ctx, "eraser");
         // Rechts vom Strich des Freundes, damit nur die Linie getroffen wird.
         click(ctx, 240, 160);
         ctx.waitFor(mc -> Members.objects().of("drawing").size() == 3, 600);
         ctx.waitTicks(10);
         ctx.takeScreenshot("zeichnen-radiert");
-        tool(ctx, 6);
+        Werkzeug.klick(ctx, "hide");
         ctx.getInput().pressKey(InputConstants.KEY_ESCAPE);
         ctx.waitTicks(5);
         ctx.takeScreenshot("zeichnen-ausgeblendet");
         need(ctx.computeOnClient(mc -> mc.gui.screen() instanceof MapScreen), "Esc closed the map instead of the tools");
         need(drawings(ctx) == 3, "drawings left: " + drawings(ctx));
-        tool(ctx, 0);
-        tool(ctx, 6);
+        Werkzeug.klick(ctx, "pen");
+        Werkzeug.klick(ctx, "hide");
         ctx.setScreen(() -> null);
     }
 
@@ -341,16 +340,5 @@ final class PostScene {
         ctx.waitTicks(3);
     }
 
-    /** Knopf {@code i} des Zeichnens: die Spalte rechts, die Werkzeuge links daneben. */
-    private static void tool(ClientGameTestContext ctx, int i) {
-        int[] at = ctx.computeOnClient(mc -> ((MapScreen) mc.gui.screen()).rail("draw"));
-        click(ctx, at[0] - i * 22 + 10, at[1] + 10);
-    }
 
-    /** Farbe {@code i}: über dem Farbknopf. */
-    private static void swatch(ClientGameTestContext ctx, int i) {
-        int[] at = ctx.computeOnClient(mc -> ((MapScreen) mc.gui.screen()).rail("draw"));
-        int width = ctx.computeOnClient(mc -> mc.getWindow().getGuiScaledWidth());
-        click(ctx, Math.min(at[0] - 5 * 22, width - 8 * 16 - 6) + i * 16 + 7, at[1] - 10);
-    }
 }

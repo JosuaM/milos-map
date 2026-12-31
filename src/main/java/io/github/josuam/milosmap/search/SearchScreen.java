@@ -15,7 +15,7 @@ import com.mojang.blaze3d.platform.InputConstants;
 
 /**
  * Die Suche ohne Karte: dasselbe Feld unten links wie auf der Karte, dahinter bleibt das Spiel sichtbar. Ein Ort oder
- * eine Base öffnet die Karte dort, ein Spieler seine Seite.
+ * eine Base öffnet die Karte dort; ein Spieler seine Mitgliedskarte und, wenn er oder seine Base bekannt ist, die Karte dort.
  */
 public final class SearchScreen extends CompatScreen implements MapSearch.Surface {
     private final MapSearch search = new MapSearch(this);

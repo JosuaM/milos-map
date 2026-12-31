@@ -3,14 +3,21 @@ package io.github.josuam.milosmap.areas;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import io.github.josuam.milosmap.core.AreaRules;
 import io.github.josuam.milosmap.core.Areas;
+import io.github.josuam.milosmap.core.MemberList;
 import io.github.josuam.milosmap.feature.Text;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Ein Gebiet, wie es auf der Karte liegt: aus einem Objekt des Kartenservers oder der Ablage auf diesem PC. */
+/**
+ * Ein Gebiet, wie es auf der Karte liegt: aus einem Objekt des Kartenservers oder der Ablage auf diesem PC. {@code color}:
+ * die eigene Farbe als 0xRRGGBB, -1 ohne (dann die des Sets). Haus, Feld und Grundstück des Dorfplans haben ein
+ * {@code plan}.
+ */
 public record Area(String id, String name, int color, List<List<int[]>> rings, String board, String visibility,
-        String assignedId, String assignedName, String creator, JsonObject object) {
+        String assignedId, String assignedName, String creator, JsonObject object, String art, String plan, String status,
+        String set, String furnishing, String owner, List<MemberList.Member> members) {
     static final String LOCAL_PREFIX = "local-";
 
     public boolean local() {
@@ -19,6 +26,10 @@ public record Area(String id, String name, int color, List<List<int[]>> rings, S
 
     public boolean contains(int blockX, int blockZ) {
         return Areas.contains(rings, blockX, blockZ);
+    }
+
+    AreaRules.Group group() {
+        return AreaRules.group(art, plan);
     }
 
     static JsonArray json(List<List<int[]>> rings) {
@@ -36,7 +47,12 @@ public record Area(String id, String name, int color, List<List<int[]>> rings, S
         return all;
     }
 
-    /** {@code null}, wenn diese Mod das Objekt nicht lesen kann. */
+    /** Ein Gebiet, das aus der Webseite übernommen wurde (Vorzeigebereich, Redstone Ozean …). */
+    static boolean fromWeb(JsonObject object) {
+        return object.get("daten") instanceof JsonObject data && string(data, "herkunft").startsWith("areas:");
+    }
+
+    /** {@code null}, wenn diese Mod das Objekt nicht lesen kann (Straßen und Wegpunkte des Plans haben keine Ringe). */
     static Area read(JsonObject object) {
         try {
             JsonObject data = object.getAsJsonObject("daten");
@@ -49,13 +65,16 @@ public record Area(String id, String name, int color, List<List<int[]>> rings, S
                 if (ring.size() >= 3) rings.add(ring);
             }
             if (rings.isEmpty()) return null;
-            String colour = data.get("farbe").getAsString();
-            int rgb = colour.matches("#[0-9a-fA-F]{6}") ? Integer.parseInt(colour.substring(1), 16) : 0xFFFFFF;
+            String colour = string(data, "farbe");
+            int rgb = colour.matches("#[0-9a-fA-F]{6}") ? Integer.parseInt(colour.substring(1), 16) : -1;
             JsonObject assigned = data.get("zugewiesen") instanceof JsonObject a ? a : null;
-            return new Area(object.get("id").getAsString(), Text.plain(data.get("name").getAsString(), 60), rgb, rings,
+            String art = string(data, "art");
+            return new Area(object.get("id").getAsString(), Text.plain(string(data, "name"), 60), rgb, rings,
                     string(data, "board"), string(object, "sichtbarkeit"),
                     assigned == null ? "" : string(assigned, "id"), assigned == null ? "" : Text.plain(string(assigned, "name"), 32),
-                    object.get("erstelltVon") instanceof JsonObject by ? string(by, "id") : "", object);
+                    object.get("erstelltVon") instanceof JsonObject by ? string(by, "id") : "", object,
+                    art.isEmpty() ? AreaRules.FREE_ART : art, string(data, "plan"), string(data, "zustand"), string(data, "set"),
+                    string(data, "einrichtung"), Text.plain(string(data, "besitzer"), 80), MemberList.read(data.get("mitglieder")));
         } catch (RuntimeException e) {
             return null;
         }

@@ -24,6 +24,8 @@ import io.github.josuam.milosmap.search.MapSearch;
 import io.github.josuam.milosmap.share.CaveWatcher;
 import io.github.josuam.milosmap.share.core.Worlds;
 import io.github.josuam.milosmap.waypoints.Points;
+import java.util.Comparator;
+import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
@@ -37,10 +39,10 @@ import net.minecraft.network.chat.Component;
 
 /**
  * The overview map in the game, fullscreen. Drag with the left mouse button to move, scroll to zoom, drag with the right mouse
- * button to select a rectangle; a right click opens a small menu (rendering the rectangle starts there). Dimensions and
- * layers sit in the dropdown at the top left, the search field at the bottom left, coordinates and time at the top right.
- * The column at the right edge opens waypoints, tasks, drawing, mail and the admin tools; everything else is behind the
- * small button in the corner.
+ * button to select a rectangle; a right click opens a small menu (rendering the rectangle starts there). Dimensions sit in
+ * the dropdown at the top left, the height button and the search field at the bottom left, coordinates and time at the top right.
+ * The column at the right edge opens drawing, mail, tasks, waypoints and the admin tools; everything else unfolds from the
+ * small button in the corner. What is open stays open ({@link MapMemory}).
  *
  * <p>Der Schirm selbst hält nur zusammen: Lebenslauf, Reihenfolge des Zeichnens und wer eine Eingabe bekommt. Die Teile:
  * {@link MapViewport} (Ausschnitt), {@link MapTiles} und {@link MapTerrain} (Kartenbild), {@link MapOverlays} (Gebiete und
@@ -201,6 +203,7 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
         if (!opened) {
             opened = true;
             view.centerOnSelf();
+            restoreView();
         }
         tiles.restore();
         menu.close();
@@ -209,6 +212,8 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
         if (first != null) {
             wantSearch = first.equals("search");
             panel.select(first);
+            // Ohne eigenen Wunsch steht das Seitenfeld wieder da, das beim letzten Mal offen war.
+            if ((first.isEmpty() || first.equals("menu")) && !noMap()) panel.select(MapMemory.panel());
             first = null;
         }
         panel.build(height);
@@ -221,6 +226,22 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
     @Override
     public void rebuild() {
         rebuildWidgets();
+    }
+
+    /** Die zuletzt angesehene Dimension und Höhe wieder zeigen; die Mitte bleibt bei dir, umgerechnet. */
+    private void restoreView() {
+        String layer = MapMemory.view();
+        if (layer == null) return;
+        if (Names.isCut(layer)) {
+            String dimension = Names.dimensionOf(layer);
+            if (ServerRules.caveBlocked(dimension.equals("minecraft_the_nether"))) return;
+            int y = Names.cutAt(layer);
+            MapStore.cutY(y);
+            SharedMap.caveY(y);
+            layer = Names.cutOf(dimension);
+        }
+        view.switchDimension(Names.dimensionOf(layer));
+        MilosMapClient.pickLayer(layer);
     }
 
     private boolean interrupted;
@@ -239,6 +260,7 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
     public void removed() {
         panel.leave();
         MapViewport.saveZoom();
+        MapMemory.keepView();
         MapTextures.closeView();
         terrain.close();
         super.removed();
@@ -283,7 +305,7 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
         }
         if (noMap()) {
             // Kam das Verbot bei offenen Einstellungen: ein anderer Reiter geht zu.
-            if (panel.section() != null && !panel.tabs().contains(panel.section())) panel.close();
+            if (panel.section() != null && !panel.tabs().contains(panel.section())) dropPanel();
             panel.tick();
             return;
         }
@@ -291,9 +313,15 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
         panel.tick();
         search.tick();
         // A tab may appear or go while the map is open (a right that was given or taken).
-        if (panel.section() != null && !panel.section().available()) panel.close();
+        if (panel.section() != null && !panel.section().available()) dropPanel();
         overlays.tick();
         tiles.list();
+    }
+
+    /** Ein Reiter, den es gerade nicht mehr gibt, geht zu, bleibt aber gemerkt. */
+    private void dropPanel() {
+        panel.select("");
+        rebuild();
     }
 
     /** Tells the shared map what is on screen: only that is fetched from the server, and only while this screen is open. */
@@ -347,7 +375,7 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
         boolean wide = wideWindow();
         search.setVisible(!wide);
         if (!wide) {
-            info.drawBottomLine(g, viewed);
+            info.drawBottomLine(g, viewed, rail.left());
             info.drawInfo(g, mx, my);
             if (Settings.ageView) overlays.drawAgeLegend(g, width - 6, MapInfoBar.TOP + 20);
             layers.draw(g, mx, my);
@@ -533,7 +561,7 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
         boolean fresh = !Names.isCut(MilosMapClient.viewedLayer());
         MapStore.cutY(y);
         SharedMap.caveY(y);
-        if (fresh) showLayer(Names.CUT);
+        if (fresh) showLayer(Names.cutOf(Names.dimensionOf(MilosMapClient.viewedLayer())));
     }
 
     /** Jumps to one of your areas and selects it. */
@@ -542,8 +570,10 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
         Settings.pixelsPerBlock = preset.px();
         Settings.selection = new int[] {preset.x1(), preset.z1(), preset.x2(), preset.z2()};
         Settings.save();
-        if (Names.isCut(preset.layer())) cutAt(Names.cutAt(preset.layer()));
-        else showLayer(preset.layer());
+        if (Names.isCut(preset.layer())) {
+            showLayer(Names.cutOf(Names.dimensionOf(preset.layer())));
+            cutAt(Names.cutAt(preset.layer()));
+        } else showLayer(preset.layer());
         centerBetween(preset.layer(), preset.x1(), preset.z1(), preset.x2(), preset.z2());
     }
 
@@ -583,10 +613,6 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
             setFocused(null);
             return true;
         }
-        if (e.button() == LEFT && layers.click(e.x(), e.y())) {
-            setFocused(null);
-            return true;
-        }
         if (e.button() == LEFT && !panel.contains(e.x(), e.y()) && info.clickClock(e.x(), e.y())) {
             setFocused(null);
             return true;
@@ -594,6 +620,11 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
         if (search.contains(e.x(), e.y())) {
             if (e.button() != LEFT) return true;
             if (!search.click(e.x(), e.y())) setFocused(search.field());
+            return true;
+        }
+        // Nach der Suche: Ihre Trefferliste liegt über dem Höhenregler.
+        if (e.button() == LEFT && !panel.contains(e.x(), e.y()) && layers.click(e.x(), e.y())) {
+            setFocused(null);
             return true;
         }
         if (e.button() == LEFT && !panel.contains(e.x(), e.y()) && info.clickCoords(e.x(), e.y())) return true;
@@ -623,7 +654,10 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
             draggingMap = true;
             return true;
         }
-        for (Feature feature : Features.all()) {
+        // Wer hier einen eigenen Knopf oder ein Fenster hat, bekommt den Klick vor den Werkzeugen der anderen.
+        List<Feature> first = new ArrayList<>(Features.all());
+        if (button) first.sort(Comparator.comparingInt(f -> f.overButton(this, e.x(), e.y()) ? 0 : 1));
+        for (Feature feature : first) {
             if (Settings.enabled && feature.mousePressed(this, e)) {
                 held = feature;
                 heldButton = e.button();
@@ -708,6 +742,7 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
         if (panel.contains(x, y)) { panel.scroll(scrollY); return true; }
         if (noMap()) return true;
         if (search.contains(x, y) || layers.scroll(x, y, scrollY)) return true;
+        if (Settings.enabled && Features.all().stream().anyMatch(f -> f.overButton(this, x, y))) return true;
         view.zoomAt(x, y, Math.pow(1.32, scrollY));
         return true;
     }
@@ -779,7 +814,7 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
             if (menu.ofDrag()) MapSelection.clear();
             return true;
         }
-        if (layers.close() || rail.close()) return true;
+        if (layers.close()) return true;
         if (search.open()) { search.clear(); return true; }
         if (panel.section() != null) { panel.close(); return true; }
         if (Settings.selection != null) { MapSelection.clear(); return true; }

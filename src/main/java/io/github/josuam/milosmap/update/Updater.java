@@ -1,5 +1,6 @@
 package io.github.josuam.milosmap.update;
 
+import io.github.josuam.milosmap.Hud;
 import io.github.josuam.milosmap.share.core.Edition;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -52,7 +53,7 @@ public final class Updater {
 
     public static void auto(boolean on) {
         Settings.setOption("update.auto", on ? "on" : "off");
-        say(Component.translatable(on ? "milos_map.update.auto_on" : "milos_map.update.auto_off"));
+        Hud.notice(Component.translatable(on ? "milos_map.update.auto_on" : "milos_map.update.auto_off"));
         if (on && offer != null && !done) install();
     }
 
@@ -72,7 +73,8 @@ public final class Updater {
             // Beim Start gab es noch keinen Chat: Was dort passiert ist, steht jetzt da.
             if (auto() && offer != null && !told && Minecraft.getInstance().player != null) {
                 told = true;
-                say(Component.translatable(done ? "milos_map.update.ready" : busy ? "milos_map.update.loading" : "milos_map.update.failed"));
+                if (!done && !busy) say(Component.translatable("milos_map.update.failed"));
+                else Hud.notice(Component.translatable(done ? "milos_map.update.ready" : "milos_map.update.loading"));
             }
             return;
         }
@@ -147,7 +149,7 @@ public final class Updater {
         Offer wanted = offer;
         Path jar = jar();
         if (wanted == null || jar == null) {
-            say(Component.translatable("milos_map.update.none"));
+            Hud.notice(Component.translatable("milos_map.update.none"));
             return;
         }
         if (!Installer.AVAILABLE) {
@@ -155,18 +157,18 @@ public final class Updater {
             return;
         }
         if (busy || done) {
-            say(Component.translatable(done ? "milos_map.update.ready" : "milos_map.update.loading"));
+            Hud.notice(Component.translatable(done ? "milos_map.update.ready" : "milos_map.update.loading"));
             return;
         }
         busy = true;
-        say(Component.translatable("milos_map.update.loading"));
+        Hud.notice(Component.translatable("milos_map.update.loading"));
         CompletableFuture.runAsync(() -> {
             Path temp = jar.resolveSibling(TEMP);
             try {
                 Installer.install(jar, wanted.file(), wanted.sha256(), version(MilosMapClient.MOD_ID));
                 done = true;
                 if (Minecraft.getInstance().player != null) told = true;
-                say(Component.translatable("milos_map.update.ready"));
+                Hud.notice(Component.translatable("milos_map.update.ready"));
             } catch (IOException | RuntimeException e) {
                 MilosMapClient.LOG.warn("Update failed: {}", e.toString());
                 try {

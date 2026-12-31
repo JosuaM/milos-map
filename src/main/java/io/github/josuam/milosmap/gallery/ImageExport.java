@@ -11,6 +11,7 @@ import static io.github.josuam.milosmap.MilosMapClient.lastExport;
 import static io.github.josuam.milosmap.MilosMapClient.renderCancelled;
 import io.github.josuam.milosmap.MilosMapClient;
 import io.github.josuam.milosmap.Settings;
+import io.github.josuam.milosmap.capture.XaeroStatus;
 import io.github.josuam.milosmap.capture.XaeroTables;
 import io.github.josuam.milosmap.sharedmap.SharedMap;
 import io.github.josuam.milosmap.core.ImageRenderer;
@@ -33,9 +34,10 @@ public final class ImageExport {
         return Math.max(1, Math.round(passed * (1 - done) / done / 1000));
     }
 
-    static String duration(long seconds) {
-        return seconds < 60 ? seconds + " s" : seconds < 3600 ? seconds / 60 + " min " + seconds % 60 + " s" : seconds / 3600 + " h " + seconds % 3600 / 60 + " min";
-    }
+    static String duration(long seconds) { return XaeroStatus.duration(seconds); }
+
+    /** Ob gerade ein Bild entsteht: Nur dann steht hier dessen Zeile, sonst die Meldung, die der laufende Auftrag selbst setzt. */
+    private static volatile boolean picture;
 
     /** Ab wann eine fertige Statusmeldung nicht mehr gezeigt wird, und welche zuletzt gezählt hat. */
     private static long statusFade;
@@ -43,9 +45,9 @@ public final class ImageExport {
 
     /** "Rendering: 40 % · about 2 min left" or the result of the last job. */
     public static Component renderLine() {
-        if (!rendering) {
-            // Die Vorbereitung dauert Minuten: so lange bleibt ihr Stand stehen.
-            if (XaeroTables.preparing()) return Component.translatable("milos_map.xaero.preparing");
+        if (!rendering || !picture) {
+            // Ein laufender Xaero-Import nennt sich, seinen Schritt und die Restzeit selbst.
+            if (rendering || XaeroTables.preparing()) return renderStatus;
             // Eine fertige Meldung bleibt nicht für immer stehen, auch wenn noch etwas im Hintergrund läuft.
             if (renderStatus != statusSeen) {
                 statusSeen = renderStatus;
@@ -88,6 +90,7 @@ public final class ImageExport {
         String name = Names.fileName(label, world, layer, request, LocalDateTime.now());
         Path target = MilosMapClient.exportFolder().resolve(name);
         rendering = true;
+        picture = true;
         renderCancelled = false;
         renderFailed = false;
         renderProgress = 0;
@@ -107,8 +110,6 @@ public final class ImageExport {
                 lastExport = result.image();
                 renderStatus = Component.translatable("milos_map.status.done", result.image().getFileName().toString(),
                         result.pixelWidth(), result.pixelHeight(), megabytes(result.bytes()));
-                chat(Component.translatable("milos_map.msg.done", result.pixelWidth(), result.pixelHeight(),
-                        megabytes(result.bytes()), result.image().getFileName().toString()));
             } catch (ImageRenderer.CancelledException ex) {
                 renderFailed = true;
                 renderStatus = Component.translatable("milos_map.status.cancelled");
@@ -123,6 +124,7 @@ public final class ImageExport {
                 LOG.warn("Image render failed", ex);
             } finally {
                 rendering = false;
+                picture = false;
             }
         });
     }

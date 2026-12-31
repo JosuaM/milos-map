@@ -118,7 +118,8 @@ public final class MapPiece {
         boolean cut = Names.isCut(layer);
         int cutY = cut ? Names.cutAt(layer) : 0;
         float[] terrain = heights;
-        if (cut) {
+        // Unter der Netherdecke nicht: Sie läge als ebener Grund auf 127.
+        if (cut && !Names.isRoof(MapStore.above(layer))) {
             Ground whole = ground(MapStore.above(layer), x0, z0, blocks, margin, margin);
             terrain = new float[wide * wide];
             for (int i = 0; i < terrain.length; i++) {
@@ -248,12 +249,30 @@ public final class MapPiece {
         }
 
         @Override
+        public Turns.Face turned(Pillars.Kind kind, int x, int y, int z, int side) {
+            Pillars.Skin skin = store.skins == null || kind.boxes().length > 0 ? null : store.skins.of(kind);
+            Palette.Entry entry = skin == null || skin.id() == 0 ? null : store.palette.get(skin.id());
+            Turns.Table table = entry == null || Hidden.instead(entry.blockName()) != null ? null : Turns.of(entry.texture());
+            return table == null ? null : table.at(x0 + x, y, z0 + z, side);
+        }
+
+        @Override
+        public int tile(Pillars.Kind kind, int tint, int face, String picture) {
+            return others.computeIfAbsent(picture + ' ' + kind.name() + ' ' + tint + ' ' + Math.min(face, 1), key -> {
+                tiles.add(textures.block(kind, store.skins.of(kind), px, tint == Pillars.UNTINTED ? 0xFFFFFF : tint, face, picture));
+                return tiles.size() - 1;
+            });
+        }
+
+        private final Map<String, Integer> others = new HashMap<>();
+
+        @Override
         public int tile(Pillars.Kind kind, int tint, int face) {
             boolean parts = kind.boxes().length > 0, both = (kind.flags() & Pillars.CROSS) != 0;
             return real.computeIfAbsent(new Real(kind, tint, face == 3 || both ? Math.min(face, face == 3 ? 3 : 1) : parts ? 1 : Math.min(face, 1)), key -> {
                 Pillars.Skin skin = store.skins == null ? null : store.skins.of(kind);
                 if (skin == null && store.skins != null) unsure = true;
-                tiles.add(textures.block(kind, skin, px, tint == Pillars.UNTINTED ? 0xFFFFFF : tint, key.face()));
+                tiles.add(textures.block(kind, skin, px, tint == Pillars.UNTINTED ? 0xFFFFFF : tint, key.face(), null));
                 return tiles.size() - 1;
             });
         }

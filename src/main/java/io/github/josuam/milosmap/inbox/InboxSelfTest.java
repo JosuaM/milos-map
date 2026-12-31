@@ -25,6 +25,12 @@ public final class InboxSelfTest {
         require(received.size() == 1 && !received.getFirst().read() && received.getFirst().text().equals("Hallo cdu"), "received: " + received);
         require(Mail.sent(objects, me).size() == 2, "sent");
         require(Mail.left(objects, me, now) == 2, "one sent in the last hour leaves two: " + Mail.left(objects, me, now));
+        // Vom Discord-Team: der Server führt den Absender nur mit Namen.
+        JsonObject staff = message("s", "", me, "vom Team", "2026-12-23T11:00:00Z", null);
+        staff.getAsJsonObject("daten").getAsJsonObject("sender").remove("id");
+        require(Mail.of(staff) != null && Mail.of(staff).from().id().isEmpty(), "a sender without id is still readable");
+        require(Mail.sent(List.of(staff), me, "VON").size() == 1, "my own message without id counts as sent");
+        require(Mail.sent(List.of(staff), me, "Andere").isEmpty() && Mail.sent(List.of(staff), me).isEmpty(), "not of others");
         require(Mail.matches("  ANT von ", "Von", "An", "Antwort"), "every word, anywhere, any case");
         require(!Mail.matches("antwort zebra", "Von", "An", "Antwort"), "one missing word is enough");
         require(Mail.matches("", "a"), "an empty search matches");

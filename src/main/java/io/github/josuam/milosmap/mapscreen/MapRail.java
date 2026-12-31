@@ -6,8 +6,6 @@ import io.github.josuam.milosmap.stats.StatsFeature;
 import io.github.josuam.milosmap.gallery.GalleryScreen;
 import io.github.josuam.milosmap.drawing.DrawingFeature;
 import io.github.josuam.milosmap.feature.PanelTab;
-import io.github.josuam.milosmap.share.ShareClient;
-import io.github.josuam.milosmap.share.ShareConfig;
 import io.github.josuam.milosmap.share.ShareScreen;
 import java.util.ArrayList;
 import java.util.List;
@@ -18,36 +16,30 @@ import static io.github.josuam.milosmap.mapscreen.GuiStyle.inside;
 import static io.github.josuam.milosmap.mapscreen.GuiStyle.text;
 
 /**
- * Die Spalte am rechten Rand (Wegpunkte, Aufgaben, Zeichnen, Postfach, Verwaltung) und der kleine Knopf in der Ecke, hinter
- * dem alles Übrige liegt.
+ * Die Spalte am rechten Rand (Malen, Post, Aufgaben, Wegpunkte, Verwaltung) und der kleine Knopf in der Ecke, der nach links
+ * die Reihe mit allem Übrigen ausklappt (bleibt, wie man sie lässt).
  */
 final class MapRail {
     /** Die Spalte rechts von unten nach oben; die Ecke darunter gehört dem kleinen Knopf für den Rest. */
-    private static final List<String> RAIL = List.of("settings", "waypoints", "tasks", "finder", "draw", "inbox", "admin");
-    private static final List<String> MORE = List.of("share", "help", "gallery", "stats");
+    private static final List<String> RAIL = List.of("draw", "inbox", "tasks", "waypoints", "admin");
+    /** Die Reihe der Ecke von rechts nach links. */
+    private static final List<String> MORE = List.of("settings", "help", "gallery", "stats");
     private static final int ICON = 20, ICON_GAP = 4;
-    /** Die unterste Stelle der Spalte liegt so viel höher als die Ecke. */
-    private static final int RAIL_LIFT = 32;
 
     private final MapScreen screen;
     private final SidePanel panel;
-    /** Ob der Knopf in der Ecke seine Reihe zeigt. */
-    private boolean moreOpen;
-
     MapRail(MapScreen screen, SidePanel panel) {
         this.screen = screen;
         this.panel = panel;
     }
 
     void toggleMore() {
-        moreOpen = !moreOpen;
+        MapMemory.moreOpen(!MapMemory.moreOpen());
     }
 
-    /** Klappt die Reihe der Ecke zu. {@code false}: Sie war zu. */
-    boolean close() {
-        if (!moreOpen) return false;
-        moreOpen = false;
-        return true;
+    /** Bis hierher reicht die untere Reihe nach links, mit dem Knopf in der Ecke. */
+    int left() {
+        return corner()[0] - (MapMemory.moreOpen() ? moreItems().size() * (ICON + ICON_GAP) : 0);
     }
 
     /** Linke obere Ecke des Knopfs dieser Kennung in der Spalte, oder {@code null}. */
@@ -55,7 +47,7 @@ final class MapRail {
         int slot = 0;
         for (String item : RAIL) {
             if (!available(item)) continue;
-            if (item.equals(id)) return new int[] {screen.width - SidePanel.RAIL + 2, screen.height - 6 - ICON - RAIL_LIFT - slot * (ICON + ICON_GAP)};
+            if (item.equals(id)) return new int[] {screen.width - SidePanel.RAIL + 2, screen.height - 6 - ICON - (slot + 1) * (ICON + ICON_GAP)};
             slot++;
         }
         return null;
@@ -79,7 +71,6 @@ final class MapRail {
         for (String id : MORE) {
             boolean there = switch (id) {
                 case "gallery" -> MilosMapClient.store() != null && !MapScreen.noMap();
-                case "share" -> !MapScreen.noMap();
                 case "stats" -> available("stats");
                 default -> tab(id) != null;
             };
@@ -101,7 +92,8 @@ final class MapRail {
     void draw(GuiGraphicsExtractor g, int mx, int my) {
         String tip = null;
         int rowTip = -1;
-        for (String id : RAIL) {
+        // Beim Malen und Planen gehört die Spalte den Werkzeugen.
+        for (String id : DrawingFeature.takesRail() ? List.<String>of() : RAIL) {
             int[] at = position(id);
             PanelTab tab = tab(id);
             if (at == null || tab == null) continue;
@@ -113,13 +105,15 @@ final class MapRail {
         }
         int[] corner = corner();
         boolean over = inside(mx, my, corner[0], corner[1], ICON, ICON);
+        boolean moreOpen = MapMemory.moreOpen();
         // Dezent: erst unter der Maus ein richtiger Knopf.
         if (over || moreOpen) GuiStyle.iconButton(g, corner[0], corner[1], "dots", over, moreOpen);
         else {
             g.fill(corner[0], corner[1], corner[0] + ICON, corner[1] + ICON, 0x60101010);
             Icons.draw(g, "dots", corner[0] + 4, corner[1] + 4);
         }
-        if (!moreOpen && !MapScreen.noMap()) connectionDot(g, corner[0], corner[1]);
+        // Verbinden liegt in den Einstellungen: Ihr Zustand steht an ihnen, zugeklappt an der Ecke.
+        if (!moreOpen && !MapScreen.noMap()) GuiStyle.connectionDot(g, corner[0], corner[1]);
         if (moreOpen) {
             List<String> items = moreItems();
             for (int i = 0; i < items.size(); i++) {
@@ -127,14 +121,12 @@ final class MapRail {
                 boolean hover = inside(mx, my, x, corner[1], ICON, ICON);
                 PanelTab tab = tab(items.get(i));
                 String item = items.get(i);
-                boolean connect = item.equals("share");
-                String symbol = tab != null ? tab.symbol() : connect ? "share" : item.equals("stats") ? "stats" : "camera";
+                String symbol = tab != null ? tab.symbol() : item.equals("stats") ? "stats" : "camera";
                 GuiStyle.iconButton(g, x, corner[1], symbol, hover, tab != null && panel.shows(tab));
                 if (tab != null) tab.decorate(g, x, corner[1]);
-                if (connect) connectionDot(g, x, corner[1]);
+                if (item.equals("settings") && !MapScreen.noMap()) GuiStyle.connectionDot(g, x, corner[1]);
                 if (hover) {
-                    tip = tab != null ? text(tab.titleKey())
-                            : text(connect ? "milos_map.share.title" : item.equals("stats") ? StatsFeature.menuKey() : "milos_map.button.gallery");
+                    tip = tab != null ? text(tab.titleKey()) : text(item.equals("stats") ? StatsFeature.menuKey() : "milos_map.button.gallery");
                     rowTip = x + ICON / 2;
                 }
             }
@@ -144,16 +136,8 @@ final class MapRail {
         else GuiStyle.tooltip(g, screen.font(), tip, mx - screen.font().width(tip) - 12, my - 6, screen.width, screen.height);
     }
 
-    /** Der Punkt am Symbol: grün, solange gesendet wird, gelb verbunden ohne Gebiet, grau aus. */
-    private static void connectionDot(GuiGraphicsExtractor g, int x, int y) {
-        int dot = ShareClient.working() ? 0xFF40E060 : ShareConfig.enabled ? 0xFFE0C040 : 0xFF707070;
-        g.fill(x + 14, y + 14, x + 18, y + 18, dot);
-        g.outline(x + 13, y + 13, 6, 6, 0xFF101010);
-    }
-
     /** Tut, was der Knopf dieser Kennung tut. */
     boolean press(String id) {
-        moreOpen = false;
         if (id.equals("share")) {
             Minecraft.getInstance().setScreenAndShow(new ShareScreen(screen));
             return true;
@@ -180,7 +164,7 @@ final class MapRail {
         // Zeichnen aus einem breiten Fenster heraus: erst das Fenster schließen, die Werkzeuge kommen danach.
         int[] draw = position("draw");
         if (draw != null && screen.wideWindow() && inside(x, y, draw[0], draw[1], ICON, ICON)) panel.close();
-        for (String id : RAIL) {
+        for (String id : DrawingFeature.takesRail() ? List.<String>of() : RAIL) {
             int[] at = position(id);
             if (at == null || id.equals("draw") || !inside(x, y, at[0], at[1], ICON, ICON)) continue;
             GuiStyle.clickSound();
@@ -190,10 +174,10 @@ final class MapRail {
         int[] corner = corner();
         if (inside(x, y, corner[0], corner[1], ICON, ICON)) {
             GuiStyle.clickSound();
-            moreOpen = !moreOpen;
+            toggleMore();
             return true;
         }
-        if (moreOpen) {
+        if (MapMemory.moreOpen()) {
             List<String> items = moreItems();
             for (int i = 0; i < items.size(); i++) {
                 if (!inside(x, y, corner[0] - (i + 1) * (ICON + ICON_GAP), corner[1], ICON, ICON)) continue;
@@ -201,7 +185,6 @@ final class MapRail {
                 press(items.get(i));
                 return true;
             }
-            moreOpen = false;
         }
         return false;
     }

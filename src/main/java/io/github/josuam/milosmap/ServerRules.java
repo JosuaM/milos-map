@@ -15,7 +15,7 @@ import net.minecraft.network.chat.Component;
  * Spieler selbst können kein Farbzeichen senden, und Spielerchat wird nicht gelesen. Gilt bis zum nächsten Weltbeitritt.
  */
 public final class ServerRules {
-    public enum Block { MAP, MINIMAP, RADAR, MONSTERS, ANIMALS, VILLAGERS, ITEMS, CAVE, WAYPOINTS, PLAYERS, SLIME, RELIEF, ORES, CHESTS, SIGNS, BANNERS, HEADS, SWITCHES }
+    public enum Block { MAP, MINIMAP, RADAR, MONSTERS, ANIMALS, VILLAGERS, ITEMS, CAVE, WAYPOINTS, PLAYERS, SLIME, RELIEF, ORES, CHESTS, SIGNS, BANNERS, HEADS, SWITCHES, TRACKING }
 
     /** Der Stand aus den Nachrichten. */
     public static final class State {
@@ -66,6 +66,8 @@ public final class ServerRules {
         if (has(message, "milonobanners")) add(state, Block.BANNERS);
         if (has(message, "milonoheads")) add(state, Block.HEADS);
         if (has(message, "milonoswitches")) add(state, Block.SWITCHES);
+        // Behälter und benannte Gegenstände über den Kartenserver verfolgen.
+        if (has(message, "milonotracking")) add(state, Block.TRACKING);
         if (has(message, "milofair") || has(message, "fairxaero")) add(state, Block.RADAR, Block.CAVE, Block.SLIME);
         if (has(message, "milonetherfair") || has(message, "xaerommnetherisfair") || has(message, "xaerowmnetherisfair")) state.netherFair = true;
         return !before.equals(state.blocked) || fair != state.netherFair;
@@ -142,7 +144,9 @@ public final class ServerRules {
         StringBuilder names = new StringBuilder();
         for (Block block : all) {
             if (names.length() > 0) names.append(", ");
-            names.append(Component.translatable("milos_map.rules." + block.name().toLowerCase(java.util.Locale.ROOT)).getString());
+            // Die Namen neuer Verbote stehen bei ihrer Funktion.
+            String space = block == Block.TRACKING ? "milosmap_finder.rules." : "milos_map.rules.";
+            names.append(Component.translatable(space + block.name().toLowerCase(java.util.Locale.ROOT)).getString());
         }
         MilosMapClient.chat(MilosMapClient.prefixed(Component.translatable("milos_map.rules.blocked", names.toString())));
     }

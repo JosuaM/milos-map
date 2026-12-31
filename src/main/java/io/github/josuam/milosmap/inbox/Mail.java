@@ -46,7 +46,9 @@ public final class Mail {
 
     private static Person person(JsonObject person) {
         String name = person.has("name") ? Text.plain(person.get("name").getAsString(), 32) : "";
-        return new Person(key(person.get("id").getAsString()), name.isBlank() ? "?" : name);
+        // Wer über Discord zum Team gehört, steht beim Server ohne Kennung da (nur der Name): lesbar bleibt die Nachricht trotzdem.
+        String id = person.has("id") ? key(person.get("id").getAsString()) : "";
+        return new Person(id, name.isBlank() ? "?" : name);
     }
 
     /** Alle lesbaren, die neueste zuerst. */
@@ -65,7 +67,12 @@ public final class Mail {
     }
 
     public static List<Message> sent(List<JsonObject> objects, String me) {
-        return all(objects).stream().filter(m -> m.from.id.equals(me)).toList();
+        return sent(objects, me, "");
+    }
+
+    /** {@code myName} zählt nur bei Absendern ohne Kennung. */
+    public static List<Message> sent(List<JsonObject> objects, String me, String myName) {
+        return all(objects).stream().filter(m -> m.from.id.equals(me) || m.from.id.isEmpty() && m.from.name.equalsIgnoreCase(myName)).toList();
     }
 
     /** Wie viele Nachrichten in dieser Stunde noch gehen (ohne Helferrecht). Der Server zählt genau, auch Ausgeblendetes. */

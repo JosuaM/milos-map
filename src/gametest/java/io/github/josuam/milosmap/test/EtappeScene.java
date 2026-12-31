@@ -77,11 +77,12 @@ final class EtappeScene {
     private static void drawingOffline(ClientGameTestContext ctx) {
         ctx.setScreen(MapScreen::new);
         ctx.waitTicks(20);
-        tool(ctx, 0);
+        Werkzeug.klick(ctx, "pen");
         stroke(ctx, 90);
-        tool(ctx, 7);
         stroke(ctx, 130);
         ctx.takeScreenshot("etappe-1-zeichnen-ohne-verbindung");
+        // Die Werkzeuge blieben sonst offen (die Karte merkt sich das) und finge spätere Klicks ab.
+        ctx.runOnClient(mc -> io.github.josuam.milosmap.Settings.setOption("drawingMode", null));
         ctx.setScreen(() -> null);
         int saved = ctx.computeOnClient(mc -> new LocalStrokes(MilosMapClient.store().root().resolve(LocalStrokes.FILE)).all().size());
         need(saved == 2, "local strokes: " + saved);
@@ -314,12 +315,6 @@ final class EtappeScene {
     }
 
     /** Knopf {@code i} des Zeichnens: die Spalte rechts, die Werkzeuge links daneben. */
-    private static void tool(ClientGameTestContext ctx, int i) {
-        int[] at = ctx.computeOnClient(mc -> ((MapScreen) mc.gui.screen()).rail("draw"));
-        cursor(ctx, at[0] - i * 22 + 10, at[1] + 10);
-        ctx.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
-        ctx.waitTicks(5);
-    }
 
     private static void stroke(ClientGameTestContext ctx, double y) {
         cursor(ctx, 110, y);

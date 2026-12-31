@@ -1,5 +1,6 @@
 package io.github.josuam.milosmap.xaero;
 
+import io.github.josuam.milosmap.Hud;
 import static io.github.josuam.milosmap.commands.Cmd.literal;
 
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
@@ -64,7 +65,7 @@ public final class XaeroOffer implements Feature {
         if (!found) return;
         if (MilosMapClient.rendering) return;
         Settings.setOption(key(store), "started");
-        MilosMapClient.chat(MilosMapClient.prefixed(Component.translatable("milos_map.xaero.auto")));
+        Hud.notice(Component.translatable("milos_map.xaero.auto"));
         MilosMapClient.startXaeroImport();
     }
 

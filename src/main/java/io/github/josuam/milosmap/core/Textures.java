@@ -154,12 +154,33 @@ public final class Textures {
         return out;
     }
 
+    private final Map<String, int[]> others = new ConcurrentHashMap<>();
+
+    /** Wie {@link #scaled}, aber mit dem Bild, das eine andere Fassung des Blocks trägt ({@link Turns.Face#picture}). */
+    int[] other(String picture, int paletteId, int s) {
+        String key = picture + ' ' + paletteId + ' ' + s;
+        int[] existing = others.get(key);
+        if (existing != null) return existing;
+        try {
+            if (raw(picture) == null) return scaled(paletteId, s);
+            int[] fresh = computeScaled(picture, paletteId, s, false);
+            others.put(key, fresh);
+            return fresh;
+        } catch (IOException e) {
+            return scaled(paletteId, s); // gerade nicht lesbar
+        }
+    }
+
     private int[] computeScaled(int paletteId, int s, boolean plain) throws IOException {
+        return computeScaled(null, paletteId, s, plain);
+    }
+
+    private int[] computeScaled(String picture, int paletteId, int s, boolean plain) throws IOException {
         Palette.Entry entry = store.palette.get(paletteId);
         int[] result = new int[s * s];
         if (entry == null || Hidden.hides(entry.blockName())) return result;
         String instead = Hidden.instead(entry.blockName());
-        Image image = plain ? null : raw(instead != null ? instead : entry.texture());
+        Image image = plain ? null : raw(picture != null ? picture : instead != null ? instead : entry.texture());
         int average = 0xFF000000 | (instead != null && image == null ? HOST : entry.average());
         if (image == null) {
             Arrays.fill(result, average);
@@ -244,7 +265,7 @@ public final class Textures {
      * mittlere Farbe. {@code face}: 0 oben, 1 und 2 die Seiten, 3 die Flamme ({@link Pillars#FLAME}). Bei {@link Pillars#CROSS} ist 0 das Bild
      * von oben und 1 das der gekreuzten Flächen.
      */
-    int[] block(Pillars.Kind kind, Pillars.Skin skin, int s, int tint, int face) {
+    int[] block(Pillars.Kind kind, Pillars.Skin skin, int s, int tint, int face, String picture) {
         boolean top = face == 0, crossed = (kind.flags() & Pillars.CROSS) != 0, flame = face == 3;
         int[] argb = null;
         float[] tinted = null;
@@ -263,7 +284,7 @@ public final class Textures {
                 // Gerade nicht lesbar: dieses Mal die mittlere Farbe.
             }
         } else if (skin != null && skin.id() != 0 && !flame) {
-            Side side = top ? top(skin.id(), s, null) : side(skin.id(), s);
+            Side side = picture != null ? shown(picture, skin.id(), s, top) : top ? top(skin.id(), s, null) : side(skin.id(), s);
             argb = side.argb;
             tinted = side.tinted;
         }
@@ -359,6 +380,14 @@ public final class Textures {
         float[] tinted = new float[s * s];
         Arrays.fill(tinted, 1);
         return new Side(scaled(paletteId, s), tinted, false);
+    }
+
+    /** Eine Seite mit dem Bild einer anderen Fassung; bei Seiten steht in der Deckkraft, was das Biom färbt ({@link TopView#TINTED}). */
+    private Side shown(String picture, int paletteId, int s, boolean top) {
+        int[] argb = other(picture, paletteId, s);
+        float[] tinted = new float[argb.length];
+        for (int i = 0; i < argb.length; i++) tinted[i] = top ? 1 : Math.max(0, Math.min(1, (255 - (argb[i] >>> 24)) / (float) (255 - TopView.TINTED)));
+        return new Side(argb, tinted, false);
     }
 
     /** Nach einer neu gespeicherten Seitenansicht: beim nächsten Bild wird sie gelesen. */

@@ -185,7 +185,7 @@ public final class PillarNet {
         for (var d : news.entrySet()) {
             if (!d.getKey().startsWith(prefix)) continue;
             String dim = d.getKey().substring(prefix.length());
-            if (!dim.equals("overworld") && !dim.equals("end")) continue;
+            if (!dim.equals("overworld") && !dim.equals("nether") && !dim.equals("end")) continue;
             for (var r : d.getValue().getAsJsonObject().entrySet()) {
                 JsonArray v = r.getValue().getAsJsonArray();
                 versions.put(dim + "/" + r.getKey(), v.get(0).getAsLong() + "." + v.get(1).getAsLong());

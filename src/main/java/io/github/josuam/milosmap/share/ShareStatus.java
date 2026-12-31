@@ -1,5 +1,6 @@
 package io.github.josuam.milosmap.share;
 
+import io.github.josuam.milosmap.Hud;
 import io.github.josuam.milosmap.Settings;
 import io.github.josuam.milosmap.share.core.Maps;
 import io.github.josuam.milosmap.share.core.Sender;
@@ -45,6 +46,10 @@ final class ShareStatus {
         joinDeadline = 0;
         var player = Minecraft.getInstance().player;
         if (player == null) return;
+        if (connected) {
+            Hud.notice(Component.translatable("milos_map.share.join.true" + (ShareConfig.position ? "" : ".position_off")).withStyle(ChatFormatting.GREEN));
+            return;
+        }
         player.sendSystemMessage(Component.translatable("milos_map.share.join." + connected
                         + (connected && !ShareConfig.position ? ".position_off" : ""))
                 .withStyle(connected ? ChatFormatting.GREEN : ChatFormatting.RED));

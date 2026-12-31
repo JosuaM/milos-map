@@ -106,8 +106,8 @@ final class BedienungScene {
         ctx.runOnClient(mc -> {
             MapScreen screen = (MapScreen) mc.gui.screen();
             for (String id : new String[] {"waypoints", "tasks", "draw", "inbox"}) need(screen.rail(id) != null, "rail button " + id);
-            int[] corner = screen.rail("waypoints"), top = screen.rail("inbox");
-            need(corner[1] > top[1] && corner[1] < screen.height - 30, "waypoints at the bottom, above the corner");
+            int[] corner = screen.rail("inbox"), top = screen.rail("waypoints");
+            need(corner[1] > top[1] && corner[1] < screen.height - 30, "mail below the waypoints, above the corner");
         });
         cursor(ctx, 16, 16);
         ctx.waitTicks(5);
@@ -293,13 +293,9 @@ final class BedienungScene {
         ctx.setScreen(MapScreen::new);
         ctx.waitTicks(10);
         need(!"on".equals(Settings.option("drawingShown", "off")), "drawing is hidden at first");
-        int[] at = ctx.computeOnClient(mc -> ((MapScreen) mc.gui.screen()).rail("draw"));
-        click(ctx, at[0] + 10, at[1] + 10);
-        click(ctx, at[0] - 5 * 22 + 10, at[1] + 10);
-        cursor(ctx, at[0] - 3 * 22, at[1] + 10);
-        ctx.waitTicks(5);
+        Werkzeug.klick(ctx, "pen.color");
         ctx.takeScreenshot("bedienung-11-zeichnen");
-        click(ctx, at[0] + 10, at[1] + 10);
+        Werkzeug.klick(ctx, "back");
         ctx.setScreen(() -> null);
     }
 

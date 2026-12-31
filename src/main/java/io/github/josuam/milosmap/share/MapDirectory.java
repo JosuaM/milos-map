@@ -1,5 +1,6 @@
 package io.github.josuam.milosmap.share;
 
+import io.github.josuam.milosmap.Hud;
 import io.github.josuam.milosmap.share.core.Line;
 import io.github.josuam.milosmap.share.core.Maps;
 import io.github.josuam.milosmap.share.core.Sender;
@@ -348,7 +349,7 @@ final class MapDirectory {
         }
         if (!reportLists) return;
         reportLists = false;
-        ShareClient.say(Component.translatable("milos_map.share.chat.maps_refreshed", mapList().size(), worldsByMap.size(), listFailures));
+        Hud.notice(Component.translatable("milos_map.share.chat.maps_refreshed", mapList().size(), worldsByMap.size(), listFailures));
     }
 
     /** {@code /map maps refresh}: fetches the list of maps and the worlds of every map again, then says how it went. */

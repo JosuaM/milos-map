@@ -142,14 +142,15 @@ public final class PillarWatcher {
         }
     }
 
-    /** Im Nether sieht man von oben nur die Decke: dort gibt es keine Säulen. */
+    /** Die Dimension für die Säulen, oder {@code null}: in anderen Welten gibt es keine, im Nether nur, wo man unter die Decke sehen darf. */
     private static String dimension(ClientLevel level) {
         String id = level.dimension().identifier().toString();
+        if (id.equals("minecraft:the_nether")) return ServerRules.caveBlocked(true) ? null : "nether";
         return id.equals("minecraft:overworld") || id.equals("minecraft:the_end") ? Biomes.dimension(id) : null;
     }
 
     /** Ob Räume und Höhlen festgehalten werden dürfen. */
-    static boolean insideAllowed() { return !ServerRules.caveBlocked(false); }
+    static boolean insideAllowed() { return !ServerRules.caveBlocked(level != null && level.dimension().identifier().toString().equals("minecraft:the_nether")); }
 
     /** Ragt ringsum etwas über dich? Dann stehst du in einem Krater, Schacht oder Tal, auch wenn über dir der Himmel frei ist. */
     private static boolean walledIn(int px, int py, int pz) {

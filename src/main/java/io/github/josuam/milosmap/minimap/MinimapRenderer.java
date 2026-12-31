@@ -4,6 +4,7 @@ import io.github.josuam.milosmap.mapscreen.MapScreen;
 import io.github.josuam.milosmap.daynight.DayNightFeature;
 import java.time.LocalTime;
 import java.time.format.DateTimeFormatter;
+import io.github.josuam.milosmap.core.HudLayout;
 import io.github.josuam.milosmap.core.Names;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -32,6 +33,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
+import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.resources.Identifier;
 
 /** Zeichnet die Minimap: die Kartenbilder der großen Karte, um dich herum, in der gewählten Form. */
@@ -46,7 +48,18 @@ public final class MinimapRenderer {
     private static List<String> written = List.of();
     private static List<FormattedCharSequence> texts = List.of();
 
+    /** Was gerade im Weg steht: die Köpfe von Simple Voice Chat, die Meldungen oben links und die angeheftete Aufgabenliste. */
+    private static HudLayout.Heads heads;
+    private static HudLayout.Box notices, list;
+
     private MinimapRenderer() {}
+
+    /** Von der Anzeige im Spiel vor jedem Bild; jedes darf {@code null} sein. */
+    public static void avoid(HudLayout.Heads voice, HudLayout.Box messages, HudLayout.Box tasks) {
+        heads = voice;
+        notices = messages;
+        list = tasks;
+    }
 
     /** Die Fläche auf dem Schirm, ohne die Koordinaten darunter: {x, y, Seitenlänge}. */
     public static int[] area(int width, int height) {
@@ -65,6 +78,11 @@ public final class MinimapRenderer {
             if (mc.player != null && !mc.player.getActiveEffects().isEmpty() && mc.gui.screen() == null) below = 54;
             if (Settings.network) below = Math.max(below, 62);
             y = Math.max(y, Math.min(below, height - size - extra - 4));
+        }
+        // Im Spiel weicht sie aus, ohne ihren Platz zu vergessen; beim Einstellen steht sie genau dort.
+        if (mc.gui.screen() == null || mc.gui.screen() instanceof ChatScreen) {
+            var box = HudLayout.minimap(new HudLayout.Box(x, y, size, size + (extra > 0 ? extra + 1 : 0)), heads, notices, list, width, height);
+            return new int[] {box.x(), box.y(), size};
         }
         return new int[] {x, y, size};
     }

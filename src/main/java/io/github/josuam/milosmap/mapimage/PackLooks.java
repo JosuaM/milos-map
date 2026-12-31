@@ -45,6 +45,7 @@ public final class PackLooks {
         store = null;
         work.clear();
         pending = null;
+        TurnLooks.forget();
     }
 
     /** Spielthread, jeden Tick. */
@@ -64,6 +65,7 @@ public final class PackLooks {
             if (work.isEmpty()) finish();
             return;
         }
+        TurnLooks.tick(mc, now);
         // Während die Ressourcen laden, gibt es die neuen Bilder noch nicht.
         if (ticks++ % 40 != 0 || mc.gui.overlay() != null) return;
         String current = String.join("\n", mc.getResourceManager().listPacks().map(pack -> pack.packId()).toList());
@@ -136,7 +138,7 @@ public final class PackLooks {
     }
 
     /** Der Zustand, von dem das Bild stammt: gemerkt, am Namen der Gemeinschaftskarte erkannt, sonst der übliche. */
-    private static BlockState state(Minecraft mc, MapStore map, Palette.Entry entry) {
+    static BlockState state(Minecraft mc, MapStore map, Palette.Entry entry) {
         String name = entry.blockName();
         int variant = name.indexOf('#');
         Block block = BuiltInRegistries.BLOCK.getOptional(Identifier.parse(variant < 0 ? name : name.substring(0, variant))).orElse(null);
@@ -166,6 +168,7 @@ public final class PackLooks {
             MilosMapClient.LOG.warn("Could not note the resource packs", e);
         }
         salt(applied);
+        TurnLooks.forget();
         MapTextures.discardAll();
     }
 

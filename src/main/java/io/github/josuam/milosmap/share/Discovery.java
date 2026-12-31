@@ -1,5 +1,6 @@
 package io.github.josuam.milosmap.share;
 
+import io.github.josuam.milosmap.Hud;
 import io.github.josuam.milosmap.share.core.Edition;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
@@ -223,10 +224,10 @@ public final class Discovery {
         }
         String key = authority + "/" + map;
         if (!joining.add(key)) {
-            ShareClient.say(Component.translatable("milos_map.discover.wait"));
+            Hud.notice(Component.translatable("milos_map.discover.wait"));
             return 0;
         }
-        ShareClient.say(Component.translatable("milos_map.discover.checking"));
+        Hud.notice(Component.translatable("milos_map.discover.checking"));
         CompletableFuture.runAsync(() -> {
             try {
                 String line = fetchLine(authority, map);

@@ -14,6 +14,7 @@ import io.github.josuam.milosmap.ServerRules;
 import io.github.josuam.milosmap.help.HelpFeature;
 import io.github.josuam.milosmap.mapscreen.BiomeLayer;
 import io.github.josuam.milosmap.Settings;
+import io.github.josuam.milosmap.share.ShareScreen;
 import io.github.josuam.milosmap.sharedmap.SharedMap;
 import io.github.josuam.milosmap.mapscreen.SidePanel;
 import io.github.josuam.milosmap.core.Worlds;
@@ -186,6 +187,7 @@ public final class SettingsPanel extends PanelTab {
                 panel.rebuild();
             }, null);
         }
+        share(panel);
         String language = ModLanguage.chosen();
         panel.button("language", null, SidePanel.text("milos_map.panel.language",
                 SidePanel.text("milos_map.panel.language." + (language.isEmpty() ? "game" : language))), () -> {
@@ -213,6 +215,18 @@ public final class SettingsPanel extends PanelTab {
                 panel.screen().onClose();
             });
         }
+    }
+
+    /** Verbinden und Teilen, mit dem Punkt für den Zustand der Verbindung. */
+    private static void share(SidePanel panel) {
+        if (ServerRules.blocked(ServerRules.Block.MAP)) return;
+        int mark = panel.mark();
+        panel.button("connect", "share", "milos_map.share.title",
+                () -> Minecraft.getInstance().setScreenAndShow(new ShareScreen(panel.screen())), null);
+        if (panel.mark() == mark) return; // von der Suche in den Einstellungen ausgeblendet
+        panel.gap(-ROW - GAP);
+        panel.row("connect_dot", PAD + INNER - ROW, ROW, ROW, (g, left, top, w, hovered) -> GuiStyle.connectionDot(g, left, top), null, null);
+        panel.gap(ROW + GAP);
     }
 
     /** Ob die Mod hier überhaupt eine Karte führt, wie sparsam und für welche Welt. */

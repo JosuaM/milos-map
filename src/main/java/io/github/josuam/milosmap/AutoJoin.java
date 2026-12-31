@@ -139,7 +139,7 @@ public final class AutoJoin {
         if (world != null) return command(world);
         String here = Minecraft.getInstance().level == null ? null : ShareClient.currentServer();
         if (here != null && !"test".equals(here)) return command(here);
-        return tell(Settings.autojoin.isEmpty() ? Component.translatable("milos_map.msg.autojoin_off")
+        return note(Settings.autojoin.isEmpty() ? Component.translatable("milos_map.msg.autojoin_off")
                 : Component.translatable("milos_map.msg.autojoin_on", label(Settings.autojoin)));
     }
 
@@ -148,12 +148,18 @@ public final class AutoJoin {
         String address = server.trim();
         if (address.equalsIgnoreCase("off")) {
             set("");
-            return tell(Component.translatable("milos_map.msg.autojoin_off"));
+            return note(Component.translatable("milos_map.msg.autojoin_off"));
         }
         if (isWorld(address) ? !Minecraft.getInstance().getLevelSource().levelExists(address.substring(WORLD.length()))
                 : !ServerAddress.isValidAddress(address)) return tell(Component.translatable("milos_map.msg.autojoin_bad", address));
         set(address);
-        return tell(Component.translatable("milos_map.msg.autojoin_on", label(address)));
+        return note(Component.translatable("milos_map.msg.autojoin_on", label(address)));
+    }
+
+    /** Bestätigungen stehen oben links, nur Fehler im Chat. */
+    private static int note(Component text) {
+        Hud.notice(text);
+        return 1;
     }
 
     private static int tell(Component text) {

@@ -106,7 +106,6 @@
   "key.milosmap_waypoints.open": "Wegpunkte öffnen",
   "key.milosmap_waypoints.open_set": "Gewähltes Wegpunkt-Set öffnen",
   "milosmap_waypoints.empty": "Noch keine Wegpunkte.",
-  "milosmap_waypoints.members": "Spieler dort (mit Komma)",
   "milosmap_waypoints.people": "Spieler und ihre Basen",
   "milosmap_waypoints.menu.info": "Info",
   "milosmap_waypoints.pictures": "Bilder (%s)",
@@ -135,5 +134,7 @@
   "milosmap_waypoints.category.farm": "Farm",
   "milosmap_waypoints.category.struktur": "Struktur",
   "milosmap_waypoints.category.portal": "Portal",
-  "milosmap_waypoints.ghost": "Angefangen – Klick öffnet wieder"
+  "milosmap_waypoints.ghost": "Angefangen – Klick öffnet wieder",
+  "milosmap_waypoints.set_on_tip": "Set liegt auf der Karte (Klick: ausblenden)",
+  "milosmap_waypoints.set_off_tip": "Set ist ausgeblendet (Klick: zeigen)"
 }

@@ -1,5 +1,6 @@
 package io.github.josuam.milosmap.commands;
 
+import io.github.josuam.milosmap.Hud;
 import io.github.josuam.milosmap.share.core.Edition;
 import static io.github.josuam.milosmap.commands.Cmd.leaf;
 import static io.github.josuam.milosmap.commands.Cmd.literal;
@@ -64,7 +65,7 @@ final class GeneralCommands {
 
     private static int mini(boolean on) {
         MilosMapClient.setMini(on);
-        MilosMapClient.chat(MilosMapClient.prefixed(Component.translatable(on ? "milos_map.msg.mini_on" : "milos_map.msg.mini_off")));
+        Hud.notice(Component.translatable(on ? "milos_map.msg.mini_on" : "milos_map.msg.mini_off"));
         return 1;
     }
 

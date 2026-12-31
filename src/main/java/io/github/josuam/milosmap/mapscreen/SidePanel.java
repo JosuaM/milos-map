@@ -88,6 +88,7 @@ public final class SidePanel {
     /** Opens the tab with this id; an unknown or unavailable one (and {@code ""}) closes the window. */
     public void show(String id) {
         select(id);
+        MapMemory.panel(section == null ? "" : section.id());
         screen.rebuild();
     }
 

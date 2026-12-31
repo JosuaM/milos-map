@@ -1,5 +1,7 @@
 package io.github.josuam.milosmap.share;
 
+import io.github.josuam.milosmap.core.Turns;
+import io.github.josuam.milosmap.mapimage.TurnLooks;
 import io.github.josuam.milosmap.core.Hidden;
 import io.github.josuam.milosmap.share.core.Pictures;
 import io.github.josuam.milosmap.share.core.Tex;
@@ -140,7 +142,9 @@ public final class BlockLooks {
             boolean leaves = state.is(BlockTags.LEAVES);
             flags = ((state.canOcclude() || leaves) && !hideable(state) ? Tex.OPAQUE : 0) | (leaves ? Tex.LEAVES : 0);
         }
-        Tex texture = texture(mc, state, flags, picture(mc, sprite.contents().name()));
+        Pictures.Square picture = picture(mc, sprite.contents().name());
+        if (!(state.getBlock() instanceof LiquidBlock)) picture = turned(mc, state, picture);
+        Tex texture = texture(mc, state, flags, picture);
         return new Look(texture, tint, (flags & (Tex.OPAQUE | Tex.LEAVES)) != 0);
     }
 
@@ -302,10 +306,21 @@ public final class BlockLooks {
 
     private record Model(List<TopView.Face> faces, BlockTintSource tint) {}
 
+    /** Liegende Stämme, gedrehte Blöcke: das Bild von oben in der Lage dieses Zustands. */
+    private Pictures.Square turned(Minecraft mc, BlockState state, Pictures.Square plain) {
+        if (plain == MISSING || !state.is(BlockTags.LEAVES) && !state.isCollisionShapeFullBlock(EmptyBlockGetter.INSTANCE, BlockPos.ZERO)) return plain;
+        TopView.View view = TopView.draw(model(mc, state, TurnLooks.parts(mc, state, 0)).faces());
+        return view == null || Turns.find(plain.argb(), view.argb()) == 0 ? plain : new Pictures.Square(view.argb(), view.size());
+    }
+
     private Model model(Minecraft mc, BlockState state) {
         BlockStateModel model = mc.getModelManager().getBlockStateModelSet().get(state);
         List<BlockStateModelPart> parts = new ArrayList<>();
         model.collectParts(RandomSource.create(42L), parts);
+        return model(mc, state, parts);
+    }
+
+    private Model model(Minecraft mc, BlockState state, List<BlockStateModelPart> parts) {
         List<BakedQuad> quads = new ArrayList<>();
         for (BlockStateModelPart part : parts) {
             quads.addAll(part.getQuads(null));

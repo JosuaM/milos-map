@@ -65,7 +65,10 @@ public final class PillarStore {
     /** Die Dimension der Säulen zu einer Ebene der Karte, oder {@code null}: Dort gibt es keine. */
     public static String dimensionOf(String layer) {
         String plain = layer.endsWith(MapStore.SHARED) ? layer.substring(0, layer.length() - MapStore.SHARED.length()) : layer;
-        if (Names.isCut(plain)) return "overworld";
+        String dim = Names.dimensionOf(plain);
+        // Im Nether zu jeder Ebene (Decke, Höhenbereich, Schnitt): Gezeichnet wird nur, was zur Höhe der Karte passt.
+        if (dim.equals("minecraft_the_nether")) return "nether";
+        if (Names.isCut(plain)) return Names.dimensionLabel(plain);
         return switch (plain) {
             case "minecraft_overworld" -> "overworld";
             case "minecraft_the_end" -> "end";
@@ -292,7 +295,7 @@ public final class PillarStore {
 
         private ArrayDeque<String> list() {
             ArrayDeque<String> all = new ArrayDeque<>();
-            for (String dim : new String[] {"overworld", "end"}) {
+            for (String dim : new String[] {"overworld", "nether", "end"}) {
                 Path folder = root.resolve("eigene").resolve(dim);
                 if (!Files.isDirectory(folder)) continue;
                 try (var files = Files.list(folder)) {

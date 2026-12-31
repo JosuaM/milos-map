@@ -45,6 +45,7 @@ public final class SelfTest {
         io.github.josuam.milosmap.waypoints.WaypointsSelfTest.run();
         io.github.josuam.milosmap.report.ReportSelfTest.run();
         io.github.josuam.milosmap.inbox.InboxSelfTest.run();
+        io.github.josuam.milosmap.people.PeopleSelfTest.run(folder.resolve("people-" + System.nanoTime()));
         io.github.josuam.milosmap.tasks.TasksSelfTest.run();
         io.github.josuam.milosmap.trail.TrailSelfTest.run();
         io.github.josuam.milosmap.finder.FinderSelfTest.run(folder.resolve("finder-" + System.nanoTime()));
@@ -294,6 +295,7 @@ public final class SelfTest {
         if (chosen.size() != 1 || !chosen.get(0).endsWith("mw$2")) throw new IllegalStateException("Xaero choice wrong: " + chosen);
 
         XaeroPickSelfTest.run(folder);
+        XaeroDimensionSelfTest.run(folder);
 
         // A palette line that could not be written must not shift the ids of all blocks that come after it.
         Path paletteFolder = folder.resolve("palette-" + System.nanoTime());

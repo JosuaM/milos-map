@@ -7,6 +7,7 @@ import com.mojang.brigadier.arguments.StringArgumentType;
 import io.github.josuam.milosmap.feature.MapView;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import io.github.josuam.milosmap.Hud;
 import io.github.josuam.milosmap.MilosMapClient;
 import io.github.josuam.milosmap.mapscreen.SidePanel;
 import io.github.josuam.milosmap.feature.Feature;
@@ -117,15 +118,11 @@ public final class MinimapFeature implements Feature {
         try {
             if (!off) seed = Long.parseLong(words);
         } catch (NumberFormatException e) {
-            say("milosmap_minimap.seed.usage");
+            MilosMapClient.chat(MilosMapClient.prefixed(Component.translatable("milosmap_minimap.seed.usage")));
             return 0;
         }
-        if (Chunks.keepSeed(seed)) say(off ? "milosmap_minimap.seed.off" : "milosmap_minimap.seed.saved");
+        if (Chunks.keepSeed(seed)) Hud.notice(Component.translatable(off ? "milosmap_minimap.seed.off" : "milosmap_minimap.seed.saved"));
         if (!off) MinimapSettings.slime(true);
         return 1;
-    }
-
-    private static void say(String key) {
-        MilosMapClient.chat(MilosMapClient.prefixed(Component.translatable(key)));
     }
 }

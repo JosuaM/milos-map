@@ -1,14 +1,18 @@
 package io.github.josuam.milosmap.share;
 
+import io.github.josuam.milosmap.Hud;
 import io.github.josuam.milosmap.share.core.Edition;
 import io.github.josuam.milosmap.MilosMapClient;
 import io.github.josuam.milosmap.Settings;
 import io.github.josuam.milosmap.sharedmap.SharedMap;
 import io.github.josuam.milosmap.biome.Biomes;
+import io.github.josuam.milosmap.capture.XaeroStatus;
 import io.github.josuam.milosmap.core.MapStore;
 import io.github.josuam.milosmap.core.Region;
+import io.github.josuam.milosmap.core.XaeroDimension;
 import io.github.josuam.milosmap.core.XaeroImport;
 import io.github.josuam.milosmap.core.XaeroPick;
+import io.github.josuam.milosmap.core.XaeroSteps;
 import io.github.josuam.milosmap.share.core.Column;
 import io.github.josuam.milosmap.share.core.Outbox;
 import io.github.josuam.milosmap.share.core.Part;
@@ -49,7 +53,7 @@ import net.minecraft.world.level.block.state.BlockState;
 /**
  * „Mit Xaero synchronisieren“: was in Xaeros Weltkarte steht und auf der gemeinsamen Karte noch fehlt, geht dorthin. Was die
  * Grundkarte der Webseite schon hat, bleibt hier; was seither irgendwer mit der Mod gesehen hat, lässt der Kartenserver weg
- * (gemessene Daten gehen vor). Gesendet wird nur, wenn nichts Aktuelles wartet. Nur Oberwelt.
+ * (gemessene Daten gehen vor). Gesendet wird nur, wenn nichts Aktuelles wartet. Oberwelt, Netherdecke und End.
  */
 public final class XaeroUpload implements Sender.Bulk {
     private static final String DONE = "xaero-upload-4.txt";
@@ -72,12 +76,15 @@ public final class XaeroUpload implements Sender.Bulk {
     private final Map<String, BlockLooks.Look> looks = new HashMap<>();
     private final BlockLooks blockLooks = new BlockLooks();
     private volatile int sent;
+    /** Der Lauf, dessen letzter Schritt das Hochladen ist. */
+    private final XaeroSteps steps;
     /** Der Kartenserver hat etwas nicht genommen: Der Auftrag bleibt offen und wird in einer späteren Verbindung wiederholt. */
     private volatile boolean incomplete;
 
-    private XaeroUpload(Sender sender, MapStore store) {
+    private XaeroUpload(Sender sender, MapStore store, XaeroSteps steps) {
         this.sender = sender;
         this.store = store;
+        this.steps = steps;
     }
 
     /** Ob der Knopf auch hochlädt. */
@@ -89,15 +96,15 @@ public final class XaeroUpload implements Sender.Bulk {
     private static Sender resumed;
 
     /** Nach dem Import auf dem Spielthread: hochladen, und wenn gerade keine gemeinsame Karte verbunden ist, später. */
-    public static void afterImport(MapStore store, Path profiles) {
+    public static void afterImport(MapStore store, Path profiles, XaeroSteps steps) {
         try {
             Files.writeString(store.root().resolve(WANTED), "");
             Files.deleteIfExists(store.root().resolve(PAUSED));
         } catch (IOException e) {
             MilosMapClient.LOG.warn("Could not note the Xaero upload for later", e);
         }
-        if (possible()) start(store, profiles);
-        else if (ShareConfig.enabled) MilosMapClient.chat(MilosMapClient.prefixed(Component.translatable("milos_map.xaero.upload_later")));
+        if (possible()) start(store, profiles, steps);
+        else if (ShareConfig.enabled) Hud.notice(Component.translatable("milos_map.xaero.upload_later"));
     }
 
     /** Holt nach, was ein Import noch schuldet; vom Spielthread, je Verbindung einmal. */
@@ -133,6 +140,10 @@ public final class XaeroUpload implements Sender.Bulk {
 
     /** Hochladen, falls verbunden. */
     public static void start(MapStore store, Path profiles) {
+        start(store, profiles, new XaeroSteps(List.of(XaeroSteps.Step.UPLOAD)));
+    }
+
+    private static void start(MapStore store, Path profiles, XaeroSteps steps) {
         Sender sender = ShareClient.oldMapSender();
         Worlds.World world = ShareClient.currentMapWorld();
         String[] web = SharedMap.webSources();
@@ -142,7 +153,7 @@ public final class XaeroUpload implements Sender.Bulk {
         } catch (IOException e) {
             MilosMapClient.LOG.warn("Could not lift the pause of the Xaero upload", e);
         }
-        XaeroUpload upload = new XaeroUpload(sender, store);
+        XaeroUpload upload = new XaeroUpload(sender, store, steps);
         running = upload;
         sender.bulk(upload);
         String key = store.root().getFileName().toString(), chosen = Settings.xaeroMap;
@@ -154,17 +165,27 @@ public final class XaeroUpload implements Sender.Bulk {
                 Thread.currentThread().interrupt();
             } catch (Exception | OutOfMemoryError e) {
                 MilosMapClient.LOG.warn("Xaero upload failed", e);
-                upload.finish(Component.translatable("milos_map.status.failed", String.valueOf(e.getMessage())));
+                upload.finish(Component.translatable("milos_map.xaero.failed", String.valueOf(e.getMessage())));
             }
         });
     }
 
+    /** Was von einer Dimension noch zu lesen ist. */
+    private record Todo(XaeroDimension dim, Map<String, List<Path>> regions, XaeroPick pick) {}
+
     private void read(Worlds.World world, String basis, String prefix, String mapName, String worldKey, Path profiles, String chosen)
             throws IOException, InterruptedException {
-        String dimension = prefix.isEmpty() ? "overworld" : prefix + "_overworld";
-        Map<String, List<Path>> regions = XaeroImport.regionFiles(store, worldKey, profiles, chosen);
-        XaeroPick pick = XaeroImport.pick(store, worldKey, profiles, chosen, null);
+        steps.begin(XaeroSteps.Step.UPLOAD, System.currentTimeMillis());
+        show(XaeroStatus.line(steps));
         Map<String, Integer> tints = XaeroImport.tintColors(store);
+        List<Todo> todo = new ArrayList<>();
+        int all = 0, number = 0;
+        for (XaeroDimension dim : XaeroDimension.values()) {
+            Map<String, List<Path>> regions = XaeroImport.regionFiles(store, dim, worldKey, profiles, chosen);
+            if (regions.isEmpty()) continue;
+            todo.add(new Todo(dim, regions, XaeroImport.pick(store, dim, worldKey, profiles, chosen, null)));
+            all += regions.size();
+        }
         Path doneFile = store.root().resolve(DONE);
         Set<String> done = new HashSet<>(Files.isRegularFile(doneFile) ? Files.readAllLines(doneFile, StandardCharsets.UTF_8) : List.of());
         try (HttpClient http = Edition.client().connectTimeout(Duration.ofSeconds(15)).build()) {
@@ -172,65 +193,50 @@ public final class XaeroUpload implements Sender.Bulk {
             if (list == null) throw new IOException("Die Grundkarte ist nicht erreichbar.");
             String text = new String(list, StandardCharsets.UTF_8);
             JsonObject dims = JsonParser.parseString(text.substring(text.indexOf('{'), text.lastIndexOf('}') + 1)).getAsJsonObject().getAsJsonObject("dims");
-            JsonObject base = dims.has(dimension) ? dims.getAsJsonObject(dimension).getAsJsonObject("t") : new JsonObject();
-            int number = 0;
-            for (var region : regions.entrySet()) {
-                number++;
-                if (!alive()) return;
-                String id = region.getKey(), mark = mapName + "\t" + dimension + "\t" + id + "\t" + XaeroImport.newest(region.getValue());
-                if (done.contains(mark)) continue;
-                int split = id.indexOf('_');
-                int rx = Integer.parseInt(id.substring(0, split)), rz = Integer.parseInt(id.substring(split + 1));
-                // Was die Grundkarte schon hat, ist gemessen und bleibt.
-                SharedFormat.Tile[] under = new SharedFormat.Tile[4];
-                for (int i = 0; i < 4; i++) {
-                    int tx = rx * 2 + (i & 1), tz = rz * 2 + (i >> 1);
-                    JsonElement version = base.get(tx + "_" + tz);
-                    if (version == null) continue;
-                    byte[] file = get(http, basis + "/" + dimension + "/" + tx + "_" + tz + ".bin?v=" + version.getAsString().replaceAll("[^A-Za-z0-9]", ""));
-                    if (file == null || (under[i] = SharedFormat.base(file)) == null) throw new IOException("Die Grundkarte ist nicht erreichbar.");
-                }
-                Map<Long, XaeroImport.Column[]> found = XaeroImport.chunks(region.getValue(), rx, rz, pick);
-                // Auch weg, was die gemeinsame Karte längst hat: die Mod lädt ihre Kacheln dauernd herunter, sie liegen
-                // schon hier. Nur was wirklich fehlt, wird noch einmal gesendet.
-                Region shared =
-                        store.readRegion(MapStore.sharedLayer("minecraft_overworld"), rx, rz);
-                found.keySet().removeIf(key -> covered(under, rx, rz, (int) (key >> 32), key.intValue())
-                        || shared != null && sharedChunk(shared, (int) (key >> 32), key.intValue()));
-                learn(found);
-                List<List<Outbox.Item>> ready = new ArrayList<>();
-                long now = System.currentTimeMillis();
-                for (var chunk : found.entrySet()) {
-                    int cx = (int) (chunk.getKey() >> 32), cz = chunk.getKey().intValue();
-                    String[] biomes = XaeroImport.biomesOf(chunk.getValue());
-                    if (biomes != null) Biomes.recordMissing("overworld", cx, cz, biomes);
-                    List<Outbox.Item> items = new ArrayList<>(256);
-                    for (int i = 0; i < 256; i++) {
-                        XaeroImport.Column saved = chunk.getValue()[i];
-                        if (saved == null) continue;
-                        int x = cx << 4 | i >> 4, z = cz << 4 | i & 15;
-                        Worlds.Area area = world.areaAt("overworld", x, z);
-                        // In einem Höhlen-Ausschnitt zeigt die Karte nicht die Oberfläche, die Xaero kennt.
-                        if (area != null && area.sliced()) continue;
-                        Column column = column(saved, tints);
-                        Tex[] textures = column.textures();
-                        if (textures[0] != null || textures[1] != null || textures[2] != null) items.add(new Outbox.Item("overworld", x, z, column, now, true));
+            for (Todo part : todo) {
+                XaeroDimension dim = part.dim;
+                String dimension = prefix.isEmpty() ? dim.server : prefix + "_" + dim.server;
+                JsonObject base = dims.has(dimension) ? dims.getAsJsonObject(dimension).getAsJsonObject("t") : new JsonObject();
+                for (var region : part.regions.entrySet()) {
+                    steps.progress(number++, all);
+                    if (!alive()) return;
+                    show(XaeroStatus.line(steps));
+                    // Eine Region gibt es in jeder Dimension einmal: Gemerkt und gezählt wird sie mit ihrer.
+                    String id = dim.server + "/" + region.getKey(), mark = mapName + "\t" + dimension + "\t" + region.getKey() + "\t"
+                            + XaeroImport.newest(region.getValue());
+                    if (done.contains(mark)) continue;
+                    int split = region.getKey().indexOf('_');
+                    int rx = Integer.parseInt(region.getKey().substring(0, split)), rz = Integer.parseInt(region.getKey().substring(split + 1));
+                    // Was die Grundkarte schon hat, ist gemessen und bleibt.
+                    SharedFormat.Tile[] under = new SharedFormat.Tile[4];
+                    for (int i = 0; i < 4; i++) {
+                        int tx = rx * 2 + (i & 1), tz = rz * 2 + (i >> 1);
+                        JsonElement version = base.get(tx + "_" + tz);
+                        if (version == null) continue;
+                        byte[] file = get(http, basis + "/" + dimension + "/" + tx + "_" + tz + ".bin?v=" + version.getAsString().replaceAll("[^A-Za-z0-9]", ""));
+                        if (file == null || (under[i] = SharedFormat.base(file)) == null) throw new IOException("Die Grundkarte ist nicht erreichbar.");
                     }
-                    if (!items.isEmpty()) ready.add(items);
-                }
-                if (ready.isEmpty()) {
-                    remember(mark);
-                    continue;
-                }
-                open.put(id, ready.size());
-                marks.put(id, mark);
-                for (List<Outbox.Item> items : ready) {
-                    while (chunks.size() > AHEAD) {
-                        if (!alive()) return;
-                        Thread.sleep(200);
+                    Map<Long, XaeroImport.Column[]> found = XaeroImport.chunks(dim, region.getValue(), rx, rz, part.pick);
+                    // Auch weg, was die gemeinsame Karte längst hat: die Mod lädt ihre Kacheln dauernd herunter, sie liegen
+                    // schon hier. Nur was wirklich fehlt, wird noch einmal gesendet.
+                    Region shared = store.readRegion(MapStore.sharedLayer(dim.layer), rx, rz);
+                    found.keySet().removeIf(key -> covered(under, rx, rz, (int) (key >> 32), key.intValue())
+                            || shared != null && sharedChunk(shared, (int) (key >> 32), key.intValue()));
+                    learn(found, dim.ground);
+                    List<List<Outbox.Item>> ready = items(world, dim, found, tints);
+                    if (ready.isEmpty()) {
+                        remember(mark);
+                        continue;
                     }
-                    chunks.add(items);
-                    show(Component.translatable("milos_map.xaero.upload", number, regions.size(), sent));
+                    open.put(id, ready.size());
+                    marks.put(id, mark);
+                    for (List<Outbox.Item> items : ready) {
+                        while (chunks.size() > AHEAD) {
+                            if (!alive()) return;
+                            Thread.sleep(200);
+                        }
+                        chunks.add(items);
+                    }
                 }
             }
         }
@@ -246,10 +252,35 @@ public final class XaeroUpload implements Sender.Bulk {
         finish(Component.translatable("milos_map.xaero.uploaded", sent));
     }
 
+    /** Aus den Spalten einer Gegend, was zum Kartenserver geht, Chunk für Chunk. */
+    private List<List<Outbox.Item>> items(Worlds.World world, XaeroDimension dim, Map<Long, XaeroImport.Column[]> found, Map<String, Integer> tints) {
+        List<List<Outbox.Item>> ready = new ArrayList<>();
+        long now = System.currentTimeMillis();
+        for (var chunk : found.entrySet()) {
+            int cx = (int) (chunk.getKey() >> 32), cz = chunk.getKey().intValue();
+            String[] biomes = XaeroImport.biomesOf(chunk.getValue());
+            if (biomes != null) Biomes.recordMissing(dim.server, cx, cz, biomes);
+            List<Outbox.Item> items = new ArrayList<>(256);
+            for (int i = 0; i < 256; i++) {
+                XaeroImport.Column saved = chunk.getValue()[i];
+                if (saved == null) continue;
+                int x = cx << 4 | i >> 4, z = cz << 4 | i & 15;
+                Worlds.Area area = world.areaAt(dim.server, x, z);
+                // In einem Höhlen-Ausschnitt zeigt die Karte nicht die Oberfläche, die Xaero kennt.
+                if (area != null && area.sliced()) continue;
+                Column column = column(saved, dim.ground, tints);
+                Tex[] textures = column.textures();
+                if (textures[0] != null || textures[1] != null || textures[2] != null) items.add(new Outbox.Item(dim.server, x, z, column, now, true));
+            }
+            if (!items.isEmpty()) ready.add(items);
+        }
+        return ready;
+    }
+
     /** Die Blocknamen, die Xaero nennt und noch niemand nachgesehen hat: das geht nur auf dem Spielthread. */
-    private void learn(Map<Long, XaeroImport.Column[]> found) {
+    private void learn(Map<Long, XaeroImport.Column[]> found, String ground) {
         Set<String> unknown = new HashSet<>();
-        unknown.add("minecraft:grass_block[snowy=false]");
+        unknown.add(ground);
         for (XaeroImport.Column[] columns : found.values()) {
             for (XaeroImport.Column c : columns) {
                 if (c == null) continue;
@@ -276,7 +307,7 @@ public final class XaeroUpload implements Sender.Bulk {
     }
 
     /** Wie {@link ChangeWatcher#read}: oben das Durchsichtige (höchstens zwei), darunter der erste Block, der alles verdeckt. */
-    private Column column(XaeroImport.Column saved, Map<String, Integer> tints) {
+    private Column column(XaeroImport.Column saved, String grass, Map<String, Integer> tints) {
         Column column = Column.empty();
         int see = 0;
         for (String overlay : saved.overlays()) {
@@ -292,8 +323,7 @@ public final class XaeroUpload implements Sender.Bulk {
             return column;
         }
         if (see < Column.LAYERS - 1) put(column, see, look, saved.block(), saved.height(), saved.biome(), tints);
-        // Unter Blume, Glas und dergleichen hat Xaero nichts gespeichert: dort liegt Wiese.
-        String grass = "minecraft:grass_block[snowy=false]";
+        // Unter Blume, Glas und dergleichen hat Xaero nichts gespeichert: dort liegt der Boden der Dimension (Wiese, Netherrack, Endstein).
         BlockLooks.Look ground = looks.get(grass);
         if (ground != null) put(column, Column.LAYERS - 1, ground, grass, saved.height() - 1, saved.biome(), tints);
         return column;
@@ -346,7 +376,10 @@ public final class XaeroUpload implements Sender.Bulk {
     private boolean alive() {
         if (running != this) return false;
         if (ShareClient.current(sender)) return true;
-        finish(Component.translatable("milos_map.xaero.upload_stopped"));
+        // Nur eine Unterbrechung steht auch im Chat; alles andere oben links.
+        Component stopped = Component.translatable("milos_map.xaero.upload_stopped");
+        MilosMapClient.chat(Component.translatable("milos_map.msg.prefixed", stopped));
+        finish(stopped);
         return false;
     }
 
@@ -356,7 +389,6 @@ public final class XaeroUpload implements Sender.Bulk {
         sender.bulk(null);
         chunks.clear();
         show(line);
-        MilosMapClient.chat(Component.translatable("milos_map.msg.prefixed", line));
     }
 
     private static void show(Component line) {
@@ -412,7 +444,7 @@ public final class XaeroUpload implements Sender.Bulk {
     private static Map<String, Set<Long>> chunksPerRegion(List<Outbox.Item> items) {
         Map<String, Set<Long>> perRegion = new HashMap<>();
         for (Outbox.Item item : items) {
-            perRegion.computeIfAbsent((item.x() >> 9) + "_" + (item.z() >> 9), k -> new HashSet<>())
+            perRegion.computeIfAbsent(item.dimension() + "/" + (item.x() >> 9) + "_" + (item.z() >> 9), k -> new HashSet<>())
                     .add((long) (item.x() >> 4) << 32 | (item.z() >> 4) & 0xFFFFFFFFL);
         }
         return perRegion;

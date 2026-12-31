@@ -234,6 +234,48 @@ final class PillarMesh {
 
     private int tile(Kind kind, int tint, int side) { return blocks.tile(kind, tint, (side & 1) == 0 ? 1 : 2); }
 
+    /** Die Wand eines ganzen Blocks; hat er an jeder Stelle seine eigene Lage, je Höhe ein Viereck. */
+    private void wall(Sink to, int d, int x, int z, int top, int under, Kind kind, int tint, float light, float foot, float level) {
+        int tile = tile(kind, tint, d);
+        if (tile < 0) return;
+        if (blocks.turned(kind, x, top, z, d + 1) == null) {
+            side(to, d, x, z, x + 1, z + 1, top, under, tile, light, foot, level);
+            return;
+        }
+        for (int y = top; y > under; y--) {
+            Turns.Face turn = blocks.turned(kind, x, y, z, d + 1);
+            int here = turn.picture() == null ? tile : blocks.tile(kind, tint, (d & 1) == 0 ? 1 : 2, turn.picture());
+            int from = to.used;
+            side(to, d, x, z, x + 1, z + 1, y, y - 1, here < 0 ? tile : here, light, foot, level);
+            float u = d == 0 ? -x - 1 : d == 1 ? -z - 1 : d == 2 ? x : z;
+            turn(to, from, turn.code(), u, -y);
+        }
+    }
+
+    /** Die Oberseite eines ganzen Blocks in {@code y}. */
+    private void lid(Sink to, int x, int z, int y, Kind kind, int tint, float light, float level) {
+        int tile = blocks.tile(kind, tint, 0);
+        if (tile < 0) return;
+        Turns.Face turn = blocks.turned(kind, x, y, z, Turns.TOP);
+        if (turn != null && turn.picture() != null) {
+            int other = blocks.tile(kind, tint, 0, turn.picture());
+            if (other >= 0) tile = other;
+        }
+        int from = to.used;
+        top(to, x, z, x + 1, z + 1, y, tile, light, level);
+        if (turn != null) turn(to, from, turn.code(), x, z);
+    }
+
+    /** Legt das Bild der ab {@code from} gesammelten Ecken in die Lage {@code code}; {@code u, v}: wo die Kachel dort beginnt. */
+    private static void turn(Sink to, int from, int code, float u, float v) {
+        if (code == 0) return;
+        for (int o = from; o < to.used; o += NUMBERS) {
+            float a = to.at[o + 3] - u, b = to.at[o + 4] - v;
+            to.at[o + 3] = u + Turns.u(code, a, b);
+            to.at[o + 4] = v + Turns.v(code, a, b);
+        }
+    }
+
     /** Eine Fläche von a nach b, einen Block hoch ab {@code foot}, von beiden Seiten zu sehen. */
     private static void both(Sink to, float ax, float az, float bx, float bz, float foot, int tile, float light, float level) {
         sheet(to, ax, az, bx, bz, foot, tile, light, level);
@@ -293,7 +335,7 @@ final class PillarMesh {
         return true;
     }
 
-    /** Vierteldrehungen einer Seerose gegenüber dem gespeicherten Modell (Zufall 42): wie das Spiel aus der Stelle. */
+    /** Vierteldrehungen einer Seerose, Seegurke oder von Eiern gegenüber dem gespeicherten Modell (Zufall 42): wie das Spiel aus der Stelle. */
     private static int turns(int x, int y, int z) {
         long seed = (long) x * 3129871L ^ (long) z * 116129781L ^ y;
         seed = (seed * seed * 42317861L + seed * 11L) >> 16;
@@ -333,7 +375,7 @@ final class PillarMesh {
             if (model.sink()) offY = ((seed >> 4 & 15) / 15f - 1) * 0.2f;
         }
         String name = Relief3d.plain(r.kind().name());
-        boolean turned = name.equals("lily_pad");
+        boolean turned = name.equals("lily_pad") || name.equals("sea_pickle") || name.equals("turtle_egg");
         int faces = r.faces();
         for (int y = r.bottom(); y <= r.top(); y++) {
             int turns = turned ? turns(blocks.originX() + x, y, blocks.originZ() + z) : 0;
@@ -566,9 +608,7 @@ final class PillarMesh {
             for (int d = 0; d < 4; d++) {
                 if ((faces & FACES[d]) == 0) { foot[d] = FREE; continue; }
                 if (!joined || foot[d] == FREE) foot[d] = under;
-                if (boxes.length > 0) continue;
-                int tile = tile(kind, tint, d);
-                if (tile >= 0) side(to, d, x, z, x + 1, z + 1, top, under, tile, light(d) * beforeRoof(x, z, d, top), foot[d],
+                if (boxes.length == 0) wall(to, d, x, z, top, under, kind, tint, light(d) * beforeRoof(x, z, d, top), foot[d],
                         underWater(x + DX[d], z + DZ[d], top, under));
             }
             if (model != null) model(to, model, x, z, r, tint, ground);
@@ -579,8 +619,7 @@ final class PillarMesh {
                     if (tile >= 0) cross(to, x + 0.5f, z + 0.5f, top - 0.75f, tile, 1, DRY);
                 }
             } else if ((faces & Pillars.UP) != 0 && (top != here || top == ground)) {
-                int tile = blocks.tile(kind, tint, 0);
-                if (tile >= 0) top(to, x, z, x + 1, z + 1, top, tile, top == ground ? 1 : underRoof(x, z, top), above);
+                lid(to, x, z, top, kind, tint, top == ground ? 1 : underRoof(x, z, top), above);
             }
         }
         return flat;

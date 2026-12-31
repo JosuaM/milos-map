@@ -1,6 +1,8 @@
 package io.github.josuam.milosmap.mapscreen;
 
 import io.github.josuam.milosmap.Compat;
+import io.github.josuam.milosmap.share.ShareClient;
+import io.github.josuam.milosmap.share.ShareConfig;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.components.AbstractWidget;
@@ -79,6 +81,13 @@ public final class GuiStyle {
     public static void teamButton(GuiGraphicsExtractor g, int x, int y, String symbol, boolean hovered, boolean chosen) {
         button(g, x, y, 20, 20, hovered || chosen, true);
         Icons.draw(g, symbol, x + 4, y + 4, TEAM);
+    }
+
+    /** Der Punkt am Symbol fürs Verbinden: grün, solange gesendet wird, gelb verbunden ohne Gebiet, grau aus. */
+    public static void connectionDot(GuiGraphicsExtractor g, int x, int y) {
+        int dot = ShareClient.working() ? 0xFF40E060 : ShareConfig.enabled ? 0xFFE0C040 : 0xFF707070;
+        g.fill(x + 14, y + 14, x + 18, y + 18, dot);
+        g.outline(x + 13, y + 13, 6, 6, 0xFF101010);
     }
 
     /** Der feine orangene Rahmen um etwas, das nur das Team darf (wenn es kein Symbol gibt). */

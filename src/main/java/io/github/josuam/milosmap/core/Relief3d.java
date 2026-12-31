@@ -56,6 +56,15 @@ public final class Relief3d {
         /** Die Kachel eines Blocks; {@code face}: 0 oben, 1 Nord und Süd (bei Kleinzeug sein Bild), 2 Ost und West, 3 die Flamme; -1: fehlt. */
         int tile(Pillars.Kind kind, int tint, int face);
 
+        /**
+         * Wie das Spiel diesen ganzen Block an der Stelle zeigt ({@link Turns}); {@code y}: seine Höhe, {@code side}: {@link Turns#TOP} bis
+         * {@link Turns#WEST}. {@code null}: so wie gespeichert.
+         */
+        default Turns.Face turned(Pillars.Kind kind, int x, int y, int z, int side) { return null; }
+
+        /** Die Kachel mit dem Bild einer anderen Fassung des Blocks. */
+        default int tile(Pillars.Kind kind, int tint, int face, String picture) { return tile(kind, tint, face); }
+
         /** Ob man durch den Block hindurchsieht (Glas, Eis, Wasser). */
         default boolean clear(Pillars.Kind kind) { return seeThrough(kind); }
 

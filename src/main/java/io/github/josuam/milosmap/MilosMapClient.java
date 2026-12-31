@@ -182,7 +182,7 @@ public final class MilosMapClient implements ClientModInitializer {
             return 0;
         }
         leaveWorld();
-        chat(prefixed(Component.translatable(own ? "milos_map.msg.world_own" : "milos_map.msg.world_main")));
+        Hud.notice(Component.translatable(own ? "milos_map.msg.world_own" : "milos_map.msg.world_main"));
         return 1;
     }
 
@@ -196,7 +196,7 @@ public final class MilosMapClient implements ClientModInitializer {
             WorldGuard.reset();
         }
         ShareClient.restart();
-        chat(prefixed(Component.translatable(on ? "milos_map.msg.on" : "milos_map.msg.off")));
+        Hud.notice(Component.translatable(on ? "milos_map.msg.on" : "milos_map.msg.off"));
     }
 
     /** {@code /map reset}: forgets the connection and starts the mod afresh, as after joining the world. */
@@ -214,7 +214,7 @@ public final class MilosMapClient implements ClientModInitializer {
         MinimapSettings.on(false);
         // Wie beim ersten Start: Die Karte begrüßt beim nächsten Öffnen wieder und fragt nach der Minimap.
         Settings.setOption("welcome", null);
-        chat(prefixed(Component.translatable("milos_map.msg.restarted")));
+        Hud.notice(Component.translatable("milos_map.msg.restarted"));
     }
 
     /**
@@ -272,7 +272,7 @@ public final class MilosMapClient implements ClientModInitializer {
             openWhenReady = WAIT_FOR_MAP_TICKS;
             mc.setScreenAndShow(null);
         }
-        chat(prefixed(Component.translatable(on ? "milos_map.msg.view_on" : "milos_map.msg.view_off")));
+        Hud.notice(Component.translatable(on ? "milos_map.msg.view_on" : "milos_map.msg.view_off"));
     }
 
     /** Opens the map folder of the current world if needed. Returns {@code false} when no world is open. */
@@ -527,7 +527,9 @@ public final class MilosMapClient implements ClientModInitializer {
             return;
         }
         if (store == null || mc.level == null) {
-            chat(Component.translatable(WorldGuard.looking() ? "milos_map.msg.checking_world" : "milos_map.msg.no_world"));
+            // Kurz warten ist eine Meldung oben links, „keine Welt“ ein Fehler im Chat.
+            if (WorldGuard.looking()) Hud.notice(Component.translatable("milos_map.msg.checking_world"));
+            else chat(Component.translatable("milos_map.msg.no_world"));
             return;
         }
         if (!"done".equals(Settings.option("welcome", null)) && !Boolean.getBoolean("milosmap.test")) {
@@ -550,13 +552,14 @@ public final class MilosMapClient implements ClientModInitializer {
     /** {@code /map connect <line>}: connects with the pasted line of a map server. */
     public static int shareCommand(String line) {
         Component problem = ShareClient.share(true, line);
-        chat(prefixed(problem != null ? problem : Component.translatable("milos_map.msg.share_on")));
+        if (problem != null) chat(prefixed(problem));
+        else Hud.notice(Component.translatable("milos_map.msg.share_on"));
         return problem == null ? 1 : 0;
     }
 
     public static int positionCommand(boolean on) {
         ShareClient.showPosition(on);
-        chat(prefixed(Component.translatable(on ? "milos_map.msg.position_on" : "milos_map.msg.position_off")));
+        Hud.notice(Component.translatable(on ? "milos_map.msg.position_on" : "milos_map.msg.position_off"));
         return 1;
     }
 

@@ -150,7 +150,7 @@ public final class Wand {
         return out;
     }
 
-    private static List<int[]> thin(List<int[]> line, double off) {
+    static List<int[]> thin(List<int[]> line, double off) {
         if (line.size() < 3) return line;
         int far = 0;
         double most = 0;

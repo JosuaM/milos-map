@@ -87,7 +87,8 @@ final class MapInfoBar {
         return Names.isCut(viewed) ? text("milos_map.screen.cut_hint") : "";
     }
 
-    void drawBottomLine(GuiGraphicsExtractor g, String viewed) {
+    /** {@code right}: Bis hierher reicht die untere Reihe der Ecke. */
+    void drawBottomLine(GuiGraphicsExtractor g, String viewed, int right) {
         var font = screen.font();
         int width = screen.width;
         String statusText = MilosMapClient.renderLine().getString();
@@ -102,9 +103,14 @@ final class MapInfoBar {
             g.fill(x, 30, x + w, 44, 0xC0000000);
             g.text(font, words, x + 5, 33, 0xFF80E090);
         }
-        int from = MapSearch.LEFT + MapSearch.WIDTH + 4, room = width - from - SidePanel.RAIL - 8;
-        first = font.plainSubstrByWidth(first, Math.max(20, room));
+        int from = MapSearch.LEFT + MapSearch.WIDTH + 4, room = right - from - 10;
         int y = screen.height - 17;
+        // Neben der ausgeklappten Reihe zu eng: eine Reihe höher.
+        if (room < 80) {
+            y -= 24;
+            room = width - from - SidePanel.RAIL - 8;
+        }
+        first = font.plainSubstrByWidth(first, Math.max(20, room));
         // Eine eigene Zeile: Mini bleibt an, andere Meldungen kommen und gehen. Ohne andere Meldung steht sie ganz unten.
         if (Settings.mini) {
             String mini = font.plainSubstrByWidth(text("milos_map.screen.mini"), Math.max(20, room));

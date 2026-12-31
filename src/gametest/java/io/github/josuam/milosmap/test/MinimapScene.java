@@ -115,13 +115,13 @@ final class MinimapScene {
         ctx.waitTicks(60);
         ctx.takeScreenshot("raum-3-karte-dach");
         double scale = ctx.computeOnClient(mc -> (double) mc.getWindow().getGuiScale());
-        // Höhenfeld auf, dann auf den Kopf neben dem Strich.
-        click(ctx, 16 * scale, 38 * scale);
+        // Höhenfeld auf (Knopf unten links, es bleibt offen), dann auf den Kopf neben dem Strich.
+        int height = ctx.computeOnClient(mc -> mc.getWindow().getGuiScaledHeight());
+        click(ctx, 16 * scale, (height - 40) * scale);
         ctx.waitTicks(5);
         ctx.takeScreenshot("raum-4-regler");
         // Der Kopf steht neben dem Regler auf der Höhe des Strichs; die ist je Welt anders: die Spalte von unten nach oben abklicken.
-        for (int y = 164; y >= 56 && !ctx.computeOnClient(mc -> Settings.followHeight()); y -= 8) {
-            if (y != 164) click(ctx, 16 * scale, 38 * scale); // ein Klick daneben hat den Regler geschlossen
+        for (int y = height - 52; y >= height - 164 && !ctx.computeOnClient(mc -> Settings.followHeight()); y -= 8) {
             click(ctx, 33 * scale, y * scale);
             ctx.waitTicks(3);
         }

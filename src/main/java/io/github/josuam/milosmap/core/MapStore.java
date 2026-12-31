@@ -145,8 +145,8 @@ public final class MapStore {
 
     /** Die Oberfläche unter dem Schnitt und die gemeinsame Höhlenkarte dazu. */
     private static String[] underCut(String dim) {
-        String end = dim.endsWith(SHARED) ? SHARED : "";
-        return new String[] {"minecraft_overworld" + end, Names.CAVE + end};
+        String end = dim.endsWith(SHARED) ? SHARED : "", of = Names.dimensionOf(dim);
+        return new String[] {Names.surfaceLayer(of) + end, Names.caveLayer(of) + end};
     }
 
     private int idOf(Pillars.Kind kind, Map<String, Integer> known) {
@@ -278,7 +278,8 @@ public final class MapStore {
             int i = z * Region.SIZE + x, floor = Region.LAYERS - 1, ground = floor;
             if (top != null) while (ground >= 0 && top.paletteId[ground][i] == 0) ground--;
             boolean open = top != null && ground >= 0;
-            if (!open && (caves == null || !caves.isKnown(i))) return;
+            // Unter einer Decke zählen die Säulen auch dort, wo von der Decke selbst nichts bekannt ist.
+            if (!open && !layer.startsWith("minecraft_the_nether") && (caves == null || !caves.isKnown(i))) return;
             // Im Raum um dich hat jede Säule ihre eigene Höhe.
             int y = cutAt(followed, x + out.rx * Region.SIZE, z + out.rz * Region.SIZE, this.y);
             if (open && top.height[ground][i] <= y) {
@@ -356,7 +357,7 @@ public final class MapStore {
                     for (int dz = -WIDE; dz <= WIDE; dz += WIDE) for (int dx = -1; dx <= 1; dx++) floor = Math.max(floor, floor(k, i + dz + dx, y));
                     if (floor == Integer.MIN_VALUE) continue;
                     int top = Math.min(y - 1, floor + WALL);
-                    if (top > floor) put(k, l, i, idOf(top < 0 ? DEEP_ROCK : ROCK, k.known), top, WALL_TINT);
+                    if (top > floor) put(k, l, i, idOf(rock(layer, top), k.known), top, WALL_TINT);
                 }
             }
         }
@@ -376,7 +377,14 @@ public final class MapStore {
     /** So hoch ist die Wand um einen Höhlenboden; dunkler als die Böden, damit man beides auseinanderhält. */
     private static final int WALL = 4, WALL_TINT = 0x808088;
     private static final Pillars.Kind ROCK = new Pillars.Kind("minecraft:stone", 1, 0x7D7D7D, new byte[0]),
-            DEEP_ROCK = new Pillars.Kind("minecraft:deepslate", 1, 0x505053, new byte[0]);
+            DEEP_ROCK = new Pillars.Kind("minecraft:deepslate", 1, 0x505053, new byte[0]),
+            NETHER_ROCK = new Pillars.Kind("minecraft:netherrack", 1, 0x6F3634, new byte[0]),
+            END_ROCK = new Pillars.Kind("minecraft:end_stone", 1, 0xDBDE9E, new byte[0]);
+
+    /** Der schlichte Fels einer Dimension für Wände, die niemand gesehen hat. */
+    private static Pillars.Kind rock(String layer, int y) {
+        return layer.startsWith("minecraft_the_nether") ? NETHER_ROCK : layer.startsWith("minecraft_the_end") ? END_ROCK : y < 0 ? DEEP_ROCK : ROCK;
+    }
 
     /** So viele aufgeschnittene Kacheln bleiben im Speicher, je mit der Karte darunter bis 18 MB; mit wenig Speicher weniger. */
     private static final int CUT_TILES = Runtime.getRuntime().maxMemory() < 2500L << 20 ? 4 : 6;
@@ -610,7 +618,7 @@ public final class MapStore {
 
     /** Eine aufgeschnittene Kachel belegt nur einen Platz, gleich auf welcher Höhe: Der Regler verdrängte sonst alles, woraus sie entsteht. */
     private static String viewKey(String dim, int rx, int rz) {
-        String shared = dim.endsWith(SHARED) ? SHARED : "", layer = Names.isCut(dim) ? Names.CUT + shared : dim;
+        String shared = dim.endsWith(SHARED) ? SHARED : "", layer = Names.isCut(dim) ? Names.cutOf(Names.dimensionOf(dim)) + shared : dim;
         return key(shared.isEmpty() ? layer : sharedTag + layer, rx, rz);
     }
 
@@ -842,7 +850,7 @@ public final class MapStore {
         if (Names.isCut(dim)) {
             // Auch wo nur die Höhlenkarte etwas weiß.
             List<int[]> both = regions(underCut(dim)[0]);
-            return dim.endsWith(SHARED) ? joined(both, regions(sharedLayer(Names.CAVE))) : both;
+            return dim.endsWith(SHARED) ? joined(both, regions(sharedLayer(Names.caveLayer(Names.dimensionOf(dim))))) : both;
         }
         if (dim.endsWith(SHARED)) {
             return joined(regions(own(dim)), regions(sharedLayer(own(dim))));

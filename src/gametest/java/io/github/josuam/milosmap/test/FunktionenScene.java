@@ -125,8 +125,7 @@ final class FunktionenScene {
     private static void drawing(ClientGameTestContext ctx) {
         ctx.setScreen(MapScreen::new);
         ctx.waitTicks(20);
-        // Der Zeichnen-Knopf in der Spalte rechts; danach ist der Stift gewählt.
-        tool(ctx, 0);
+        Werkzeug.klick(ctx, "pen");
         stroke(ctx, "zeichnen-live");
         List<String> actions = actions();
         need(actions.getFirst().equals("anlegen") && SENT.getFirst().getAsJsonObject("daten").get("zustand").getAsString().equals("offen"),
@@ -136,8 +135,7 @@ final class FunktionenScene {
         need(ctx.computeOnClient(mc -> Members.objects().of("drawing").size()) == 1, "one stroke");
         System.out.println("[Funktionen] Freihand: " + actions);
         SENT.clear();
-        // Linie (dritter Knopf).
-        tool(ctx, 2);
+        Werkzeug.klick(ctx, "line");
         stroke(ctx, "zeichnen-linie");
         actions = actions();
         need(actions.getFirst().equals("anlegen") && actions.stream().skip(1).allMatch("aendern"::equals) && actions.size() > 1,
@@ -148,11 +146,6 @@ final class FunktionenScene {
         ctx.setScreen(() -> null);
     }
 
-    /** Knopf {@code i} des Zeichnens: die Spalte rechts, die Werkzeuge links daneben. */
-    private static void tool(ClientGameTestContext ctx, int i) {
-        int[] at = ctx.computeOnClient(mc -> ((MapScreen) mc.gui.screen()).rail("draw"));
-        click(ctx, at[0] - i * 22 + 10, at[1] + 10);
-    }
 
     /** Langsam ziehen; vor dem Loslassen muss schon etwas unterwegs sein. */
     private static void stroke(ClientGameTestContext ctx, String picture) {

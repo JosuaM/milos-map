@@ -32,7 +32,6 @@ public final class XaeroPick {
     /** Alles nehmen: bei einer selbst gewählten Karte. */
     public static final XaeroPick ALL = new XaeroPick(null, Map.of(), Map.of(), Set.of());
 
-    private static final String LAYER = "minecraft_overworld";
     /** Ab so viel gleichen Spalten passt ein Chunk, darunter {@link #FOREIGN} ist er eine andere Welt. */
     private static final double SAME = 0.7, FOREIGN = 0.3;
     /** Eine Karte, die anderswo so oft gepasst hat, gilt auch dort, wo es nichts zu vergleichen gibt. */
@@ -98,12 +97,12 @@ public final class XaeroPick {
     }
 
     /** Was eine Karte in einer Gegend zeigt, je Chunk; die neuesten Dateien zuerst. */
-    private static Map<Long, Sight> sights(List<Path> files, int rx, int rz) {
+    private static Map<Long, Sight> sights(XaeroDimension dim, List<Path> files, int rx, int rz) {
         Map<Long, Sight> result = new HashMap<>();
         for (Path file : files) {
             Map<Long, Sight> here = new HashMap<>();
             try {
-                XaeroImport.surface(file, rx, rz, (x, z, c) -> {
+                dim.surface(file, rx, rz, (x, z, c) -> {
                     if (c.block() == null || c.block().equals("minecraft:air")) return;
                     Sight s = here.computeIfAbsent(ImageRenderer.chunkKey(x >> 4, z >> 4), k -> new Sight());
                     int i = (x & 15) << 4 | z & 15;
@@ -119,13 +118,13 @@ public final class XaeroPick {
     }
 
     /** Selbst Gesehenes der eigenen Karte in dieser Gegend: nur Chunks, deren Alter nicht das einer Xaero-Datei ist. */
-    private static Map<Long, Sight> own(MapStore store, ChunkTimes times, Set<Integer> imported, int rx, int rz) {
+    private static Map<Long, Sight> own(MapStore store, String layer, ChunkTimes times, Set<Integer> imported, int rx, int rz) {
         Map<Long, Sight> result = new HashMap<>();
-        Region region = store.readRegion(LAYER, rx, rz);
+        Region region = store.readRegion(layer, rx, rz);
         if (region == null) return result;
         for (int cz = rz * 32; cz < rz * 32 + 32; cz++) {
             for (int cx = rx * 32; cx < rx * 32 + 32; cx++) {
-                int seen = times.seconds(LAYER, cx, cz);
+                int seen = times.seconds(layer, cx, cz);
                 if (seen == 0 || imported.contains(seen)) continue;
                 Sight s = new Sight();
                 for (int i = 0; i < 256; i++) {
@@ -171,10 +170,11 @@ public final class XaeroPick {
     }
 
     /**
-     * {@code maps}: je Karte (Ordnername) ihre Oberwelt-Ordner aus allen Profilen; {@code main}: die Hauptkarte; {@code imported}:
+     * {@code maps}: je Karte (Ordnername) ihre Ordner der Dimension {@code dim} aus allen Profilen; {@code main}: die Hauptkarte; {@code imported}:
      * die Alter, die früher aus Xaero-Dateien in die eigene Karte kamen (kein selbst Gesehenes).
      */
-    static XaeroPick of(MapStore store, Map<String, List<Path>> maps, String main, Set<Integer> imported, XaeroImport.Listener listener) throws IOException {
+    static XaeroPick of(MapStore store, XaeroDimension dim, Map<String, List<Path>> maps, String main, Set<Integer> imported, XaeroImport.Listener listener)
+            throws IOException {
         // Je Karte und Gegend ihre Dateien, die neueste zuerst.
         Map<String, Map<String, List<Path>>> files = new LinkedHashMap<>();
         for (var map : maps.entrySet()) {
@@ -207,15 +207,15 @@ public final class XaeroPick {
             }
             int split = name.indexOf('_');
             int rx = Integer.parseInt(name.substring(0, split)), rz = Integer.parseInt(name.substring(split + 1));
-            Map<Long, Sight> known = store == null ? new HashMap<>() : own(store, times, imported, rx, rz);
-            Map<Long, Sight> head = sights(files.getOrDefault(main, Map.of()).getOrDefault(name, List.of()), rx, rz);
+            Map<Long, Sight> known = store == null ? new HashMap<>() : own(store, dim.layer, times, imported, rx, rz);
+            Map<Long, Sight> head = sights(dim, files.getOrDefault(main, Map.of()).getOrDefault(name, List.of()), rx, rz);
             covered.addAll(head.keySet());
             known.putAll(head);
             for (var map : files.entrySet()) {
                 if (map.getKey().equals(main) || !map.getValue().containsKey(name)) continue;
                 Map<Long, Byte> out = verdicts.computeIfAbsent(map.getKey(), k -> new HashMap<>());
                 judged.add(map.getKey() + "/" + name);
-                for (var chunk : sights(map.getValue().get(name), rx, rz).entrySet()) {
+                for (var chunk : sights(dim, map.getValue().get(name), rx, rz).entrySet()) {
                     Sight there = known.get(chunk.getKey());
                     double share = there == null ? -1 : same(chunk.getValue(), there);
                     out.put(chunk.getKey(), share < 0 ? UNKNOWN : share >= SAME ? MATCH : share < FOREIGN ? CONTRA : UNKNOWN);

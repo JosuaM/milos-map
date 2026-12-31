@@ -1,6 +1,7 @@
 package io.github.josuam.milosmap.capture;
 
 import io.github.josuam.milosmap.mapimage.MapTextures;
+import io.github.josuam.milosmap.mapimage.TurnLooks;
 import io.github.josuam.milosmap.Messung;
 import io.github.josuam.milosmap.MilosMapClient;
 import io.github.josuam.milosmap.core.SafeFile;
@@ -11,6 +12,7 @@ import io.github.josuam.milosmap.core.Palette;
 import io.github.josuam.milosmap.core.PngWriter;
 import io.github.josuam.milosmap.core.Textures;
 import io.github.josuam.milosmap.core.TopView;
+import io.github.josuam.milosmap.core.Turns;
 import io.github.josuam.milosmap.mixin.SpriteContentsAccessor;
 import com.mojang.blaze3d.platform.NativeImage;
 import java.awt.image.BufferedImage;
@@ -119,10 +121,27 @@ public final class PaletteBuilder {
         Identifier name = sprite.contents().name();
         String texture = name.getNamespace() + "/" + name.getPath();
         int average = saveTexture(mc, name, texture, sprite);
+        // Liegende Stämme, gedrehte Blöcke: Ihr Bild von oben ist nicht die Textur, wie sie in der Datei liegt.
+        int[] turned = state.getBlock() instanceof LiquidBlock ? null : turned(mc, state, sprite);
+        if (turned != null) {
+            String drawn = saveGenerated(turned, (int) Math.round(Math.sqrt(turned.length)));
+            if (drawn != null) {
+                texture = drawn;
+                noteState(state, texture);
+            }
+        }
         if ((flags & (Palette.OPAQUE | Palette.LEAVES)) == Palette.OPAQUE && !(state.getBlock() instanceof LiquidBlock)) saveSide(mc, state, texture);
         int id = store.palette.idFor(texture, open(state, flags), average, blockName(state));
         if (id == 0) return null;
         return new Info(id, tint, (open(state, flags) & Palette.OPAQUE) != 0 || (flags & Palette.LEAVES) != 0);
+    }
+
+    /** Das Bild von oben in der Lage dieses Zustands, {@code null}: die Textur selbst stimmt schon. */
+    private int[] turned(Minecraft mc, BlockState state, TextureAtlasSprite sprite) {
+        if (!isFullCube(state)) return null;
+        int[][] pixels = pixels(mc, sprite);
+        TopView.View view = pixels.length == 0 ? null : TopView.draw(faces(mc, state, TurnLooks.parts(mc, state, 0)));
+        return view == null || Turns.find(pixels[0], view.argb()) == 0 ? null : view.argb();
     }
 
     private static String blockName(BlockState state) { return BuiltInRegistries.BLOCK.getKey(state.getBlock()).toString(); }
@@ -194,7 +213,9 @@ public final class PaletteBuilder {
         int[] top = null;
         if (isFullCube(state) && quad != null) {
             int[][] pixels = pixels(mc, sprite);
-            if (pixels.length > 0) top = pixels[0];
+            int[] turned = turned(mc, state, sprite);
+            if (turned != null) top = turned;
+            else if (pixels.length > 0) top = pixels[0];
         } else {
             TopView.View view = TopView.draw(faces);
             if (view != null) top = view.argb();
@@ -282,6 +303,15 @@ public final class PaletteBuilder {
         BlockStateModel model = mc.getModelManager().getBlockStateModelSet().get(state);
         List<BlockStateModelPart> parts = new ArrayList<>();
         model.collectParts(RandomSource.create(42L), parts);
+        return model(mc, state, parts);
+    }
+
+    /** Die Flächen dieser Modellteile, mit den Bildern des Ressourcenpakets. */
+    public List<TopView.Face> faces(Minecraft mc, BlockState state, List<BlockStateModelPart> parts) {
+        return model(mc, state, parts).faces();
+    }
+
+    private Model model(Minecraft mc, BlockState state, List<BlockStateModelPart> parts) {
         List<BakedQuad> quads = new ArrayList<>();
         for (BlockStateModelPart part : parts) {
             quads.addAll(part.getQuads(null));
@@ -416,7 +446,7 @@ public final class PaletteBuilder {
     }
 
     /** Saves a generated picture below {@code textures/generated/}, named after its content. */
-    private String saveGenerated(int[] argb, int size) {
+    public String saveGenerated(int[] argb, int size) {
         long hash = 0xcbf29ce484222325L;
         for (int c : argb) hash = (hash ^ c) * 0x100000001b3L;
         String texture = "generated/" + Long.toHexString(hash);

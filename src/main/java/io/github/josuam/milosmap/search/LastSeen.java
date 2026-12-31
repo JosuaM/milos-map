@@ -1,5 +1,6 @@
 package io.github.josuam.milosmap.search;
 
+import io.github.josuam.milosmap.people.People;
 import io.github.josuam.milosmap.share.core.Edition;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -37,6 +38,7 @@ public final class LastSeen {
     private static final Map<String, Held> QUERIES = new ConcurrentHashMap<>();
     /** Nach Name (klein), aus allen Antworten. */
     private static final Map<String, Player> KNOWN = new ConcurrentHashMap<>();
+    private static final Map<String, People.Tag> TAGS = new ConcurrentHashMap<>();
     private static HttpClient client;
     private static final boolean OFFLINE = System.getProperty("milosmap.test") != null;
 
@@ -61,10 +63,15 @@ public final class LastSeen {
         return KNOWN.get(name.toLowerCase(Locale.ROOT));
     }
 
+    /** Das Clan-Kürzel zu genau diesem Namen, oder {@code null}. Fragt nicht nach. */
+    public static People.Tag tag(String name) {
+        return TAGS.get(name.toLowerCase(Locale.ROOT));
+    }
+
     private static void ask(String q) {
         JsonObject json = new JsonObject();
         json.addProperty("query", q);
-        json.addProperty("limit", 5);
+        json.addProperty("limit", 10);
         JsonObject input = new JsonObject();
         input.add("json", json);
         URI address = URI.create(ADDRESS + URLEncoder.encode(input.toString(), StandardCharsets.UTF_8));
@@ -106,12 +113,24 @@ public final class LastSeen {
                     // Ein unlesbares Datum fehlt einfach.
                 }
                 players.add(new Player(name, uuid.matches("[0-9a-f]{32}") ? uuid : "", seen));
+                clan(name, o.get("clan"));
             }
             return List.copyOf(players);
         } catch (RuntimeException e) {
             MilosMapClient.LOG.debug("Unreadable last-seen answer", e);
             return null;
         }
+    }
+
+    /** Kürzel und Farbe des Clans, wie die Seite sie führt. */
+    private static void clan(String name, JsonElement clan) {
+        if (clan == null || !clan.isJsonObject()) return;
+        String tag = text(clan.getAsJsonObject(), "tag").replaceAll("[§\\p{Cntrl}]", "").strip();
+        if (tag.isEmpty()) return;
+        if (TAGS.size() > 500) TAGS.clear();
+        JsonElement color = clan.getAsJsonObject().get("clanTagForegroundColor");
+        int rgb = color != null && color.isJsonPrimitive() && color.getAsJsonPrimitive().isNumber() ? color.getAsInt() : 0xAAAAAA;
+        TAGS.put(name.toLowerCase(Locale.ROOT), new People.Tag(tag.substring(0, Math.min(8, tag.length())), 0xFF000000 | rgb & 0xFFFFFF));
     }
 
     private static String text(JsonObject of, String field) {

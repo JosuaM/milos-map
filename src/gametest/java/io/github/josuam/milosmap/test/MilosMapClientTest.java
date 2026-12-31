@@ -95,7 +95,10 @@ public class MilosMapClientTest implements FabricClientGameTest {
         // Einzelne Szenen für den geänderten Bereich: -Pszene=Minimap,Wegpunkt
         String szenen = System.getProperty("milosmap.szene");
         if (szenen != null) {
-            for (String name : szenen.split(",")) szene(name.strip()).accept(ctx);
+            for (String name : szenen.split(",")) {
+                Werkzeug.frisch(ctx);
+                szene(name.strip()).accept(ctx);
+            }
             return;
         }
         // Komplette Prüfung nur bei -Pvoll oder nach einem Versionswechsel (siehe Vollstand).
@@ -388,18 +391,10 @@ public class MilosMapClientTest implements FabricClientGameTest {
         writeMesslatte(ctx);
         // Erst nach dem Schreiben der Messwerte: diese Prüfungen belasten die Mod und würden die Zahlen verfälschen.
         checkRobustness(ctx);
-        GeruestScene.run(ctx);
-        WegpunktScene.run(ctx);
-        MeldungScene.run(ctx);
-        MinimapScene.run(ctx);
-        RadarScene.run(ctx);
-        RaumScene.run(ctx);
-        ExtrasScene.run(ctx);
-        StatsScene.run(ctx);
-        EtappeScene.run(ctx);
-        WunschScene.run(ctx);
-        FinderScene.run(ctx);
-        GebieteScene.run(ctx);
+        for (String name : new String[] {"Geruest", "Wegpunkt", "Meldung", "Minimap", "Radar", "Raum", "Extras", "Stats", "Etappe", "Wunsch", "Finder", "Gebiete"}) {
+            Werkzeug.frisch(ctx);
+            szene(name).accept(ctx);
+        }
         Vollstand.hauptteilBestanden = true;
     }
 
@@ -793,11 +788,15 @@ public class MilosMapClientTest implements FabricClientGameTest {
         int width = ctx.computeOnClient(mc -> mc.getWindow().getGuiScaledWidth());
         int height = ctx.computeOnClient(mc -> mc.getWindow().getGuiScaledHeight());
         ctx.takeScreenshot("click-0-fullscreen");
-        // Unten rechts: über dem Knopf für den Rest steht das Zahnrad der Einstellungen; ein Klick öffnet, der nächste schließt.
-        double cx = width - 16, cy = height - 16, sy = height - 48;
+        // Unten rechts: der Knopf für den Rest klappt seine Reihe auf, links davon steht das Zahnrad; ein Klick öffnet, der nächste schließt.
+        double cx = width - 16, cy = height - 16, gx = width - 40;
+        ctx.getInput().setCursorPos(cx * scale, cy * scale);
+        ctx.waitTicks(2);
+        ctx.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
+        ctx.waitTicks(5);
         String[] sections = {"settings", "none"};
         for (int i = 0; i < sections.length; i++) {
-            ctx.getInput().setCursorPos(cx * scale, sy * scale);
+            ctx.getInput().setCursorPos(gx * scale, cy * scale);
             ctx.waitTicks(2);
             ctx.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
             ctx.waitTicks(5);
@@ -805,13 +804,11 @@ public class MilosMapClientTest implements FabricClientGameTest {
             String shown = ctx.computeOnClient(mc -> ((MapScreen) mc.gui.screen()).section());
             if (!sections[i].equals(shown)) throw new AssertionError("Left click " + (i + 1) + " on the gear: " + shown + " instead of " + sections[i]);
         }
-        // Der kleine Knopf darunter zeigt seine Reihe (Teilen, Hilfe, Galerie) und klappt sie wieder zu.
-        for (int i = 0; i < 2; i++) {
-            ctx.getInput().setCursorPos(cx * scale, cy * scale);
-            ctx.waitTicks(2);
-            ctx.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
-            ctx.waitTicks(5);
-        }
+        // Die Reihe wieder zu.
+        ctx.getInput().setCursorPos(cx * scale, cy * scale);
+        ctx.waitTicks(2);
+        ctx.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
+        ctx.waitTicks(5);
         // The layer dropdown is the dark menu at the top left.
         ctx.getInput().setCursorPos(16 * scale, 16 * scale);
         ctx.waitTicks(2);

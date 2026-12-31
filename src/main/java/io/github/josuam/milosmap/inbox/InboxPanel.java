@@ -241,7 +241,8 @@ public final class InboxPanel extends PanelTab {
 
     private static List<Mail.Message> messages(boolean sent) {
         List<JsonObject> objects = Members.objects().of("inbox");
-        return sent ? Mail.sent(objects, InboxFeature.me()) : Mail.received(objects, InboxFeature.me());
+        return sent ? Mail.sent(objects, InboxFeature.me(), Minecraft.getInstance().getUser().getName())
+                : Mail.received(objects, InboxFeature.me());
     }
 
     private void list(SidePanel panel, boolean sent) {
@@ -373,10 +374,16 @@ public final class InboxPanel extends PanelTab {
         }
         if (kind == View.INBOX) {
             panel.buttonAt("mail_reply", "send", T + "reply", detailAt, half, () -> {
-                JsonObject to = new JsonObject();
-                to.addProperty("uuid", m.from().id());
-                to.addProperty("name", name(m.from()));
-                recipient = to;
+                // Ohne Kennung (Discord-Team) wird der Empfänger aus der Liste gewählt, der Name steht schon im Feld.
+                if (m.from().id().isEmpty()) {
+                    recipient = null;
+                    query = name(m.from());
+                } else {
+                    JsonObject to = new JsonObject();
+                    to.addProperty("uuid", m.from().id());
+                    to.addProperty("name", name(m.from()));
+                    recipient = to;
+                }
                 go(panel, View.WRITE);
             }, null, false);
         }
@@ -388,7 +395,7 @@ public final class InboxPanel extends PanelTab {
             panel.rebuild();
         }, null, false);
         panel.gap(ROW + GAP);
-        if (kind == View.INBOX) {
+        if (kind == View.INBOX && !m.from().id().isEmpty()) {
             panel.buttonAt("mail_mute", "hide", T + "mute", detailAt, half * 2 + 4, () -> mute(panel, m.from().id(), true), null, false);
             panel.gap(ROW + GAP);
         }
@@ -572,6 +579,7 @@ public final class InboxPanel extends PanelTab {
     }
 
     private void onlyButton(SidePanel panel, String id, String side, JsonObject object, Mail.Person person, int offset, int w) {
+        if (person.id().isEmpty()) return;
         String name = name(person);
         panel.buttonAt(id, "people", Component.translatable(T + "only", name).getString(), offset, w, () -> {
             only = new JsonObject();

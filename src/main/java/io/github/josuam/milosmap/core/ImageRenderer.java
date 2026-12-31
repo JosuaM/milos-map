@@ -275,41 +275,21 @@ public final class ImageRenderer {
         };
     }
 
-    /**
-     * Blöcke, deren Oberseite das Spiel zufällig dreht. Ohne das ergäbe dasselbe Bild über große Flächen ein Raster; mit ihm darf die
-     * Textur auch weit herausgezoomt bleiben.
-     */
-    static final Set<String> TURNED = Set.of("grass_block", "dirt", "coarse_dirt", "rooted_dirt", "podzol", "mycelium", "dirt_path",
-            "sand", "red_sand", "stone", "deepslate", "netherrack", "bedrock");
-
-    /** Je Name einmal gerechnet: gefragt wird für jeden Block jeder gezeichneten Kachel. */
-    static final Map<String, Boolean> TURNS = new ConcurrentHashMap<>();
-
-    static boolean turns(String blockName) {
-        return blockName != null && TURNS.computeIfAbsent(blockName, ImageRenderer::turnable);
+    /** Wie das Spiel den Block an dieser Stelle zeigt: gedreht, gespiegelt oder mit einem anderen Bild ({@link Turns}). */
+    private static Turns.Face turn(Palette.Entry entry, int x, int y, int z) {
+        Turns.Table table = Turns.of(entry.texture());
+        return table == null || Hidden.instead(entry.blockName()) != null ? Turns.Face.SAME : table.at(x, y, z, Turns.TOP);
     }
 
-    static boolean turnable(String blockName) {
-        String plain = Tex.plain(blockName).split("#", 2)[0];
-        return TURNED.contains(plain.substring(plain.indexOf(':') + 1));
-    }
-
-    /** 0 bis 3, für dieselbe Stelle immer gleich. */
-    static int turn(int x, int z) {
-        int h = x * 73428767 ^ z * 9122719;
-        return (h ^ h >>> 13) * 0x5bd1e995 >>> 30;
-    }
-
-    /** Der Bildpunkt, der nach {@code turn} Vierteldrehungen bei {@code p} liegt, in einem Bild mit {@code s × s} Punkten. */
-    static int turned(int p, int s, int turn) {
-        int x = p % s, y = p / s;
-        return turn == 1 ? (s - 1 - x) * s + y : turn == 2 ? (s - 1 - y) * s + s - 1 - x : x * s + s - 1 - y;
+    private static int[] picture(Textures textures, Turns.Face turn, int id, int s, boolean map) {
+        if (turn.picture() != null) return textures.other(turn.picture(), id, s);
+        return map ? textures.grainy(id, s) : textures.scaled(id, s);
     }
 
     /** Work buffers of one worker for one block (s × s, premultiplied). */
     static final class Scratch {
         final float[] pr, pg, pb, pa;
-        /** Ein Stück der Karte am Bildschirm, kein gespeichertes Bild: mit Körnung und gedrehten Böden. */
+        /** Ein Stück der Karte am Bildschirm, kein gespeichertes Bild: mit Körnung. */
         boolean map;
         /** Licht und Schatten einer Zeile ({@link Light#row}). */
         final float[] light, shade;
@@ -347,17 +327,18 @@ public final class ImageRenderer {
         int h0 = terrain.height(bx, bz);
         if (h0 == Short.MIN_VALUE) return false;
         int id = region.paletteId[only][i];
-        int[] tex = k.map ? textures.grainy(id, s) : textures.scaled(id, s);
-        int turn = k.map && turns(entry.blockName()) ? turn(bx, bz) : 0;
+        Turns.Face turn = turn(entry, bx, region.height[only][i], bz);
+        int[] tex = picture(textures, turn, id, s, k.map);
+        int code = turn.code();
         int tint = Tints.blended(terrain, region, bx, bz, only);
         float tr = ((tint >> 16) & 255) / 255f, tg = ((tint >> 8) & 255) / 255f, tb = (tint & 255) / 255f;
         light.at(bx - fromX, bz - fromZ, h0, region.waterLayer(i, palette) >= 0, s > 1);
         float rim = rim(s);
         light.columns(s);
-        int step = turn == 0 ? 1 : turn == 1 ? -s : turn == 2 ? -1 : s;
+        int step = s > 1 ? Turns.source(code, 1, 0, s) - Turns.source(code, 0, 0, s) : 0;
         for (int py = 0; py < s; py++) {
             light.row(py, s, rim, k.light, k.shade);
-            int n = turn == 0 ? py * s : turn == 1 ? (s - 1) * s + py : turn == 2 ? (s - 1 - py) * s + s - 1 : s - 1 - py;
+            int n = Turns.source(code, 0, py, s);
             for (int q = 0, to = at + py * stride; q < s; q++, n += step) {
                 int c = tex[n];
                 if (c >>> 24 != 255) return false; // mit Löchern: der allgemeine Weg
@@ -390,8 +371,9 @@ public final class ImageRenderer {
             if (id == 0 || (skip >> layer & 1) != 0) continue;
             Palette.Entry entry = palette.get(id);
             if (entry == null || Hidden.hides(entry.blockName())) continue;
-            int[] tex = k.map ? textures.grainy(id, s) : textures.scaled(id, s);
-            int turn = k.map && turns(entry.blockName()) ? turn(bx, bz) : 0;
+            Turns.Face turn = turn(entry, bx, region.height[layer][i], bz);
+            int[] tex = picture(textures, turn, id, s, k.map);
+            int code = turn.code();
             int tint = Tints.blended(terrain, region, bx, bz, layer);
             float tr = ((tint >> 16) & 255) / 255f, tg = ((tint >> 8) & 255) / 255f, tb = (tint & 255) / 255f;
             float alphaFactor = 1f;
@@ -406,7 +388,7 @@ public final class ImageRenderer {
                 darkness = (float) Math.max(0.40, Math.pow(0.94, depth));
             }
             for (int p = from; p < to; p++) {
-                int c = tex[turn == 0 ? p : turned(p, s, turn)];
+                int c = tex[code == 0 ? p : Turns.source(code, p % s, p / s, s)];
                 float alpha = (c >>> 24) / 255f * alphaFactor;
                 if (alpha <= 0f) continue;
                 float r = ((c >> 16) & 255) * tr, g = ((c >> 8) & 255) * tg, b = (c & 255) * tb;

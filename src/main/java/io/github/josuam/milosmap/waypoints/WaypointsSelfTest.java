@@ -2,6 +2,9 @@ package io.github.josuam.milosmap.waypoints;
 
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.google.gson.JsonPrimitive;
+import io.github.josuam.milosmap.core.AreaRules;
+import io.github.josuam.milosmap.core.MemberList;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -44,7 +47,41 @@ public final class WaypointsSelfTest {
         if (!right) throw new IllegalStateException("Waypoints: " + what);
     }
 
+    /** Rechte, Aussehen, Striche und Mitgliederliste der Gebiete. */
+    private static void areas() {
+        check(AreaRules.group("flaeche", "") == AreaRules.Group.FREE && AreaRules.group("haus", "dorf") == AreaRules.Group.PLAN
+                && AreaRules.group("haus", "") == AreaRules.Group.FREE && AreaRules.group("projekt", "") == AreaRules.Group.PROJECT, "area group");
+        check(AreaRules.mayEdit(AreaRules.Group.FREE, false, true, true) && !AreaRules.mayEdit(AreaRules.Group.FREE, false, true, false)
+                && AreaRules.mayEdit(AreaRules.Group.PLAN, false, true, false) && !AreaRules.mayEdit(AreaRules.Group.PLAN, false, false, true)
+                && !AreaRules.mayEdit(AreaRules.Group.PROJECT, false, true, true) && !AreaRules.mayDelete(AreaRules.Group.PROJECT, true, true, true),
+                "area rights");
+        AreaRules.Look house = AreaRules.look("haus", "umbau", 0x123456, 0x654321, "", 0, false);
+        check((house.fill() & 0xFFFFFF) == 0xFFD93D && house.width() == 2 && !house.hatched(), "status colour wins");
+        AreaRules.Look area = AreaRules.look("flaeche", "", -1, 0x654321, "schraffiert", 9, false);
+        check((area.fill() & 0xFFFFFF) == 0x654321 && area.hatched() && area.width() == AreaRules.THICKEST && area.line().equals("voll"),
+                "set style");
+        check((AreaRules.look("flaeche", "", 0x123456, 0x654321, "", 0, false).fill() & 0xFFFFFF) == 0x123456, "own colour over set");
+        List<double[]> strokes = new ArrayList<>();
+        AreaRules.dashes(0, 0, 20, 0, 6, 4, 0, 100, 100, (ax, ay, bx, by) -> strokes.add(new double[] {ax, bx}));
+        check(strokes.size() == 2 && strokes.get(0)[1] == 6 && strokes.get(1)[0] == 10, "dashes");
+        strokes.clear();
+        AreaRules.dashes(-100000, 50, 100000, 50, 6, 4, 0, 100, 100, (ax, ay, bx, by) -> strokes.add(new double[] {ax, bx}));
+        check(strokes.size() < 20, "dashes outside the screen are skipped");
+        strokes.clear();
+        List<List<double[]>> square = List.of(List.of(new double[] {0, 0}, new double[] {10, 0}, new double[] {10, 10}, new double[] {0, 10}));
+        AreaRules.hatch(square, 5, 0, 100, 100, (ax, ay, bx, by) -> strokes.add(new double[] {ax, ay, bx, by}));
+        check(!strokes.isEmpty() && strokes.stream().allMatch(l -> l[0] >= 0 && l[2] <= 10 && l[1] <= 10 && l[3] >= 0
+                && Math.abs(l[0] + l[1] - l[2] - l[3]) < 1e-9), "hatching stays inside");
+        List<MemberList.Member> old = MemberList.read(new JsonPrimitive("Alex, Bo; alex"));
+        check(old.size() == 2 && old.get(0).id().isEmpty() && MemberList.json(old, true).isEmpty(), "old members");
+        List<MemberList.Member> members = MemberList.read(JsonParser.parseString(
+                "[{\"id\":\"069a79f4-44e9-4726-a5be-fca90e38aaf5\",\"name\":\"Alex\"}]"));
+        check(members.size() == 1 && members.get(0).id().equals("069a79f444e94726a5befca90e38aaf5")
+                && MemberList.add(members, new MemberList.Member("", "ALEX")).size() == 1, "members");
+    }
+
     public static void run() throws Exception {
+        areas();
         List<JsonObject> groupObjects = List.of(set("s1", "Bahnhof von Vyt3xx", 1), set("s2", "Andere Welt", 2));
         List<JsonObject> pointObjects = new ArrayList<>(List.of(
                 point("p1", "s1", "Tor", "{\"overworld\":{\"x\":-17,\"y\":70,\"z\":800}}"),
