@@ -8,5 +8,11 @@
    "datei": 10776562,
    "zeit": "2026-12-31T17:10:28.868Z"
   }
+ },
+ {
+  "version": "0.67.0",
+  "minecraft": "26.4.1",
+  "datum": "2026-12-31",
+  "sha256": "f67c6e76d5de9be910a3fc8abd006669cfea99cac217f05f0ce1be29ceaa6d2e"
  }
 ]
