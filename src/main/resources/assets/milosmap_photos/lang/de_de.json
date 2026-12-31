@@ -34,5 +34,20 @@
   "milosmap_photos.unpublished": "Nicht mehr öffentlich.",
   "milosmap_photos.delete": "Löschen",
   "milosmap_photos.sure": "Wirklich?",
-  "milosmap_photos.busy": "Einen Moment …"
+  "milosmap_photos.busy": "Einen Moment …",
+  "milosmap_photos.shared_map": "Foto ist auf der Karte. In die Galerie kommt es nach dem Ja vom Team.",
+  "milosmap_photos.team.waiting": "Wartet auf dein Ja: dann steht es auf der Karte und in der Galerie.",
+  "milosmap_photos.team.undecided": "Ist schon auf der Karte. Soll es auch in die Galerie?",
+  "milosmap_photos.team.many": "%s Fotos warten auf dein Ja.",
+  "milosmap_photos.gallery.yes": "In die Galerie",
+  "milosmap_photos.gallery.no": "Nicht in die Galerie",
+  "milosmap_photos.gallery.remove": "Aus der Galerie",
+  "milosmap_photos.gallery.added": "Das Foto ist in der Galerie.",
+  "milosmap_photos.gallery.kept": "Das Foto steht nur auf der Karte.",
+  "milosmap_photos.allowed": "Freigegeben.",
+  "milosmap_photos.denied": "Abgelehnt und gelöscht.",
+  "milosmap_photos.gone": "Das Foto ist schon erledigt.",
+  "milosmap_photos.deny.ask": "Ablehnen löscht das Foto auf dem Server.",
+  "milosmap_photos.deny.sure": "Wirklich ablehnen",
+  "milosmap_photos.card.hint": "%s: entscheiden"
 }

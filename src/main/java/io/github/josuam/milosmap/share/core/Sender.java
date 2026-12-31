@@ -40,7 +40,7 @@ import java.util.function.Supplier;
 public final class Sender implements AutoCloseable {
     public enum State {
         CONNECTING, CONNECTED, UNREACHABLE, WRONG_ADDRESS, WRONG_KEY,
-        NO_CERTIFICATE, CERTIFICATE_EXPIRED, CERTIFICATE_NOT_MOJANG, CERTIFICATE_SIGNATURE, CERTIFICATE_REFUSED, BANNED, NOT_ORIGINAL,
+        NO_CERTIFICATE, CERTIFICATE_EXPIRED, CERTIFICATE_NOT_MOJANG, CERTIFICATE_SIGNATURE, CERTIFICATE_REFUSED, BANNED, NOT_ORIGINAL, NOT_MEMBER,
         MOD_TOO_OLD, SERVER_TOO_OLD, PROTOCOL, TOO_MANY, WRONG_WORLD, AREAS_CHANGED, MAP_FULL, REFUSED_DATA, STOPPED
     }
 
@@ -507,7 +507,13 @@ public final class Sender implements AutoCloseable {
             answer.add("welt", where);
             Original.add(answer, random);
             boolean shown = positions;
-            if (speaking >= 4) answer.addProperty("positionen", shown);
+            if (speaking >= 4) {
+                answer.addProperty("positionen", shown);
+                // This version slows down when the map server asks for it (Rhythm).
+                answer.addProperty("sendeTakt", true);
+            // Importe aus Xaero wählen je Chunk die passende Karte: Nur die nimmt ein Server dann noch an.
+            answer.addProperty("xaeroAuswahl", true);
+            }
             say(socket, answer.toString());
             JsonObject welcome;
             try {
@@ -581,6 +587,7 @@ public final class Sender implements AutoCloseable {
         long heardAt = System.currentTimeMillis();
         long sentAt = 0, pingAt = System.currentTimeMillis() + PING_MS, notBefore = 0, placeAt = 0;
         long bulkAt = 0; // an old map that was told to slow down waits by itself: what the player does goes on
+        Rhythm rhythm = new Rhythm();
         String placed = null;
         List<String> unsent = new ArrayList<>();
         long unsentSince = 0;
@@ -598,19 +605,20 @@ public final class Sender implements AutoCloseable {
                     // Worauf jemand im Spiel wartet, geht gleich.
                     urgent |= !message.startsWith("{\"saeulen\"") && !message.startsWith("{\"biome\"");
                 }
+                boolean held = rhythm.held(now, outbox.size());
                 if (now >= placeAt) {
                     String where = place.getAndSet(null);
                     if (where != null) {
                         unsent.add(where);
                         unsentChars += where.length();
-                        urgent = true;
+                        urgent |= rhythm.place(now, flying != null || outbox.size() > 0);
                         placed = where;
                         placeAt = now + placeMs;
                     }
                 }
                 if (!unsent.isEmpty() && unsentSince == 0) unsentSince = now;
-                if (flying == null && now >= notBefore && pace.ready(now)) {
-                    List<Outbox.Item> ready = outbox.ready(now, Part.MAX_COLUMNS, pace.background(now));
+                if (flying == null && !held && now >= notBefore && pace.ready(now)) {
+                    List<Outbox.Item> ready = outbox.ready(now, rhythm.most(), pace.background(now));
                     Bulk source = bulk;
                     from = null;
                     if (ready.isEmpty() && source != null && extended != 0 && now >= bulkAt && pace.background(now)) {
@@ -618,7 +626,7 @@ public final class Sender implements AutoCloseable {
                         from = source;
                     }
                     if (!ready.isEmpty()) {
-                        flying = List.copyOf(ready.subList(0, Part.fits(ready, known)));
+                        flying = List.copyOf(ready.subList(0, Part.fits(ready, known, rhythm.most())));
                         busy = true;
                         if (from == null) outbox.take(flying, now);
                         pace.used(now, flying.stream().anyMatch(Outbox.Item::background));
@@ -632,12 +640,16 @@ public final class Sender implements AutoCloseable {
                         socket.sendBinary(ByteBuffer.wrap(part), true).get(20, TimeUnit.SECONDS);
                         NetStats.up(part.length);
                         sentAt = System.currentTimeMillis();
+                        rhythm.sent(sentAt);
                     }
                 }
                 if (flying != null && now - sentAt > ACK_TIMEOUT_MS) throw new TimeoutException("no answer to a part");
                 if (now - heardAt > SILENCE_MS) throw new TimeoutException("the map server has gone silent");
-                if (!unsent.isEmpty() && (!bundles || urgent || unsent.size() >= Bundle.MAX || unsentChars >= BUNDLE_CHARS || now - unsentSince >= BUNDLE_MS)) {
+                if (!unsent.isEmpty() && (!bundles || urgent || unsent.size() >= Bundle.MAX || unsentChars >= BUNDLE_CHARS
+                        || !held && (now - unsentSince >= BUNDLE_MS || rhythm.waitedEnough(now)))) {
                     flush(socket, unsent);
+                    if (urgent) rhythm.hurried();
+                    else rhythm.sent(now);
                     unsentSince = 0;
                     unsentChars = 0;
                 }
@@ -651,6 +663,11 @@ public final class Sender implements AutoCloseable {
                 heardAt = System.currentTimeMillis();
                 if (event.text().equals("pong")) continue;
                 JsonObject answer = json(event);
+                if (answer.has("sendeTakt")) {
+                    // The map server brakes (close to its free daily quota) or lets go again.
+                    rhythm.every(answer.get("sendeTakt").getAsLong());
+                    if (!answer.has("ortTakt")) continue;
+                }
                 if (answer.has("ortTakt")) {
                     // How often the map server wants to hear where you are; more often: tell it once right away.
                     long takt = Math.max(500, Math.min(10_000, answer.get("ortTakt").getAsLong()));

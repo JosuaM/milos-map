@@ -553,19 +553,23 @@ public final class Pillars {
     /** Was an der Schnittkante einer Säule steht. */
     public enum Cut { OPEN, BLOCK, ROCK }
 
-    /**
-     * So hoch über einem Boden, dessen Decke niemand kennt (aus Xaeros Höhlenschichten), gilt die Stelle als frei: Über einem Block mit freier
-     * Oberseite ist Luft, also liegt die unbekannte Decke irgendwo zwischen ihm und dem Block darüber.
-     */
-    public static final int HEADROOM = 16;
+    /** Ein voller Würfel: ohne eigene Quader, oder einer, dem nur ein Merkzeichen für sein Aussehen beiliegt. */
+    static boolean cube(Kind kind) {
+        byte[] q = kind.boxes();
+        return q.length == 0 || q.length == 12 && q[0] == 0 && q[1] == 0 && q[2] == 0 && q[3] == 16 && q[4] == 16 && q[5] == 16;
+    }
 
-    /** Ob die Säule auf der Höhe {@code y} frei ist, dort ein bekannter Block steht oder Fels, in den niemand gesehen hat. */
+    /**
+     * Ob die Säule auf der Höhe {@code y} frei ist, dort ein bekannter Block steht oder Fels, in den niemand gesehen hat. Ein Block mit freier
+     * Oberseite ist ein Boden: Darüber war Luft. Er zeigt sich in jeder Tiefe, auch wenn seine Decke niemand kennt (Xaeros Höhlenschichten
+     * haben nur Böden), sonst bliebe von einer Höhle nur, was dicht unter dem Schnitt liegt (wie {@code schnitt} der Webseite).
+     */
     public static Cut cut(Run[] column, int y) {
         Run above = null;
         for (Run r : column) {
             if (r.bottom() > y) { above = r; continue; }
             if (r.top >= y) return Cut.BLOCK;
-            if ((r.faces & UP) != 0 && r.top >= y - HEADROOM) return Cut.OPEN;
+            if ((r.faces & UP) != 0) return Cut.OPEN;
             break;
         }
         return above == null || (above.faces & DOWN) != 0 || (above.kind.flags & 1) == 0 ? Cut.OPEN : Cut.ROCK;
@@ -607,7 +611,7 @@ public final class Pillars {
             boolean inA = above != 0 && a.bottom(above) == low, inB = below != 0 && b.bottom(below) == low;
             if (inA && (a.faces(above) & DOWN) != 0 || inB && (b.faces(below) & DOWN) != 0) return Cut.OPEN;
             int next = Math.max(an > 0 ? a.top(ao) : Integer.MIN_VALUE, bn > 0 ? b.top(bo) : Integer.MIN_VALUE);
-            if (next != Integer.MIN_VALUE && next >= y - HEADROOM
+            if (next != Integer.MIN_VALUE
                     && (an > 0 && a.top(ao) == next && (a.faces(ao) & UP) != 0 || bn > 0 && b.top(bo) == next && (b.faces(bo) & UP) != 0)) return Cut.OPEN;
             Kind over = inA ? a.kinds[Raw.two(a.bytes, above + 3)] : b.kinds[Raw.two(b.bytes, below + 3)];
             return (over.flags & 1) == 0 ? Cut.OPEN : Cut.ROCK;

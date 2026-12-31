@@ -64,6 +64,7 @@ final class CloseReasons {
         if (reason.endsWith("unterschrift")) return State.CERTIFICATE_SIGNATURE;
         if (reason.endsWith("gesperrt")) return State.BANNED;
         if (reason.endsWith("original")) return State.NOT_ORIGINAL;
+        if (reason.endsWith("kein Mitglied")) return State.NOT_MEMBER;
         return State.CERTIFICATE_REFUSED;
     }
 }

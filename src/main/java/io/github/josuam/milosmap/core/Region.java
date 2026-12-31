@@ -189,23 +189,23 @@ public final class Region {
 
     /** Schreibt das ganze Feld in einem Stück: Millionen Einzelaufrufe kosten im Spielthread sonst zig Millisekunden. */
     private static void writeShorts(DataOutputStream out, short[] values) throws IOException {
-        byte[] bytes = new byte[values.length * 2];
+        byte[] bytes = SCRATCH.get();
         for (int i = 0; i < values.length; i++) {
             bytes[i * 2] = (byte) (values[i] >>> 8);
             bytes[i * 2 + 1] = (byte) values[i];
         }
-        out.write(bytes);
+        out.write(bytes, 0, values.length * 2);
     }
 
     private static void writeInts(DataOutputStream out, int[] values) throws IOException {
-        byte[] bytes = new byte[values.length * 4];
+        byte[] bytes = SCRATCH.get();
         for (int i = 0; i < values.length; i++) {
             bytes[i * 4] = (byte) (values[i] >>> 24);
             bytes[i * 4 + 1] = (byte) (values[i] >>> 16);
             bytes[i * 4 + 2] = (byte) (values[i] >>> 8);
             bytes[i * 4 + 3] = (byte) values[i];
         }
-        out.write(bytes);
+        out.write(bytes, 0, values.length * 4);
     }
 
     public static Region read(Path source, int rx, int rz) throws IOException {
@@ -229,7 +229,7 @@ public final class Region {
         }
     }
 
-    /** Lesepuffer je Faden: sonst entsteht beim Lesen jeder Kachel noch einmal so viel Abfall wie die Kachel groß ist. */
+    /** Puffer je Faden: sonst entsteht beim Lesen und Speichern jeder Kachel noch einmal so viel Abfall wie die Kachel groß ist. */
     private static final ThreadLocal<byte[]> SCRATCH = ThreadLocal.withInitial(() -> new byte[SIZE * SIZE * 4]);
 
     private static void readShorts(DataInputStream in, short[] values) throws IOException {

@@ -290,9 +290,9 @@ public final class PillarsSelfTest {
         require(column(got, 9, 9).length == 0 && column(got, 2, 2).length == 0, "nothing of the surface, nothing of other folders");
         require(store.pillars.packed(true, "overworld", 0, 0, false) == null, "xaero caves are only inside");
 
-        // Über dem Boden ist frei, weiter oben Fels: So findet ihn der Höhenregler auch ohne bekannte Decke.
+        // Über dem Boden ist frei, in jeder Höhe: So findet ihn der Höhenregler auch ohne bekannte Decke.
         Run[] both = Pillars.merge(new Run[] {new Run(70, 1, stone.kind(), Pillars.UP, Pillars.UNTINTED)}, deep);
-        require(Pillars.cut(both, 5) == Cut.OPEN && Pillars.cut(both, -5) == Cut.BLOCK && Pillars.cut(both, 40) == Cut.ROCK && Pillars.cut(both, -9) == Cut.ROCK, "cut above a xaero floor");
+        require(Pillars.cut(both, 5) == Cut.OPEN && Pillars.cut(both, -5) == Cut.BLOCK && Pillars.cut(both, 40) == Cut.OPEN && Pillars.cut(both, -9) == Cut.ROCK, "cut above a xaero floor");
 
         // Ein gesehener Raum (mit Decke) bleibt, wie er ist; in den Säulen daneben kommt Xaeros Boden dazu.
         Run[][] seen = new Run[256][];

@@ -16,6 +16,7 @@ import io.github.josuam.milosmap.mapscreen.BiomeLayer;
 import io.github.josuam.milosmap.Settings;
 import io.github.josuam.milosmap.sharedmap.SharedMap;
 import io.github.josuam.milosmap.mapscreen.SidePanel;
+import io.github.josuam.milosmap.core.Worlds;
 import io.github.josuam.milosmap.feature.Features;
 import io.github.josuam.milosmap.feature.PanelTab;
 import java.util.Arrays;
@@ -136,6 +137,7 @@ public final class SettingsPanel extends PanelTab {
     private void section(SidePanel panel, String section) {
         switch (section) {
             case "map" -> {
+                modSwitches(panel);
                 panel.toggle("relief", "milos_map.panel.relief", Settings::relief, () -> Settings.relief(!Settings.relief()),
                         "milos_map.panel.relief_tip");
                 panel.toggle("sun_shadows", "milos_map.panel.sun_shadows", Settings::sunShadows, () -> Settings.sunShadows(!Settings.sunShadows()));
@@ -211,6 +213,26 @@ public final class SettingsPanel extends PanelTab {
                 panel.screen().onClose();
             });
         }
+    }
+
+    /** Ob die Mod hier überhaupt eine Karte führt, wie sparsam und für welche Welt. */
+    private void modSwitches(SidePanel panel) {
+        panel.toggle("live", "milos_map.panel.live", () -> Settings.view, () -> {
+            boolean on = !Settings.view;
+            MilosMapClient.setView(on, false);
+            // Ohne Karte gibt es auf diesem Schirm nichts mehr zu zeigen.
+            if (!on) panel.screen().onClose();
+        }, "milos_map.panel.live_tip");
+        panel.toggle("mini", "milos_map.panel.mini", () -> Settings.mini, () -> {
+            MilosMapClient.setMini(!Settings.mini);
+            panel.rebuild();
+        }, "milos_map.panel.mini_tip");
+        if (Minecraft.getInstance().getCurrentServer() == null) return;
+        panel.toggle("own_world", "milos_map.panel.own_world", () -> MilosMapClient.worldKey().startsWith(Worlds.OTHER), () -> {
+            MilosMapClient.chooseWorld(!MilosMapClient.worldKey().startsWith(Worlds.OTHER));
+            // Die offene Karte ist die der bisherigen Welt.
+            panel.screen().onClose();
+        }, "milos_map.panel.own_world_tip");
     }
 
     /** „Beim Start verbinden“: einmal nach dem Start auf diesen Server oder in diese Welt; von Haus aus aus. */

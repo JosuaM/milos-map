@@ -66,6 +66,15 @@ public final class WaypointsSelfTest {
                 .equals("{\"positionen\":{\"nether\":{\"x\":5,\"z\":6}},\"kopplung\":\"gekoppelt\"}"), "a coupled point keeps one side only");
         check(Points.decoupled(gate).getAsJsonObject("positionen").size() == 2, "decoupling stores both sides");
         check(Points.coupled(gate, Points.NETHER).getAsJsonObject("positionen").has("nether"), "coupling takes the side you stand on");
+        JsonObject painted = set("c1", "Bunt", 1);
+        painted.getAsJsonObject("daten").addProperty("farbe", "#55ff55");
+        List<Points.Group> one = Points.groups(List.of(painted), 1);
+        JsonObject plain = point("c2", "c1", "Grün", "{\"end\":{\"x\":1,\"z\":1}}");
+        plain.getAsJsonObject("daten").remove("farbe");
+        check(Points.points(List.of(plain), one).getFirst().tint().equals("#55ff55") && one.getFirst().color().equals("#55ff55"),
+                "a point without its own colour takes the one of its set");
+        check(Points.points(List.of(point("c3", "c1", "Rot", "{\"end\":{\"x\":1,\"z\":1}}")), one).getFirst().tint().equals("#ff5555"),
+                "its own colour wins over the set");
         check(Colors.of("#ff5555") == 12 && Colors.of("") == 14 && Colors.of("red") == 14, "colours");
 
         Fake xaero = new Fake();
@@ -144,6 +153,15 @@ public final class WaypointsSelfTest {
         own = new OwnPoints(file);
         check(!own.addSet("Neu").id().equals(tour.id()) && !own.addSet("Neu").id().equals(own.sets().getFirst().id()), "a new set gets the id of a deleted one");
         check(own.remove(back) && new OwnPoints(file).history().getFirst().point().name().equals("Mine"), "deleted points are not kept");
+        OwnPoints.LocalSet painted = own.addSet("Bunt");
+        own.color(painted.id(), "#ffaa00");
+        own.color(OwnPoints.PRIVATE, "#5555ff");
+        own.lifetime(painted.id(), 1, 1000);
+        OwnPoints again = new OwnPoints(file);
+        check(again.color(painted.id()).equals("#ffaa00") && again.color(OwnPoints.PRIVATE).equals("#5555ff") && again.color("fehlt").isEmpty(),
+                "set colours are not kept");
+        again.color(painted.id(), "");
+        check(new OwnPoints(file).color(painted.id()).isEmpty(), "a set colour cannot be removed");
         check(Marker.color("abbau", "#112233", "", 0) == Marker.categoryColor("abbau") && Marker.color(null, "#112233", "dorf", 0) == 0xFF112233
                 && Marker.color(null, "", "dorf", 7) == Marker.categoryColor("dorf") && Marker.color(null, "", "", 7) == 7, "marker colours");
         check(Marker.categoryOf(Marker.hex(Marker.categoryColor("base"))).equals("base"), "category from the server colour");

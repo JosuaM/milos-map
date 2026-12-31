@@ -138,10 +138,15 @@ public final class StatsFeature implements Feature {
     }
 
 
-    /** Ob die Karte den Knopf zeigt: nur dort, wo es die Stats gibt, auf CastCrafter oder wenn man schon mitmacht. */
-    public static boolean offered() {
+    /** Ob man zum Clan gehört: auf CastCrafter oder wenn man schon mitmacht. Sonst zeigt der Schirm nur die eigenen Zahlen. */
+    static boolean offered() {
         return instance != null && (instance.onServer && (instance.member || !instance.consent.isEmpty())
                 || instance.consent.equals("ja") && SharedMap.active());
+    }
+
+    /** Wie der Knopf der Karte heißt. */
+    public static String menuKey() {
+        return offered() || SharedMap.active() ? "milosmap_stats.menu" : "milosmap_stats.own.title";
     }
 
     /** Öffnet die Clan-Stats (Knopf der Karte). */
@@ -345,7 +350,7 @@ public final class StatsFeature implements Feature {
         }, failure -> say(Component.translatable("milosmap_stats.totals_failed").withStyle(ChatFormatting.RED)));
     }
 
-    private static <T> JsonObject totals(StatType<T> type, StatsCounter all) {
+    static <T> JsonObject totals(StatType<T> type, StatsCounter all) {
         JsonObject values = new JsonObject();
         for (Stat<T> stat : type) {
             int value = all.getValue(stat);

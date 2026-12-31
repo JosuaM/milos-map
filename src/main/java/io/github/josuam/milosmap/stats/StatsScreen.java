@@ -6,6 +6,7 @@ import com.google.gson.JsonObject;
 import io.github.josuam.milosmap.mapscreen.CompatScreen;
 import io.github.josuam.milosmap.mapscreen.GuiStyle;
 import io.github.josuam.milosmap.mapscreen.Wheel;
+import io.github.josuam.milosmap.sharedmap.SharedMap;
 import io.github.josuam.milosmap.Keep;
 import io.github.josuam.milosmap.feature.Cached;
 import io.github.josuam.milosmap.feature.Text;
@@ -29,6 +30,7 @@ import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
+import net.minecraft.stats.Stats;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.ResolvableProfile;
 import net.minecraft.world.phys.BlockHitResult;
@@ -59,6 +61,8 @@ final class StatsScreen extends CompatScreen {
     private final Screen parent;
     private final StatsFeature stats = StatsFeature.get();
     private final String me = Minecraft.getInstance().getUser().getProfileId().toString().replace("-", "");
+    /** Mit Clan oder Kartenserver: Ranglisten und Events. Ohne: nur die eigenen Zahlen, ohne eine einzige Anfrage. */
+    private final boolean clan = StatsFeature.offered() || SharedMap.active();
     private final List<Row> rows = new ArrayList<>();
     private JsonArray players, events;
     private JsonObject profile, event;
@@ -79,7 +83,8 @@ final class StatsScreen extends CompatScreen {
         super(Component.translatable("milosmap_stats.title"));
         this.parent = parent;
         eventName = Keep.get("event.name");
-        reload();
+        if (clan) reload();
+        else status = Component.translatable("milosmap_stats.own.hint");
     }
 
     void reload() {
@@ -127,6 +132,11 @@ final class StatsScreen extends CompatScreen {
     @Override
     protected void init() {
         int x = left(), w = panelWidth(), each = w / Tab.values().length;
+        if (!clan) {
+            button(Component.translatable("gui.done"), width / 2 - 50, height - 26, 100, this::onClose);
+            build();
+            return;
+        }
         for (Tab t : Tab.values()) {
             Button b = button(Component.translatable("milosmap_stats.tab." + t.name().toLowerCase(java.util.Locale.ROOT)), x + each * t.ordinal(), 20, each - 2, () -> {
                 tab = t;
@@ -354,6 +364,11 @@ final class StatsScreen extends CompatScreen {
 
     private void build() {
         rows.clear();
+        if (!clan) {
+            own();
+            scrollTo(scroll);
+            return;
+        }
         if (!joined()) return;
         switch (tab) {
             case RANKS -> ranks();
@@ -414,10 +429,56 @@ final class StatsScreen extends CompatScreen {
                 build();
             });
         }
-        if (!profile.has("stats")) return;
+        if (profile.has("stats")) tops(profile.getAsJsonObject("stats"));
+    }
+
+    /** Die eigenen Zahlen, wie das Spiel sie vom Server hat. Die Mod fragt nicht danach: Das tut erst der Statistik-Bildschirm. */
+    private void own() {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.player == null) return;
+        JsonObject stats = new JsonObject();
+        for (var type : List.of(Stats.CUSTOM, Stats.BLOCK_MINED, Stats.ITEM_USED, Stats.ENTITY_KILLED, Stats.ITEM_CRAFTED)) {
+            stats.add(BuiltInRegistries.STAT_TYPE.getKey(type).toString(), StatsFeature.totals(type, mc.player.getStats()));
+        }
+        JsonObject custom = stats.getAsJsonObject("minecraft:custom");
+        if (custom.size() == 0) return;
+        rows.add(new Row(me, null, Component.literal(mc.getUser().getName()), "", 0, null, true));
+        long way = 0;
+        for (var e : custom.entrySet()) if (e.getKey().endsWith("_one_cm")) way += e.getValue().getAsLong();
+        total("playtime", amount(custom, "minecraft:play_time") / 20);
+        total("abgebaut", sum(stats, "minecraft:mined"));
+        total("benutzt", sum(stats, "minecraft:used"));
+        total("hergestellt", sum(stats, "minecraft:crafted"));
+        total("erlegt", sum(stats, "minecraft:killed"));
+        total("weg", way);
+        total("spruenge", amount(custom, "minecraft:jump"));
+        total("tode", amount(custom, "minecraft:deaths"));
+        tops(stats);
+    }
+
+    private static long amount(JsonObject values, String key) {
+        JsonElement v = values.get(key);
+        return v == null ? 0 : v.getAsLong();
+    }
+
+    private static long sum(JsonObject stats, String type) {
+        long sum = 0;
+        for (var e : stats.getAsJsonObject(type).entrySet()) sum += e.getValue().getAsLong();
+        return sum;
+    }
+
+    private void total(String name, long value) {
+        String key = "sum:" + name;
+        // „playtime“ heißt beim Clan „laut /playtime, alle Server“; hier ist es die Zeit auf diesem Server.
+        Component label = name.equals("playtime") ? Component.translatable("milosmap_stats.own.playtime") : Labels.of(key);
+        rows.add(new Row(null, null, label, Labels.value(key, value), 0, null, false));
+    }
+
+    /** Die je acht häufigsten Blöcke, Dinge und Kreaturen. */
+    private void tops(JsonObject stats) {
         for (String art : new String[] {"mined", "used", "killed", "crafted"}) {
-            JsonObject all = profile.getAsJsonObject("stats").getAsJsonObject("minecraft:" + art);
-            if (all == null) continue;
+            JsonObject all = stats.getAsJsonObject("minecraft:" + art);
+            if (all == null || all.size() == 0) continue;
             rows.add(Row.heading(Component.translatable("milosmap_stats.top." + art)));
             all.entrySet().stream().sorted((a, b) -> Long.compare(b.getValue().getAsLong(), a.getValue().getAsLong())).limit(8).forEach(e ->
                     rows.add(new Row(null, Labels.icon(e.getKey()), Labels.thing(e.getKey()), Labels.number(e.getValue().getAsLong()), 0, null, false)));
@@ -512,11 +573,11 @@ final class StatsScreen extends CompatScreen {
     @Override
     protected void drawScreen(GuiGraphicsExtractor g, int mouseX, int mouseY) {
         int x = left(), w = panelWidth();
-        g.centeredText(font, Component.translatable("milosmap_stats.title_world",
+        g.centeredText(font, !clan ? Component.translatable("milosmap_stats.own.title") : Component.translatable("milosmap_stats.title_world",
                 world.isEmpty() ? Component.translatable("milosmap_stats.world.default") : Component.literal(world)), width / 2, 7, GuiStyle.WHITE);
         GuiStyle.panel(g, x, TOP, w, height - TOP - BOTTOM);
-        if (tab == Tab.RANKS) g.centeredText(font, Labels.of(keys().get(chosen)), width / 2, 47, GuiStyle.ACCENT);
-        if (!joined()) {
+        if (clan && tab == Tab.RANKS) g.centeredText(font, Labels.of(keys().get(chosen)), width / 2, 47, GuiStyle.ACCENT);
+        if (clan && !joined()) {
             int y = TOP + 12;
             for (var line : font.split(Component.translatable("milosmap_stats.consent_text"), w - 24)) {
                 g.text(font, line, x + 12, y, GuiStyle.WHITE);

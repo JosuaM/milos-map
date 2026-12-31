@@ -289,6 +289,23 @@ public final class SelfTest {
         List<Outbox.Item> same = new ArrayList<>();
         for (int i = 0; i < 6000; i++) same.add(item("overworld", i, 0, null, stone, 0));
         check(Part.fits(same, Map.of()) == Part.MAX_COLUMNS, "a part has a largest size");
+
+        Rhythm rhythm = new Rhythm();
+        check(!rhythm.held(1000, 0) && rhythm.most() == Part.MAX_COLUMNS, "without braking nothing waits");
+        check(rhythm.place(1000, false), "a position with nothing to ride on goes right away");
+        check(!rhythm.place(1000, true) && !rhythm.waitedEnough(1500) && rhythm.waitedEnough(1000 + Rhythm.RIDE_MS), "it waits a moment for a part");
+        rhythm.sent(1800);
+        check(!rhythm.waitedEnough(5000), "and is gone with it");
+        rhythm.every(30_000);
+        rhythm.sent(2000);
+        check(rhythm.held(3000, 100) && rhythm.most() == Rhythm.BIG_PART, "braked, changes are collected");
+        check(!rhythm.held(3000, Rhythm.BIG_PART), "a full big part goes all the same");
+        check(!rhythm.place(3000, false), "braked, a position waits for the next message");
+        rhythm.hurried();
+        check(!rhythm.held(32_000, 1), "after the pause it goes, however much hurried by in between");
+        check(Part.fits(same, Map.of(), Rhythm.BIG_PART) == same.size(), "a big part takes more");
+        rhythm.every(0);
+        check(!rhythm.held(3000, 0), "letting go lifts the brake");
     }
 
     static void outbox() {
@@ -337,6 +354,7 @@ public final class SelfTest {
                 && CloseReasons.refusal("Ausweis ungueltig: abgelaufen") == Sender.State.CERTIFICATE_EXPIRED
                 && CloseReasons.refusal("Ausweis ungueltig: unterschrift") == Sender.State.CERTIFICATE_SIGNATURE
                 && CloseReasons.refusal("Ausweis ungueltig: gesperrt") == Sender.State.BANNED
+                && CloseReasons.refusal("Ausweis ungueltig: kein Mitglied") == Sender.State.NOT_MEMBER
                 && CloseReasons.refusal("Ausweis ungueltig") == Sender.State.CERTIFICATE_REFUSED, "the server's reasons are told apart");
     }
 

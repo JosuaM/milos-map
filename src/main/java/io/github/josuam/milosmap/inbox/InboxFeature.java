@@ -15,11 +15,11 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 
-/** Das Postfach: ein knapper Chat-Hinweis bei neuen Nachrichten, {@code /map mail}, und die Tickets fürs Team. */
+/** Das Postfach: ein knapper Chat-Hinweis bei neuen Nachrichten, {@code /map mail}, und die Meldungen fürs Team. */
 public final class InboxFeature implements Feature {
     /** Schon gemeldete Nachrichten; beim nächsten Verbinden wird wieder an Ungelesenes erinnert. */
     private final Set<String> announced = new HashSet<>();
-    private final Tickets tickets = new Tickets();
+    private final TeamNotices team = new TeamNotices();
     private int ticks;
 
     static String me() {
@@ -37,12 +37,13 @@ public final class InboxFeature implements Feature {
                     : Component.translatable("milosmap_inbox.new_many", fresh.size());
             MilosMapClient.chat(MilosMapClient.prefixed(text.withStyle(ChatFormatting.AQUA)));
         }
-        tickets.tell(Members.objects().of("notice"));
+        team.tell(Members.objects().of("notice"));
     }
 
     @Override
     public void disconnected() {
         announced.clear();
+        team.disconnected();
     }
 
     @Override

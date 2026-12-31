@@ -5,6 +5,7 @@
   "milosmap_areas.help": "Klicken = Ecke. Erste Ecke oder Enter = fertig. Klick in ein Gebiet = bearbeiten.",
   "milosmap_areas.new": "Gebiet %s",
   "milosmap_areas.shown": "Gebiete zeigen",
+  "milosmap_areas.plan": "Dorfplan zeigen",
   "milosmap_areas.name": "Name",
   "milosmap_areas.save": "Name speichern",
   "milosmap_areas.local": "Nur ich",

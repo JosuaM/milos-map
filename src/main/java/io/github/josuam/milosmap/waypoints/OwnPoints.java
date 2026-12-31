@@ -38,8 +38,8 @@ public final class OwnPoints {
         public String setId() { return set == null ? PRIVATE : set; }
     }
 
-    /** Ein selbst angelegtes privates Set. {@code until}: Ablauf in Millisekunden, 0 = dauerhaft. */
-    public record LocalSet(String id, String name, int hours, long until) {}
+    /** Ein selbst angelegtes privates Set. {@code until}: Ablauf in Millisekunden, 0 = dauerhaft; {@code color} darf fehlen. */
+    public record LocalSet(String id, String name, int hours, long until, String color) {}
 
     /**
      * Ein Eintrag im Verlauf. {@code server}: die Kennung des Server-Sets, aus dem der Punkt kam, sonst {@code null};
@@ -47,12 +47,14 @@ public final class OwnPoints {
      */
     public record Gone(Own point, String setName, String server, String color, long at) {}
 
-    private record Saved(List<Own> points, List<LocalSet> sets, List<Gone> history) {}
+    /** {@code privateColor}: die Farbe des festen privaten Sets, das nicht unter {@code sets} steht. */
+    private record Saved(List<Own> points, List<LocalSet> sets, List<Gone> history, String privateColor) {}
 
     private final Path file;
     private final List<Own> points = new ArrayList<>();
     private final List<LocalSet> sets = new ArrayList<>();
     private final List<Gone> history = new ArrayList<>();
+    private String privateColor;
     private int revision;
     private boolean unread;
 
@@ -78,6 +80,7 @@ public final class OwnPoints {
                 if (saved.points() != null) saved.points().stream().filter(OwnPoints::whole).forEach(points::add);
                 if (saved.sets() != null) saved.sets().stream().filter(s -> s != null && s.id() != null && s.name() != null).forEach(sets::add);
                 if (saved.history() != null) saved.history().stream().filter(g -> g != null && whole(g.point())).forEach(history::add);
+                privateColor = saved.privateColor();
             }
             revision++;
         } catch (JsonParseException e) {
@@ -213,7 +216,7 @@ public final class OwnPoints {
         long n = System.currentTimeMillis();
         do id = PRIVATE + "-" + Long.toString(n++, 36);
         while (known(id));
-        LocalSet set = new LocalSet(id, name, 0, 0);
+        LocalSet set = new LocalSet(id, name, 0, 0, null);
         sets.add(set);
         save();
         return set;
@@ -224,9 +227,27 @@ public final class OwnPoints {
         ready();
         LocalSet set = set(id);
         if (set == null) return false;
-        sets.set(sets.indexOf(set), new LocalSet(id, set.name(), hours, hours <= 0 ? 0 : now + hours * 3_600_000L));
+        sets.set(sets.indexOf(set), new LocalSet(id, set.name(), hours, hours <= 0 ? 0 : now + hours * 3_600_000L, set.color()));
         save();
         return true;
+    }
+
+    /** Die Farbe eines privaten Sets ("#rrggbb"); leer: ohne. */
+    public String color(String id) {
+        LocalSet set = set(id);
+        String color = PRIVATE.equals(id) ? privateColor : set == null ? null : set.color();
+        return color == null ? "" : color;
+    }
+
+    /** {@code color} leer: ohne. */
+    public void color(String id, String color) throws IOException {
+        ready();
+        String kept = color.isEmpty() ? null : color;
+        LocalSet set = set(id);
+        if (PRIVATE.equals(id)) privateColor = kept;
+        else if (set != null) sets.set(sets.indexOf(set), new LocalSet(id, set.name(), set.hours(), set.until(), kept));
+        else return;
+        save();
     }
 
     /** Löscht ein Set; seine Punkte stehen danach im Verlauf. */
@@ -264,7 +285,7 @@ public final class OwnPoints {
         revision++;
         Files.createDirectories(file.getParent());
         Path temp = file.resolveSibling(FILE + ".tmp");
-        Files.writeString(temp, new Gson().toJson(new Saved(points, sets, history)), StandardCharsets.UTF_8);
+        Files.writeString(temp, new Gson().toJson(new Saved(points, sets, history, privateColor)), StandardCharsets.UTF_8);
         SafeFile.replace(temp, file);
     }
 }

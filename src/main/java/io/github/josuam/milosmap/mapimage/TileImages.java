@@ -33,7 +33,7 @@ final class TileImages {
             Minecraft mc = Minecraft.getInstance();
             long number = ImageThreads.nextNumber();
             if (e.id == null) ImageThreads.queue(ImageThreads.PEEK, number, () -> computeTile(mc, store, key, e, gen, false, number));
-            else ImageThreads.queue(ImageThreads.REFRESH, number, () -> computeTile(mc, store, key, e, gen, false, 0));
+            else ImageThreads.queue(e.fresh ? ImageThreads.DRAW : ImageThreads.REFRESH, number, () -> computeTile(mc, store, key, e, gen, false, 0));
         }
         if (e.id != null) return new Tex(e.id, e.size);
         if (lod < 4) {
@@ -155,6 +155,7 @@ final class TileImages {
                 ImageThreads.queue(old != null ? ImageThreads.REFRESH : ImageThreads.DRAW, first, () -> computeTile(mc, store, key, e, gen, false, 0));
                 return;
             }
+            long from = System.nanoTime();
             // Die Rechenfäden teilen sich gelesene Kacheln: jede sind 6 MB, die sonst je Bild neu entstehen.
             String layer = Names.fixed(key.dimension()); // der Regler darf beim Zeichnen weiterwandern
             Region region = store.viewRegion(layer, key.rx(), key.rz());
@@ -182,6 +183,7 @@ final class TileImages {
             Overview.Shading shading = !lit ? null : new Overview.Shading(strength, length,
                     key.lod() > 1 ? null : (dx, dz) -> store.heights(layer, key.rx() + dx, key.rz() + dz));
             int[] image = Overview.colors(region, BlockTextureStore.texturesFor(store), key.lod(), shading);
+            e.took = System.nanoTime() - from;
             (warm ? UPLOADS_WARM : UPLOADS).add(() -> {
                 try {
                     upload(mc, key, e, image, size, state, gen, warm);

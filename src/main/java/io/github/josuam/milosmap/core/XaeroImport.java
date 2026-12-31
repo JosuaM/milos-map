@@ -38,7 +38,8 @@ public final class XaeroImport {
      * „-2“: Bis 0.62.0 kamen auch ähnliche andere Welten mit (Abbau-Welt mit Löchern). Wer früher importiert hat, bekommt das
      * einmal repariert ({@link #repair}).
      */
-    private static final String DONE = "xaero-done-2.txt", OLD_DONE = "xaero-done.txt", AGAIN = "xaero-reimport.txt";
+    static final String DONE = "xaero-done-2.txt", OLD_DONE = "xaero-done.txt";
+    private static final String AGAIN = "xaero-reimport.txt";
     private static final String LAYER = "minecraft_overworld";
 
     /** What happens: {@code done} of {@code total} steps and a sentence. */
@@ -151,7 +152,7 @@ public final class XaeroImport {
      * The chunks of one region as Xaero saved them: chunk ({@code cx << 32 | cz}) to its 256 columns ({@code x << 4 | z}),
      * each chunk from the newest file that has it. Unreadable files are left out.
      */
-    public static Map<Long, Column[]> chunks(List<Path> files, int rx, int rz) {
+    public static Map<Long, Column[]> chunks(List<Path> files, int rx, int rz, XaeroPick pick) {
         Map<Long, Column[]> result = new LinkedHashMap<>();
         for (Path file : files) {
             Map<Long, Column[]> here = new LinkedHashMap<>();
@@ -162,6 +163,7 @@ public final class XaeroImport {
                 System.err.println("Skipped " + file + ": " + e);
                 continue;
             }
+            here.keySet().removeIf(key -> !pick.takes(file, (int) (key >> 32), key.intValue()));
             here.forEach(result::putIfAbsent);
         }
         return result;
@@ -188,7 +190,9 @@ public final class XaeroImport {
      * Die Biome aus Xaeros Oberwelt, Region für Region; was schon gelesen ist, bleibt liegen. Zurück: wie viele Chunks welche hatten.
      */
     public static int biomes(MapStore store, Path profiles, String chosen, BiomeSink sink, Listener listener) throws IOException {
-        Map<String, List<Path>> regions = regionFiles(store, store.root().getFileName().toString(), profiles, chosen);
+        String worldKey = store.root().getFileName().toString();
+        Map<String, List<Path>> regions = regionFiles(store, worldKey, profiles, chosen);
+        XaeroPick pick = pick(store, worldKey, profiles, chosen, listener);
         Path doneFile = store.root().resolve(BIOMES_DONE);
         Set<String> done = new HashSet<>(Files.isRegularFile(doneFile) ? Files.readAllLines(doneFile, StandardCharsets.UTF_8) : List.of());
         if (!Files.exists(doneFile)) Files.writeString(doneFile, "");
@@ -199,7 +203,7 @@ public final class XaeroImport {
             String mark = region.getKey() + "\t" + newest(region.getValue());
             if (done.contains(mark)) continue;
             String[] at = region.getKey().split("_");
-            for (var chunk : chunks(region.getValue(), Integer.parseInt(at[0]), Integer.parseInt(at[1])).entrySet()) {
+            for (var chunk : chunks(region.getValue(), Integer.parseInt(at[0]), Integer.parseInt(at[1]), pick).entrySet()) {
                 String[] names = biomesOf(chunk.getValue());
                 if (names == null) continue;
                 sink.chunk((int) (chunk.getKey() >> 32), chunk.getKey().intValue(), names);
@@ -305,17 +309,75 @@ public final class XaeroImport {
     }
 
     /**
-     * The overworld folders to take: in each profile the chosen map, or without a choice every map that shows this world. Xaero
-     * starts a new one whenever the server moves the spawn point, so one world is often spread over several.
+     * The overworld folders to take: in each profile the chosen map, or without a choice every map of this server, as soon as one
+     * of them shows this world. Which of their chunks count, says {@link #pick}: Xaero starts a new map whenever the server moves
+     * the spawn point, so one world is often spread over several.
      */
     static List<Path> sources(MapStore store, String worldKey, Path profiles, String chosen) throws IOException {
-        List<Path> result = new ArrayList<>();
+        List<Path> result = new ArrayList<>(), all = new ArrayList<>();
+        boolean fits = false;
         for (var candidates : candidates(worldKey, profiles)) {
             for (var candidate : candidates.entrySet()) {
-                if (chosen.isEmpty() ? fit(store, candidate.getKey()) > SAME_WORLD : candidate.getValue().equals(chosen)) result.add(candidate.getKey());
+                if (!chosen.isEmpty()) {
+                    if (candidate.getValue().equals(chosen)) result.add(candidate.getKey());
+                    continue;
+                }
+                all.add(candidate.getKey());
+                fits = fits || fit(store, candidate.getKey()) > SAME_WORLD;
             }
         }
+        return chosen.isEmpty() ? fits ? all : List.of() : result;
+    }
+
+    /** So lange gilt eine einmal bestimmte Auswahl: Übernehmen, Höhlen, Biome und Hochladen folgen dicht aufeinander. */
+    private static final long PICK_MS = 30 * 60_000;
+    private static String pickedFor;
+    private static long pickedAt;
+    private static XaeroPick picked;
+
+    /**
+     * Welche Chunks aus welcher Karte zählen ({@link XaeroPick}); bei selbst gewählter Karte alles. Die Hauptkarte ist die mit den
+     * meisten Gegenden unter denen, die zur eigenen Karte passen. Liest viele Dateien: nie auf dem Spielthread.
+     */
+    public static synchronized XaeroPick pick(MapStore store, String worldKey, Path profiles, String chosen, Listener listener) throws IOException {
+        if (!chosen.isEmpty()) return XaeroPick.ALL;
+        String asked = store.root().toAbsolutePath() + "|" + worldKey + "|" + profiles.toAbsolutePath();
+        if (asked.equals(pickedFor) && System.currentTimeMillis() - pickedAt < PICK_MS) return picked;
+        Map<String, List<Path>> maps = new LinkedHashMap<>();
+        Map<String, Set<String>> regions = new HashMap<>();
+        Set<String> fitting = new LinkedHashSet<>();
+        Set<Integer> imported = XaeroPick.importedStamps(store, List.of(DONE, OLD_DONE));
+        for (var candidates : candidates(worldKey, profiles)) {
+            for (Path folder : candidates.keySet()) {
+                String id = folder.getFileName().toString();
+                maps.computeIfAbsent(id, k -> new ArrayList<>()).add(folder);
+                try (Stream<Path> files = Files.list(folder)) {
+                    for (Path file : (Iterable<Path>) files::iterator) {
+                        String name = file.getFileName().toString();
+                        if (!name.matches("-?\\d+_-?\\d+\\.zip")) continue;
+                        regions.computeIfAbsent(id, k -> new HashSet<>()).add(name);
+                        // Auch was eine unveränderte Datei hinterlassen hat, ist nicht selbst gesehen.
+                        imported.add((int) Math.max(60, modified(file)));
+                    }
+                }
+                if (fit(store, folder) > SAME_WORLD) fitting.add(id);
+            }
+        }
+        String main = null;
+        for (String id : fitting) if (main == null || regions.getOrDefault(id, Set.of()).size() > regions.getOrDefault(main, Set.of()).size()) main = id;
+        XaeroPick result = main == null ? XaeroPick.ALL : XaeroPick.of(store, maps, main, imported, listener);
+        if (listener == null || !listener.cancelled()) {
+            pickedFor = asked;
+            pickedAt = System.currentTimeMillis();
+            picked = result;
+        }
         return result;
+    }
+
+    /** Für den Selbsttest und nach dem Aufräumen: neu bestimmen. */
+    static synchronized void forgetPick() {
+        pickedFor = null;
+        picked = null;
     }
 
     /**
@@ -381,6 +443,7 @@ public final class XaeroImport {
         List<Path> folders = sources(store, worldKey, profiles, chosen);
         if (folders.isEmpty() && !chosen.isEmpty()) throw new IOException("There is no Xaero map called " + chosen + " for " + worldKey + ".");
         if (folders.isEmpty()) throw new IOException("No Xaero map fits " + worldKey + ". Fly around once on this server with the mod, then try again.");
+        XaeroPick pick = pick(store, worldKey, profiles, chosen, listener);
 
         // Per region the files of all folders, oldest first: a newer file overwrites an older one.
         TreeMap<String, List<Path>> regions = new TreeMap<>();
@@ -409,7 +472,7 @@ public final class XaeroImport {
                 String mark = file + "\t" + modified(file);
                 if (done.contains(mark)) continue;
                 try {
-                    fill(store, times, looks, tints, file, rx, rz, here, unknown);
+                    fill(store, times, looks, tints, file, rx, rz, pick, here, unknown);
                 } catch (IOException | RuntimeException e) {
                     System.err.println("Skipped " + file + ": " + e);
                     continue;
@@ -433,19 +496,19 @@ public final class XaeroImport {
     }
 
     private static void fill(MapStore store, ChunkTimes times, Map<String, Look> looks, Map<String, Integer> tints, Path file, int rx, int rz,
-            Set<Long> claimed, Set<String> unknown) throws IOException {
+            XaeroPick pick, Set<Long> claimed, Set<String> unknown) throws IOException {
         long time = modified(file);
         Region region = store.region(LAYER, rx, rz, true);
         store.hold(region);
         try {
-            fill(store, times, looks, tints, file, rx, rz, claimed, unknown, region, time);
+            fill(store, times, looks, tints, file, rx, rz, pick, claimed, unknown, region, time);
         } finally {
             store.release(region);
         }
     }
 
     private static void fill(MapStore store, ChunkTimes times, Map<String, Look> looks, Map<String, Integer> tints, Path file, int rx, int rz,
-            Set<Long> claimed, Set<String> unknown, Region region, long time) throws IOException {
+            XaeroPick pick, Set<Long> claimed, Set<String> unknown, Region region, long time) throws IOException {
         int before = region.version;
         Map<Long, Boolean> free = new HashMap<>();
         short[] ids = new short[Region.LAYERS];
@@ -457,7 +520,7 @@ public final class XaeroImport {
         surface(file, rx, rz, (x, z, c) -> {
             int cx = x >> 4, cz = z >> 4;
             long key = ImageRenderer.chunkKey(cx, cz);
-            if (!free.computeIfAbsent(key, k -> !claimed.contains(k) && (times.seconds(LAYER, cx, cz) == 0 || empty(region, cx, cz)))) return;
+            if (!free.computeIfAbsent(key, k -> !claimed.contains(k) && pick.takes(file, cx, cz) && (times.seconds(LAYER, cx, cz) == 0 || empty(region, cx, cz)))) return;
             Arrays.fill(ids, (short) 0);
             Arrays.fill(heights, (short) 0);
             Arrays.fill(colors, 0);
@@ -566,6 +629,14 @@ public final class XaeroImport {
         Files.deleteIfExists(store.root().resolve(AGAIN));
         // Auch wenn es nichts zu lesen gab: Sonst gälte er beim nächsten Beitritt wieder als offen.
         Files.writeString(store.root().resolve(DONE), "", StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+        XaeroCleanup.checked(store);
+    }
+
+    /** Alles noch einmal lesen, auch wenn dazwischen unterbrochen wird. */
+    static void again(MapStore store) throws IOException {
+        for (String old : new String[] {"xaero-caves-3.txt", BIOMES_DONE}) Files.deleteIfExists(store.root().resolve(old));
+        Files.writeString(store.root().resolve(AGAIN), "");
+        Files.deleteIfExists(store.root().resolve(DONE));
     }
 
     /**

@@ -33,6 +33,21 @@ final class BasicSelfTest {
         require(java.nio.file.Files.readString(config.resolve("milos-map-share.properties")).equals("line=1"), "never overwrites");
     }
 
+    /** Nur zum Zeichnen gelesene Kacheln werden nach einer Weile freigegeben und unverändert wieder gelesen. */
+    static void idleTiles(java.nio.file.Path folder) throws java.io.IOException {
+        Region written = new Region(1, -2);
+        written.set(5, new short[] {0, 0, 7}, new short[] {0, 0, 64}, new int[] {0, 0, 0x123456});
+        written.write(folder.resolve("minecraft_overworld").resolve("r.1.-2.hrm"));
+        MapStore store = new MapStore(folder, 4);
+        Region first = store.viewRegion("minecraft_overworld", 1, -2);
+        require(first != null && first.paletteId[2][5] == 7 && first.height[2][5] == 64 && first.tint[2][5] == 0x123456, "saved and read back");
+        store.forgetIdle();
+        require(store.viewRegion("minecraft_overworld", 1, -2) == first, "just looked at: kept");
+        store.forgetIdle(System.currentTimeMillis() + 1);
+        Region again = store.viewRegion("minecraft_overworld", 1, -2);
+        require(again != first && again.paletteId[2][5] == 7, "idle: freed and read again");
+    }
+
     static void freshStart() throws java.io.IOException {
         java.nio.file.Path game = java.nio.file.Files.createTempDirectory("milosmap-fresh"), config = game.resolve("config");
         java.nio.file.Files.createDirectories(game.resolve("milos-map"));

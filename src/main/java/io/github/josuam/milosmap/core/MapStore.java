@@ -30,9 +30,12 @@ public final class MapStore {
     private final Map<String, Region.Track> tracks = new ConcurrentHashMap<>();
     /** So viele nur zum Zeichnen gelesene Kacheln (je rund 6 MB) teilen sich die Rechenfäden. */
     private static final int VIEW_TILES = 12;
+    /** So lange nicht angesehen, dann geben die Zwischenlager nur zum Zeichnen gelesener Kacheln ihren Platz frei. */
+    private static final long IDLE_MS = 60_000;
     private static final class Viewed {
+        long used;
         long stamp;
-        Region region;
+        Region region, merged;
         boolean read;
     }
     private final Map<String, Viewed> viewed = new LinkedHashMap<>(16, 0.75f, true) {
@@ -46,6 +49,22 @@ public final class MapStore {
         Files.createDirectories(root);
         this.palette = new Palette(root.resolve("palette.txt"));
         this.pillars = new PillarStore(this);
+    }
+
+    /** Die eben gesehenen Chunks: Dort gilt auch auf der Gemeinschaftskarte der eigene Stand. */
+    public final LiveChunks live = new LiveChunks(this);
+
+    /** Ein Chunk kam dazu oder fiel weg: Weicht dort die Gemeinschaftskarte ab, werden die Bilder neu gezeichnet. */
+    void liveChanged(String layer, int cx, int cz) {
+        int rx = cx >> 5, rz = cz >> 5;
+        Region mine = cachedRegion(layer, rx, rz), shared = cachedRegion(sharedLayer(layer), rx, rz);
+        if (shared == null) return; // nicht im Speicher: dann zeigt sie auch gerade niemand frisch (und hier läuft der Spieltick)
+        boolean differs = mine == null;
+        for (int i = 0; !differs && i < 256; i++) {
+            int at = Region.index(cx * 16 + (i & 15), cz * 16 + (i >> 4));
+            for (int l = 0; l < Region.LAYERS; l++) differs |= mine.paletteId[l][at] != shared.paletteId[l][at] || mine.height[l][at] != shared.height[l][at];
+        }
+        if (differs) track(key(layer, rx, rz)).touched(cx << 4, cz << 4);
     }
 
     public Path root() { return root; }
@@ -143,7 +162,7 @@ public final class MapStore {
     /**
      * Eine Kachel der aufgeschnittenen Oberwelt. Je Säule das Oberste auf oder unter der Höhe: die Oberfläche, wo sie tiefer liegt, sonst was
      * die Blocksäulen dort kennen (Wand, Zimmerboden, Höhle), sonst der Boden der Höhlenkarte, sonst nichts. Dasselbe rechnet die Webseite
-     * ({@code hoehlendatei} in {@code s26map/blockkacheln.js}).
+     * ({@code hoehlendatei} in {@code s26map/kacheldaten.js}).
      *
      * <p>Zusammengesetzt wird nur, wonach gefragt wird, in Feldern: Nah herangezoomt ist das ein kleiner Teil der Kachel. Jede Höhe bekommt
      * ihre eigene Kachel: Wer noch auf der alten zeichnet, behält sie, auch wenn der Regler weiterwandert.
@@ -154,6 +173,7 @@ public final class MapStore {
         /** Woraus sie gerade besteht. */
         private record Source(Region top, long topStamp, Region caves, long cavesStamp, long stamp) {}
 
+        long used;
         final Region out;
         final int y;
         private final String layer;
@@ -210,7 +230,8 @@ public final class MapStore {
         private static final class Scratch {
             final short[][] id = new short[Region.LAYERS][WIDE * WIDE], height = new short[Region.LAYERS][WIDE * WIDE];
             final int[][] tint = new int[Region.LAYERS][WIDE * WIDE];
-            final boolean[] unseen = new boolean[WIDE * WIDE];
+            /** Fels, in den niemand gesehen hat, und Säulen, deren Oberfläche unter dem Schnitt liegt. */
+            final boolean[] unseen = new boolean[WIDE * WIDE], surface = new boolean[WIDE * WIDE];
             final Pillars.Walk walk = new Pillars.Walk();
             final Map<String, Integer> known = new java.util.HashMap<>();
         }
@@ -223,6 +244,7 @@ public final class MapStore {
                 java.util.Arrays.fill(k.tint[l], 0);
             }
             java.util.Arrays.fill(k.unseen, false);
+            java.util.Arrays.fill(k.surface, false);
             // Chunk für Chunk: So wechselt die Säulenablage selten.
             for (int bz = Math.max(0, z0 - 1); bz <= Math.min(Region.SIZE - 1, z0 + SIDE); ) {
                 int endZ = Math.min(Math.min(Region.SIZE - 1, z0 + SIDE), bz | 15);
@@ -234,6 +256,7 @@ public final class MapStore {
                 bz = endZ + 1;
             }
             corners(k, x0, z0, y);
+            walls(k, x0, z0);
             for (int l = 0; l < Region.LAYERS; l++) {
                 for (int z = 0; z < SIDE; z++) {
                     int at = (z + 1) * WIDE + 1, to = (z0 + z) * Region.SIZE + x0;
@@ -262,6 +285,7 @@ public final class MapStore {
                 for (int l = 0; l < Region.LAYERS; l++) {
                     if (top.paletteId[l][i] != 0 && top.height[l][i] <= y) put(k, l, at, top.paletteId[l][i], top.height[l][i], top.tint[l][i]);
                 }
+                k.surface[at] = true;
                 return;
             }
             x += out.rx * Region.SIZE;
@@ -317,8 +341,42 @@ public final class MapStore {
             }
         }
 
+        /**
+         * Um jeden Höhlenboden steht Fels: eine Reihe davon, so hoch wie ein Raum, als Wand. So liegen die Böden nicht lose im Schwarzen, es
+         * entstehen Räume. Gesehen hat diese Wände niemand, darum immer schlichter Stein, in der Tiefe Tiefenschiefer (wie {@code waende} der
+         * Webseite in {@code s26map/kacheldaten.js}).
+         */
+        private void walls(Scratch k, int x0, int z0) {
+            int l = Region.LAYERS - 1;
+            for (int z = 0; z < SIDE; z++) {
+                for (int x = 0; x < SIDE; x++) {
+                    int i = (z + 1) * WIDE + x + 1;
+                    if (!k.unseen[i] || k.id[l][i] != 0) continue;
+                    int y = cutAt(followed, x0 + x + out.rx * Region.SIZE, z0 + z + out.rz * Region.SIZE, this.y), floor = Integer.MIN_VALUE;
+                    for (int dz = -WIDE; dz <= WIDE; dz += WIDE) for (int dx = -1; dx <= 1; dx++) floor = Math.max(floor, floor(k, i + dz + dx, y));
+                    if (floor == Integer.MIN_VALUE) continue;
+                    int top = Math.min(y - 1, floor + WALL);
+                    if (top > floor) put(k, l, i, idOf(top < 0 ? DEEP_ROCK : ROCK, k.known), top, WALL_TINT);
+                }
+            }
+        }
+
+        /** Der höchste Boden unter dem Schnitt, den eine Höhlensäule zeigt; die Oberfläche zählt nicht. */
+        private static int floor(Scratch k, int i, int y) {
+            int floor = Integer.MIN_VALUE;
+            if (!k.unseen[i] && !k.surface[i]) {
+                for (int l = 0; l < Region.LAYERS; l++) if (k.id[l][i] != 0 && k.height[l][i] < y) floor = Math.max(floor, k.height[l][i]);
+            }
+            return floor;
+        }
+
         private static boolean wall(Scratch k, int i, int y) { return k.id[Region.LAYERS - 1][i] != 0 && k.height[Region.LAYERS - 1][i] == y; }
     }
+
+    /** So hoch ist die Wand um einen Höhlenboden; dunkler als die Böden, damit man beides auseinanderhält. */
+    private static final int WALL = 4, WALL_TINT = 0x808088;
+    private static final Pillars.Kind ROCK = new Pillars.Kind("minecraft:stone", 1, 0x7D7D7D, new byte[0]),
+            DEEP_ROCK = new Pillars.Kind("minecraft:deepslate", 1, 0x505053, new byte[0]);
 
     /** So viele aufgeschnittene Kacheln bleiben im Speicher, je mit der Karte darunter bis 18 MB; mit wenig Speicher weniger. */
     private static final int CUT_TILES = Runtime.getRuntime().maxMemory() < 2500L << 20 ? 4 : 6;
@@ -342,23 +400,15 @@ public final class MapStore {
 
     private static String own(String layer) { return layer.substring(0, layer.length() - SHARED.length()); }
 
-    /** A new tile: the own one with every column the shared map knows on top. */
-    private Region combined(String layer, int rx, int rz) {
+    /** The own tile with the shared map on top ({@link LiveChunks#merge}); the last one kept in {@code view} is refilled. */
+    private Region combined(String layer, int rx, int rz, Viewed view) {
         Region mine = readRegion(layer, rx, rz);
         Region shared = readRegion(sharedLayer(layer), rx, rz);
         // Nur die Gemeinschaftskarte hat die Kachel: nichts zusammenzulegen (und nichts zu kopieren). Wie oben: nur lesen.
         if (shared == null) return mine;
         if (mine == null) return shared;
-        Region out = new Region(rx, rz);
-        for (int i = 0; i < Region.CELLS; i++) {
-            Region from = shared.isKnown(i) ? shared : mine;
-            for (int l = 0; l < Region.LAYERS; l++) {
-                out.paletteId[l][i] = from.paletteId[l][i];
-                out.height[l][i] = from.height[l][i];
-                out.tint[l][i] = from.tint[l][i];
-            }
-        }
-        out.version = mine.version + shared.version;
+        Region out = LiveChunks.merge(mine, shared, live.tile(layer, rx, rz), view == null ? null : view.merged);
+        if (view != null) view.merged = out;
         return out;
     }
 
@@ -504,7 +554,7 @@ public final class MapStore {
             tile.need(0, 0, Region.SIZE - 1, Region.SIZE - 1);
             return tile.out;
         }
-        if (dim.endsWith(SHARED)) return combined(own(dim), rx, rz);
+        if (dim.endsWith(SHARED)) return combined(own(dim), rx, rz, null);
         Region r;
         synchronized (this) { r = cache.get(key(dim, rx, rz)); }
         if (r != null) return r;
@@ -530,7 +580,10 @@ public final class MapStore {
         if (Names.isCut(dim)) {
             CutTile tile;
             int y = Names.cutAt(dim);
-            synchronized (cuts) { tile = cuts.compute(viewKey(dim, rx, rz), (k, old) -> old != null && old.y == y ? old : new CutTile(dim, rx, rz, old)); }
+            synchronized (cuts) {
+                tile = cuts.compute(viewKey(dim, rx, rz), (k, old) -> old != null && old.y == y ? old : new CutTile(dim, rx, rz, old));
+                tile.used = System.currentTimeMillis();
+            }
             if (!tile.follow()) return null;
             tile.need(x0, z0, x1, z1);
             return tile.out;
@@ -540,11 +593,14 @@ public final class MapStore {
             if (held != null) return held;
         }
         Viewed v;
-        synchronized (viewed) { v = viewed.computeIfAbsent(viewKey(dim, rx, rz), k -> new Viewed()); }
+        synchronized (viewed) {
+            v = viewed.computeIfAbsent(viewKey(dim, rx, rz), k -> new Viewed());
+            v.used = System.currentTimeMillis();
+        }
         synchronized (v) { // zwei Fäden, die dieselbe Kachel wollen, lesen sie nur einmal
             long stamp = stamp(dim, rx, rz, true);
             if (!v.read || v.stamp != stamp) {
-                v.region = readRegion(dim, rx, rz);
+                v.region = both ? combined(own(dim), rx, rz, v) : readRegion(dim, rx, rz);
                 v.stamp = stamp;
                 v.read = v.region != null || !tileFileExists(dim, rx, rz); // ein gescheitertes Lesen nicht behalten
             }
@@ -565,6 +621,7 @@ public final class MapStore {
         protected boolean removeEldestEntry(Map.Entry<String, Levels> eldest) { return size() > HEIGHT_TILES; }
     };
     private static final class Levels {
+        long used;
         long stamp;
         short[] heights;
         boolean read;
@@ -573,7 +630,10 @@ public final class MapStore {
     /** Die Höhen aller Säulen einer Kachel ({@link Overview#heights}), oder {@code null}, wenn es sie nicht gibt. Nur lesen. */
     public short[] heights(String dim, int rx, int rz) {
         Levels l;
-        synchronized (levels) { l = levels.computeIfAbsent(viewKey(dim, rx, rz), k -> new Levels()); }
+        synchronized (levels) {
+            l = levels.computeIfAbsent(viewKey(dim, rx, rz), k -> new Levels());
+            l.used = System.currentTimeMillis();
+        }
         synchronized (l) {
             long stamp = stamp(dim, rx, rz, true);
             if (!l.read || l.stamp != stamp) {
@@ -621,7 +681,9 @@ public final class MapStore {
                 if (a == 0 && dirty(own(dim), rx, rz) || b == 0 && dirty(sharedLayer(own(dim)), rx, rz)) return 0;
                 if (a == 0 && b == 0) return 0;
             }
-            return a * 1_000_003 + b + sharedLayer(own(dim)).hashCode();
+            LiveChunks.Tile seen = live.tile(own(dim), rx, rz);
+            if (!memory) return seen != null && seen.count > 0 ? 0 : a * 1_000_003 + b + sharedLayer(own(dim)).hashCode();
+            return (a * 1_000_003 + b + sharedLayer(own(dim)).hashCode()) * 1_000_003 + (seen == null ? 0 : seen.revision);
         }
         Region held = cachedRegion(dim, rx, rz);
         if (held != null) {
@@ -736,6 +798,15 @@ public final class MapStore {
     public synchronized void hold(Region region) { held.add(region); }
 
     public synchronized void release(Region region) { held.remove(region); }
+
+    /** Gibt frei, was seit einer Minute niemand angesehen hat (je Kachel 6 bis 18 MB); beim nächsten Ansehen wird es neu gelesen. */
+    public void forgetIdle() { forgetIdle(System.currentTimeMillis() - IDLE_MS); }
+
+    void forgetIdle(long before) {
+        synchronized (viewed) { viewed.values().removeIf(v -> v.used < before); }
+        synchronized (cuts) { cuts.values().removeIf(c -> c.used < before); }
+        synchronized (levels) { levels.values().removeIf(l -> l.used < before); }
+    }
 
     /** Writes all modified tiles. Returns how many were written. */
     public int saveAll() {

@@ -78,14 +78,15 @@ public final class Relief3d {
     /**
      * Ein fertiges Stück. {@code corners}: je Ecke {@link #NUMBERS} Zahlen: x, z, Höhe (Y), u, v (in Blöcken), Kachel, Helligkeit, Höhe über
      * dem Fuß der Wand, Tiefe unter Wasser; je Viereck vier Ecken: oben links, oben rechts, unten links, unten rechts. Zuerst {@code solid}
-     * feste Vierecke, dann {@code deep} durchscheinende unter Wasser, dann {@code clear} darüber (Glas, Wasser).
+     * feste Vierecke, dann {@code deep} durchscheinende unter Wasser, dann {@code clear} darüber (Wasser, Pflanzenbilder), zuletzt
+     * {@code glass} (Glas, Eis, Schleim).
      * {@code over}: Höhe jedes Blocks von oben (NaN: unbekannt), {@code terrain}: das Gelände alle vier Blöcke mit beiden Rändern,
      * {@code peaks} und {@code lows}: das Höchste und Tiefste je 4 × 4 Blöcke.
      */
-    public record Mesh(int blocks, float[] corners, int solid, int deep, int clear, float[] over, float[] terrain, float[] peaks, float[] lows) {
+    public record Mesh(int blocks, float[] corners, int solid, int deep, int clear, int glass, float[] over, float[] terrain, float[] peaks, float[] lows) {
         public static final int NUMBERS = PillarMesh.NUMBERS;
 
-        public int quads() { return solid + deep + clear; }
+        public int quads() { return solid + deep + clear + glass; }
     }
 
     private Relief3d() {}
@@ -176,7 +177,7 @@ public final class Relief3d {
      * der das Gelände entsteht, und {@code cut} die Höhe des Schnitts: Es liegt nie darüber.
      */
     public static Mesh mesh(float[] h, byte[] kind, int n, Tiles tiles, Blocks blocks, float[] terrain, float cut) {
-        PillarMesh.Sink solid = new PillarMesh.Sink(), deep = new PillarMesh.Sink(), clear = new PillarMesh.Sink();
+        PillarMesh.Sink solid = new PillarMesh.Sink(), deep = new PillarMesh.Sink(), clear = new PillarMesh.Sink(), glass = new PillarMesh.Sink();
         float[] quads = new Fallback(h, kind, n, tiles, blocks).build();
         for (int i = 0; i < quads.length; i += Fallback.NUMBERS) {
             float x0 = quads[i], z0 = quads[i + 1], x1 = quads[i + 2], z1 = quads[i + 3], top = quads[i + 4], bottom = quads[i + 5], tile = quads[i + 6], light = quads[i + 7];
@@ -187,7 +188,7 @@ public final class Relief3d {
             solid.corner(x0, flat ? z1 : z0, bottom, u0, v1, tile, light, PillarMesh.FREE);
             solid.corner(x1, z1, bottom, u1, v1, tile, light, PillarMesh.FREE);
         }
-        if (blocks != null) PillarMesh.build(n, blocks, solid, deep, clear);
+        if (blocks != null) PillarMesh.build(n, blocks, solid, deep, clear, glass);
         // Dahinter ist es dunkel: Durch ein Fenster oder in einen Schacht sähe man sonst auf das flache Kartenbild darunter.
         for (int z = 0; z < n; z++) {
             for (int x = 0; x < n; ) {
@@ -198,9 +199,10 @@ public final class Relief3d {
                 x = to;
             }
         }
-        float[] corners = Arrays.copyOf(solid.at, solid.used + deep.used + clear.used);
+        float[] corners = Arrays.copyOf(solid.at, solid.used + deep.used + clear.used + glass.used);
         System.arraycopy(deep.at, 0, corners, solid.used, deep.used);
         System.arraycopy(clear.at, 0, corners, solid.used + deep.used, clear.used);
+        System.arraycopy(glass.at, 0, corners, solid.used + deep.used + clear.used, glass.used);
 
         float[] over = new float[n * n], ground = ground(terrain, n), field = new float[(n / FIELD + 1) * (n / FIELD + 1)];
         int m = n / FIELD;
@@ -217,7 +219,7 @@ public final class Relief3d {
             }
         }
         for (int z = 0, i = 0; z <= n; z += FIELD) for (int x = 0; x <= n; x += FIELD) field[i++] = Math.min(cut, ground[z * (n + 1) + x]);
-        return new Mesh(n, corners, solid.quads(), deep.quads(), clear.quads(), over, field, peaks, lows);
+        return new Mesh(n, corners, solid.quads(), deep.quads(), clear.quads(), glass.quads(), over, field, peaks, lows);
     }
 
     private static boolean behind(float[] h, int n, int x, int z) {

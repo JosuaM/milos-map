@@ -10,25 +10,15 @@ import io.github.josuam.milosmap.mapimage.GpuImage;
 import io.github.josuam.milosmap.mapscreen.GuiStyle;
 import io.github.josuam.milosmap.MilosMapClient;
 import io.github.josuam.milosmap.waypoints.Symbols;
-import io.github.josuam.milosmap.share.Members;
-import io.github.josuam.milosmap.share.ShareConfig;
-import io.github.josuam.milosmap.share.core.Line;
-import java.awt.Graphics2D;
-import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
-import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
-import java.util.Iterator;
 import java.util.List;
 import java.util.function.Function;
-import javax.imageio.ImageIO;
-import javax.imageio.ImageReader;
-import javax.imageio.stream.ImageInputStream;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
@@ -46,9 +36,7 @@ public final class PictureViewScreen extends CompatScreen {
     /** Ein Knopf unter dem Bild; {@code confirm}: erst der zweite Klick zählt. */
     public record Tool(Component label, boolean confirm, Runnable run) {}
 
-    private static final int MOST_BYTES = 1 << 20, MOST_SIDE = 2048, MOST_OWN = 40 << 20;
-    /** Mehr Bildpunkte wird nicht entpackt: ein kleines PNG kann riesig sein und den Speicher des Spiels sprengen. */
-    private static final long MOST_PIXELS = 4096L * 4096;
+    private static final int MOST_SIDE = 2048, MOST_OWN = 40 << 20;
 
     private final Screen back;
     private final List<String> ids;
@@ -176,18 +164,13 @@ public final class PictureViewScreen extends CompatScreen {
             URI address = Symbols.site(id.substring(4));
             if (address == null) failed = true;
             else {
-                fetch(mine, HttpRequest.newBuilder(address), 4 * MOST_BYTES);
+                fetch(mine, HttpRequest.newBuilder(address), 4 * BlobImages.MOST_BYTES);
             }
             return;
         }
-        Members.Access access = Members.access();
-        Line line = Line.parse(ShareConfig.line);
-        if (access == null || line == null || !id.matches("[a-z0-9_-]{1,60}")) {
-            failed = true;
-            return;
-        }
-        fetch(mine, HttpRequest.newBuilder(line.forMap(access.map()).action("blobs/" + id))
-                .header("Authorization", "Bearer " + access.token()), MOST_BYTES);
+        HttpRequest.Builder request = BlobImages.request(id);
+        if (request == null) failed = true;
+        else fetch(mine, request, BlobImages.MOST_BYTES);
     }
 
     private void fetch(int mine, HttpRequest.Builder request, int most) {
@@ -203,7 +186,7 @@ public final class PictureViewScreen extends CompatScreen {
     private record Loaded(BufferedImage picture, byte[] data) {}
 
     private static Loaded read(byte[] data) {
-        BufferedImage picture = decode(data);
+        BufferedImage picture = BlobImages.decode(data, MOST_SIDE);
         return picture == null ? null : new Loaded(picture, data);
     }
 
@@ -221,36 +204,6 @@ public final class PictureViewScreen extends CompatScreen {
         image = GpuImage.smooth(name, MilosMapClient.MOD_ID + " task picture", imageWidth, imageHeight,
                 picture.getRGB(0, 0, imageWidth, imageHeight, null, 0, imageWidth));
         refresh();
-    }
-
-    /** Höchstens {@link #MOST_SIDE} Punkte je Seite; {@code null}: kein Bild. */
-    private static BufferedImage decode(byte[] data) {
-        try {
-            BufferedImage source;
-            try (ImageInputStream in = ImageIO.createImageInputStream(new ByteArrayInputStream(data))) {
-                Iterator<ImageReader> readers = ImageIO.getImageReaders(in);
-                if (!readers.hasNext()) return null;
-                ImageReader reader = readers.next();
-                try {
-                    reader.setInput(in, true, true);
-                    if ((long) reader.getWidth(0) * reader.getHeight(0) > MOST_PIXELS) return null;
-                    source = reader.read(0);
-                } finally {
-                    reader.dispose();
-                }
-            }
-            double scale = Math.min(1, MOST_SIDE / (double) Math.max(source.getWidth(), source.getHeight()));
-            int w = Math.max(1, (int) (source.getWidth() * scale)), h = Math.max(1, (int) (source.getHeight() * scale));
-            BufferedImage out = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
-            Graphics2D g = out.createGraphics();
-            g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
-            g.drawImage(source, 0, 0, w, h, null);
-            g.dispose();
-            return out;
-        } catch (IOException | RuntimeException e) {
-            MilosMapClient.LOG.warn("Could not read a task picture", e);
-            return null;
-        }
     }
 
     private void release() {

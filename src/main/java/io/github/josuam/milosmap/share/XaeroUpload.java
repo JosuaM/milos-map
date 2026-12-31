@@ -8,6 +8,7 @@ import io.github.josuam.milosmap.biome.Biomes;
 import io.github.josuam.milosmap.core.MapStore;
 import io.github.josuam.milosmap.core.Region;
 import io.github.josuam.milosmap.core.XaeroImport;
+import io.github.josuam.milosmap.core.XaeroPick;
 import io.github.josuam.milosmap.share.core.Column;
 import io.github.josuam.milosmap.share.core.Outbox;
 import io.github.josuam.milosmap.share.core.Part;
@@ -51,9 +52,11 @@ import net.minecraft.world.level.block.state.BlockState;
  * (gemessene Daten gehen vor). Gesendet wird nur, wenn nichts Aktuelles wartet. Nur Oberwelt.
  */
 public final class XaeroUpload implements Sender.Bulk {
-    private static final String DONE = "xaero-upload-3.txt";
+    private static final String DONE = "xaero-upload-4.txt";
     /** Liegt, solange ein Import noch nicht ganz auf der gemeinsamen Karte ist: dann holt die Mod das beim Verbinden nach. */
     private static final String WANTED = "xaero-upload.offen";
+    /** Vom Spieler abgebrochen: nichts holt von selbst nach, bis er ihn wieder startet. Fertige Gegenden bleiben gemerkt. */
+    private static final String PAUSED = "xaero-upload.pause";
     /** So viele fertige Chunks liest der Leser höchstens voraus. */
     private static final int AHEAD = 192;
 
@@ -89,6 +92,7 @@ public final class XaeroUpload implements Sender.Bulk {
     public static void afterImport(MapStore store, Path profiles) {
         try {
             Files.writeString(store.root().resolve(WANTED), "");
+            Files.deleteIfExists(store.root().resolve(PAUSED));
         } catch (IOException e) {
             MilosMapClient.LOG.warn("Could not note the Xaero upload for later", e);
         }
@@ -100,9 +104,31 @@ public final class XaeroUpload implements Sender.Bulk {
     public static void resume(MapStore store, Path profiles) {
         Sender sender = ShareClient.oldMapSender();
         if (sender == null || sender == resumed || running != null || ShareClient.currentMapWorld() == null
-                || SharedMap.webSources() == null || !Files.exists(store.root().resolve(WANTED))) return;
+                || SharedMap.webSources() == null || !Files.exists(store.root().resolve(WANTED)) || paused(store)) return;
         resumed = sender;
         start(store, profiles);
+    }
+
+    /** Ob gerade hochgeladen wird. */
+    public static boolean running() {
+        return running != null;
+    }
+
+    /** Ob der Spieler den Upload abgebrochen und noch nicht wieder gestartet hat. */
+    public static boolean paused(MapStore store) {
+        return store != null && Files.exists(store.root().resolve(PAUSED));
+    }
+
+    /** Der Knopf „Abbrechen“, vom Spielthread. */
+    public static void cancel(MapStore store) {
+        try {
+            Files.writeString(store.root().resolve(PAUSED), "");
+            Files.writeString(store.root().resolve(WANTED), "");
+        } catch (IOException e) {
+            MilosMapClient.LOG.warn("Could not note the cancelled Xaero upload", e);
+        }
+        XaeroUpload upload = running;
+        if (upload != null) upload.finish(Component.translatable("milos_map.xaero.upload_cancelled"));
     }
 
     /** Hochladen, falls verbunden. */
@@ -111,6 +137,11 @@ public final class XaeroUpload implements Sender.Bulk {
         Worlds.World world = ShareClient.currentMapWorld();
         String[] web = SharedMap.webSources();
         if (sender == null || world == null || web == null || running != null && running.sender == sender) return;
+        try {
+            Files.deleteIfExists(store.root().resolve(PAUSED));
+        } catch (IOException e) {
+            MilosMapClient.LOG.warn("Could not lift the pause of the Xaero upload", e);
+        }
         XaeroUpload upload = new XaeroUpload(sender, store);
         running = upload;
         sender.bulk(upload);
@@ -132,6 +163,7 @@ public final class XaeroUpload implements Sender.Bulk {
             throws IOException, InterruptedException {
         String dimension = prefix.isEmpty() ? "overworld" : prefix + "_overworld";
         Map<String, List<Path>> regions = XaeroImport.regionFiles(store, worldKey, profiles, chosen);
+        XaeroPick pick = XaeroImport.pick(store, worldKey, profiles, chosen, null);
         Map<String, Integer> tints = XaeroImport.tintColors(store);
         Path doneFile = store.root().resolve(DONE);
         Set<String> done = new HashSet<>(Files.isRegularFile(doneFile) ? Files.readAllLines(doneFile, StandardCharsets.UTF_8) : List.of());
@@ -158,7 +190,7 @@ public final class XaeroUpload implements Sender.Bulk {
                     byte[] file = get(http, basis + "/" + dimension + "/" + tx + "_" + tz + ".bin?v=" + version.getAsString().replaceAll("[^A-Za-z0-9]", ""));
                     if (file == null || (under[i] = SharedFormat.base(file)) == null) throw new IOException("Die Grundkarte ist nicht erreichbar.");
                 }
-                Map<Long, XaeroImport.Column[]> found = XaeroImport.chunks(region.getValue(), rx, rz);
+                Map<Long, XaeroImport.Column[]> found = XaeroImport.chunks(region.getValue(), rx, rz, pick);
                 // Auch weg, was die gemeinsame Karte längst hat: die Mod lädt ihre Kacheln dauernd herunter, sie liegen
                 // schon hier. Nur was wirklich fehlt, wird noch einmal gesendet.
                 Region shared =

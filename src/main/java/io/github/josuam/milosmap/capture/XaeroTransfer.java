@@ -19,6 +19,7 @@ import io.github.josuam.milosmap.biome.Biomes;
 import io.github.josuam.milosmap.share.PillarCells;
 import io.github.josuam.milosmap.share.PillarWatcher;
 import io.github.josuam.milosmap.core.XaeroCaves;
+import io.github.josuam.milosmap.core.XaeroCleanup;
 import io.github.josuam.milosmap.core.XaeroImport;
 import io.github.josuam.milosmap.share.XaeroUpload;
 import java.io.IOException;
@@ -58,9 +59,11 @@ public final class XaeroTransfer {
     /** Wer früher importiert hat, bekommt still nachgereicht, was es damals nicht oder nicht ganz gab: Biome und Höhenschichten. */
     public static void catchUpXaero(MapStore s) {
         if (s != MilosMapClient.store()) return;
-        if (XaeroImport.repairNeeded(s) || XaeroImport.reimportNeeded(s)) {
+        // Ohne Xaeros Dateien lässt sich nichts prüfen (und nichts neu übernehmen).
+        boolean cleanup = XaeroCleanup.needed(s, Settings.xaeroMap) && !xaeroMaps().isEmpty();
+        if (cleanup || XaeroImport.repairNeeded(s) || XaeroImport.reimportNeeded(s)) {
             if (rendering) return;
-            chat(MilosMapClient.prefixed(Component.translatable("milos_map.xaero.repair")));
+            chat(MilosMapClient.prefixed(Component.translatable(cleanup ? "milos_map.xaero.cleanup" : "milos_map.xaero.repair")));
             startXaeroImport();
             return;
         }
@@ -117,6 +120,19 @@ public final class XaeroTransfer {
                 if (XaeroImport.repairNeeded(s)) {
                     int gone = XaeroImport.repair(s, t);
                     LOG.info("Xaero import repaired: {} chunks taken out again", gone);
+                    MapTextures.discardAll();
+                }
+                if (XaeroCleanup.needed(s, Settings.xaeroMap)) {
+                    List<Long> gone = XaeroCleanup.run(s, t, profiles, false, new XaeroImport.Listener() {
+                        @Override public void report(int done, int total, String text) {
+                            renderProgress = total == 0 ? 0 : done / (double) total;
+                            renderStatus = Component.translatable("milos_map.xaero.comparing", done, total);
+                        }
+                        @Override public boolean cancelled() { return renderCancelled || MilosMapClient.store() != s; }
+                    });
+                    for (long key : gone) Biomes.forget("overworld", (int) (key >> 32), (int) key);
+                    Biomes.save();
+                    LOG.info("Xaero cleanup: {} chunks from other worlds taken out", gone.size());
                     MapTextures.discardAll();
                 }
                 XaeroImport.Result result = XaeroImport.run(game, profiles, s, t, new XaeroImport.Listener() {

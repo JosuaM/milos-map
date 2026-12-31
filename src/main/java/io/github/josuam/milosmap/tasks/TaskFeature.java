@@ -6,7 +6,6 @@ import com.google.gson.JsonParseException;
 import com.google.gson.Gson;
 import java.util.function.Consumer;
 import net.minecraft.network.chat.MutableComponent;
-import io.github.josuam.milosmap.feature.Text;
 import io.github.josuam.milosmap.MapBridge;
 import io.github.josuam.milosmap.feature.Cached;
 import com.google.gson.JsonObject;
@@ -296,15 +295,6 @@ public final class TaskFeature implements Feature {
             // Nur im laufenden Event, und jeder Tod einmal.
             if (death != null && seenDeaths.add(death.id()) && running != null && Objects.equals(death.world(), Members.world())) {
                 say(Component.translatable(T + "death.line", death.name(), death.x(), death.y(), death.z()), ChatFormatting.RED);
-            }
-        } else if (type.equals("notice") && Members.team()) {
-            // Der Server meldet Abgehaktes dem Team.
-            JsonObject data = object.getAsJsonObject("daten");
-            if (data != null && data.has("aktion") && "aufgaben_oeffnen".equals(data.get("aktion").getAsString())
-                    && announced.add(object.get("id").getAsString() + "/" + object.get("rev").getAsInt())) {
-                String who = data.has("text") ? Text.plain(data.get("text").getAsString(), 32) : "";
-                String title = data.has("titel") ? Text.plain(data.get("titel").getAsString(), 80) : "";
-                say(Component.literal(who.isBlank() ? title : title + " (" + who + ")"), ChatFormatting.GREEN);
             }
         }
     }

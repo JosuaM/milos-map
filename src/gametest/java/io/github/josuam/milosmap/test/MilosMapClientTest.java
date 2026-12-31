@@ -793,19 +793,24 @@ public class MilosMapClientTest implements FabricClientGameTest {
         int width = ctx.computeOnClient(mc -> mc.getWindow().getGuiScaledWidth());
         int height = ctx.computeOnClient(mc -> mc.getWindow().getGuiScaledHeight());
         ctx.takeScreenshot("click-0-fullscreen");
-        // Unten rechts der kleine Knopf: er zeigt Teilen, Einstellungen, Hilfe und Galerie; die Einstellungen öffnen und schließen.
-        double cx = width - 16, cy = height - 16;
-        String[] sections = {"none", "settings", "settings", "none"};
+        // Unten rechts: über dem Knopf für den Rest steht das Zahnrad der Einstellungen; ein Klick öffnet, der nächste schließt.
+        double cx = width - 16, cy = height - 16, sy = height - 48;
+        String[] sections = {"settings", "none"};
         for (int i = 0; i < sections.length; i++) {
-            // Die Einträge des Menüs sind nicht fest platziert; die Mitte von „settings“ fragt die Karte selbst.
-            double sx = i % 2 == 1 ? ctx.computeOnClient(mc -> (double) ((MapScreen) mc.gui.screen()).moreX("settings")) : cx;
-            ctx.getInput().setCursorPos(sx * scale, cy * scale);
+            ctx.getInput().setCursorPos(cx * scale, sy * scale);
             ctx.waitTicks(2);
             ctx.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
             ctx.waitTicks(5);
             ctx.takeScreenshot("click-" + (i + 1));
             String shown = ctx.computeOnClient(mc -> ((MapScreen) mc.gui.screen()).section());
-            if (!sections[i].equals(shown)) throw new AssertionError("Left click " + (i + 1) + " in the corner: " + shown + " instead of " + sections[i]);
+            if (!sections[i].equals(shown)) throw new AssertionError("Left click " + (i + 1) + " on the gear: " + shown + " instead of " + sections[i]);
+        }
+        // Der kleine Knopf darunter zeigt seine Reihe (Teilen, Hilfe, Galerie) und klappt sie wieder zu.
+        for (int i = 0; i < 2; i++) {
+            ctx.getInput().setCursorPos(cx * scale, cy * scale);
+            ctx.waitTicks(2);
+            ctx.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
+            ctx.waitTicks(5);
         }
         // The layer dropdown is the dark menu at the top left.
         ctx.getInput().setCursorPos(16 * scale, 16 * scale);

@@ -51,7 +51,8 @@ final class GebieteScene {
             need(tool != null, "no place for the area tool");
             click(ctx, tool[0] + 10, tool[1] + 10);
             click(ctx, tool[0] + 10, tool[1] - 13);
-            clickBlock(ctx, pos[0] + 10.5, pos[1] + 0.5);
+            // Unterhalb der Werkzeugleiste klicken: sie liegt mit dem Zahnrad in der Spalte auf halber Höhe.
+            clickBlock(ctx, pos[0] + 10.5, pos[1] + 3.5);
             ctx.waitTicks(60);
             ctx.takeScreenshot("gebiete-1-zauberstab");
             List<JsonObject> areas = saved(ctx);

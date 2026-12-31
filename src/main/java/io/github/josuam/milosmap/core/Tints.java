@@ -35,6 +35,7 @@ public final class Tints {
                 for (int j = i + dz * Region.SIZE - RADIUS, end = j + 2 * RADIUS; j <= end; j++) {
                     if (ids[j] != id) continue;
                     int t = tints[j];
+                    if (t == 0xFFFFFF) continue; // dort fehlt der Biomton (wie die Webseite)
                     r += (t >> 16) & 255;
                     g += (t >> 8) & 255;
                     b += t & 255;
@@ -49,6 +50,7 @@ public final class Tints {
                     int j = Region.index(x + dx, z + dz);
                     if (region.paletteId[layer][j] != id) continue;
                     int t = region.tint[layer][j];
+                    if (t == 0xFFFFFF) continue;
                     r += (t >> 16) & 255;
                     g += (t >> 8) & 255;
                     b += t & 255;

@@ -2,13 +2,13 @@ package io.github.josuam.milosmap.mapscreen;
 
 import io.github.josuam.milosmap.MilosMapClient;
 import io.github.josuam.milosmap.Settings;
+import io.github.josuam.milosmap.stats.StatsFeature;
 import io.github.josuam.milosmap.gallery.GalleryScreen;
 import io.github.josuam.milosmap.drawing.DrawingFeature;
 import io.github.josuam.milosmap.feature.PanelTab;
 import io.github.josuam.milosmap.share.ShareClient;
 import io.github.josuam.milosmap.share.ShareConfig;
 import io.github.josuam.milosmap.share.ShareScreen;
-import io.github.josuam.milosmap.stats.StatsFeature;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.client.Minecraft;
@@ -23,8 +23,8 @@ import static io.github.josuam.milosmap.mapscreen.GuiStyle.text;
  */
 final class MapRail {
     /** Die Spalte rechts von unten nach oben; die Ecke darunter gehört dem kleinen Knopf für den Rest. */
-    private static final List<String> RAIL = List.of("waypoints", "tasks", "finder", "draw", "inbox", "admin");
-    private static final List<String> MORE = List.of("share", "help", "gallery", "stats", "settings");
+    private static final List<String> RAIL = List.of("settings", "waypoints", "tasks", "finder", "draw", "inbox", "admin");
+    private static final List<String> MORE = List.of("share", "help", "gallery", "stats");
     private static final int ICON = 20, ICON_GAP = 4;
     /** Die unterste Stelle der Spalte liegt so viel höher als die Ecke. */
     private static final int RAIL_LIFT = 32;
@@ -64,7 +64,7 @@ final class MapRail {
     private boolean available(String id) {
         if (MapScreen.noMap() && !id.equals("settings")) return false;
         if (id.equals("draw")) return Settings.enabled && MilosMapClient.store() != null;
-        if (id.equals("stats")) return Settings.enabled && StatsFeature.offered();
+        if (id.equals("stats")) return Settings.enabled && MilosMapClient.store() != null;
         return tab(id) != null;
     }
 
@@ -128,13 +128,13 @@ final class MapRail {
                 PanelTab tab = tab(items.get(i));
                 String item = items.get(i);
                 boolean connect = item.equals("share");
-                String symbol = tab != null ? tab.symbol() : connect ? "share" : item.equals("stats") ? "stats" : "gallery";
+                String symbol = tab != null ? tab.symbol() : connect ? "share" : item.equals("stats") ? "stats" : "camera";
                 GuiStyle.iconButton(g, x, corner[1], symbol, hover, tab != null && panel.shows(tab));
                 if (tab != null) tab.decorate(g, x, corner[1]);
                 if (connect) connectionDot(g, x, corner[1]);
                 if (hover) {
                     tip = tab != null ? text(tab.titleKey())
-                            : text(connect ? "milos_map.share.title" : item.equals("stats") ? "milosmap_stats.menu" : "milos_map.button.gallery");
+                            : text(connect ? "milos_map.share.title" : item.equals("stats") ? StatsFeature.menuKey() : "milos_map.button.gallery");
                     rowTip = x + ICON / 2;
                 }
             }

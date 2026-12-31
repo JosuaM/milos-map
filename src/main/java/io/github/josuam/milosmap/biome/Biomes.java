@@ -172,6 +172,16 @@ public final class Biomes {
         record(dim, cx, cz, names, false);
     }
 
+    /** Die Biome dieses Chunks vergessen: Er war aus einer fremden Welt übernommen. */
+    public static synchronized void forget(String dim, int cx, int cz) {
+        if (store == null) return;
+        Tile tile = local(dim + "/" + (cx >> 5) + "_" + (cz >> 5), false);
+        if (tile == null) return;
+        for (int i = 0; i < 16; i++) tile.cells[((cz & 31) * 4 + (i >> 2)) * SIDE + (cx & 31) * 4 + (i & 3)] = 0;
+        tile.revision = ++changes;
+        tile.dirty = true;
+    }
+
     private static void record(String dim, int cx, int cz, String[] names, boolean replace) {
         if (store == null) return;
         String key = dim + "/" + (cx >> 5) + "_" + (cz >> 5);

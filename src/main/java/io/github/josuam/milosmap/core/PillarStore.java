@@ -583,16 +583,42 @@ public final class PillarStore {
             for (int n = 0; n < 2; n++) {
                 Run[] whole = column(n, c);
                 if (whole == null) continue;
-                Run[] s = cut == null ? whole : Pillars.below(whole, cut);
+                Run[] s = cut == null ? whole : from(Pillars.below(whole, cut), cut - CUT_DEPTH);
                 boolean fits = cut != null && here == cut && Pillars.cut(whole, cut) == Cut.ROCK, over = false;
                 for (Run r : s) {
                     over |= (r.kind().flags() & 1) != 0 && r.top() > here;
                     fits |= r.top() == here && (r.faces() & Pillars.UP) != 0;
                 }
-                if (fits && !over) return s;
+                if (fits && !over) return cut != null && floorOnly(s) ? null : s;
             }
             return null;
         }
+    }
+
+    /**
+     * Aufgeschnitten reicht das Räumliche höchstens so weit unter den Schnitt: Tiefere Schächte zögen ihre Wände sonst als lange Striche quer
+     * über das Bild (wie {@code SCHNITT_TIEF} der Webseite). Die Schattierung des flachen Bildes bleibt, wie sie ist.
+     */
+    static final int CUT_DEPTH = 24;
+
+    /** Nur, was ab der Höhe {@code lowest} aufwärts liegt. */
+    private static Run[] from(Run[] column, int lowest) {
+        int n = 0;
+        while (n < column.length && column[n].top() >= lowest) n++;
+        Run[] out = java.util.Arrays.copyOf(column, n);
+        if (n > 0 && out[n - 1].bottom() < lowest) {
+            Run r = out[n - 1];
+            out[n - 1] = new Run(r.top(), r.top() - lowest + 1, r.kind(), r.faces(), r.tint());
+        }
+        return out;
+    }
+
+    /**
+     * Ein Boden, dessen Seiten niemand kennt: Als Säule stünde davon nur eine lose Fläche da. Aufgeschnitten zeichnet ihn darum das flache Bild,
+     * mit Wänden hinab zu allem, was daneben tiefer liegt.
+     */
+    private static boolean floorOnly(Run[] s) {
+        return s.length > 0 && s[0].faces() == Pillars.UP && (s[0].kind().flags() & 2) == 0 && Pillars.cube(s[0].kind());
     }
 
     /** {@code null}: Diese Ebene hat keine Säulen. */

@@ -152,8 +152,7 @@ public final class Waypoints implements Feature {
         OwnPoints own = OwnPointsFeature.points();
         if (own != null) {
             for (OwnPoints.Own p : own.in(dimension)) {
-                int color = p.death() ? OwnPointsFeature.DEATH : Marker.color(p.category(), null, p.icon(), OwnPointsFeature.COLOR);
-                spots.add(new Spot(p.name(), p.x(), p.y(), p.z(), color, p.icon() == null ? "" : p.icon(), p.death(),
+                spots.add(new Spot(p.name(), p.x(), p.y(), p.z(), color(p), p.icon() == null ? "" : p.icon(), p.death(),
                         p.death() ? "" : p.setId(), null, p));
             }
         }
@@ -166,7 +165,13 @@ public final class Waypoints implements Feature {
     }
 
     static int color(Points.Point point) {
-        return Marker.color(null, point.color(), point.icon(), 0xFF000000 | Colors.rgb(Colors.of(point.color())));
+        return Marker.color(null, point.tint(), point.icon(), 0xFF000000 | Colors.rgb(Colors.of(point.tint())));
+    }
+
+    static int color(OwnPoints.Own p) {
+        if (p.death()) return OwnPointsFeature.DEATH;
+        OwnPoints own = OwnPointsFeature.points();
+        return Marker.color(p.category(), own == null ? null : own.color(p.setId()), p.icon(), OwnPointsFeature.COLOR);
     }
 
     static Points.Point point(String id) {

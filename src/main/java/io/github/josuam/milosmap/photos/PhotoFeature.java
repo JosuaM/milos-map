@@ -10,6 +10,7 @@ import com.google.gson.JsonObject;
 import com.mojang.blaze3d.Blaze3D;
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
+import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import io.github.josuam.milosmap.mapscreen.GuiStyle;
 import io.github.josuam.milosmap.mapscreen.Icons;
@@ -24,7 +25,7 @@ import io.github.josuam.milosmap.feature.MapMenu;
 import io.github.josuam.milosmap.feature.MapPoint;
 import io.github.josuam.milosmap.feature.MapView;
 import io.github.josuam.milosmap.feature.Requests;
-import io.github.josuam.milosmap.feature.Text;
+import io.github.josuam.milosmap.feature.TeamMessage;
 import io.github.josuam.milosmap.inbox.Mail;
 import io.github.josuam.milosmap.share.Members;
 import io.github.josuam.milosmap.waypoints.Places;
@@ -47,6 +48,7 @@ import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
@@ -55,7 +57,8 @@ import net.minecraft.network.chat.MutableComponent;
 /**
  * Fotos auf der Karte: Nach einem Screenshot fragt die Mod, ob er mit Standort und Blickrichtung in die Karte soll. Ohne
  * Zustimmung passiert nichts; geteilt wird nur, wenn der Spieler es sagt (oder „immer“ eingestellt hat und Fotos ohne
- * Prüfung hochladen darf). Die Mod sieht dafür nur in den eigenen Screenshot-Ordner.
+ * Prüfung hochladen darf). Die Mod sieht dafür nur in den eigenen Screenshot-Ordner. Was das Team dazu entscheidet, steht in
+ * {@link PhotoReview}.
  */
 public final class PhotoFeature implements Feature {
     private static final String T = "milosmap_photos.", MODE = "photos";
@@ -104,8 +107,22 @@ public final class PhotoFeature implements Feature {
     }
 
     @Override
+    public void init() {
+        PhotoCard.register();
+    }
+
+    @Override
+    public void hud(GuiGraphicsExtractor g) {
+        PhotoCard.hud(g);
+    }
+
+    @Override
     public void tick(Minecraft mc) {
-        if (++ticks % 10 != 0 || shots.isEmpty()) return;
+        if (++ticks % 20 == 0 && mc.player != null) {
+            PhotoReview.tick();
+            PhotoCard.tick();
+        }
+        if (ticks % 10 != 0 || shots.isEmpty()) return;
         Pose pose = shots.getFirst();
         File[] files = new File(mc.gameDirectory, "screenshots").listFiles((dir, name) -> name.endsWith(".png"));
         File found = null;
@@ -210,11 +227,11 @@ public final class PhotoFeature implements Feature {
         }
     }
 
-    private static void say(Component words) {
+    static void say(Component words) {
         MilosMapClient.chat(MilosMapClient.prefixed(words));
     }
 
-    private static void problem(Component words) {
+    static void problem(Component words) {
         say(words.copy().withStyle(ChatFormatting.RED));
     }
 
@@ -250,7 +267,9 @@ public final class PhotoFeature implements Feature {
                 } catch (IOException e) {
                     MilosMapClient.LOG.warn("Cannot keep the photo: {}", e.toString());
                 }
-                done.accept(Component.translatable(T + (direct ? "shared" : "requested")));
+                // Auf der Karte ist es gleich; in die Galerie kommt es erst mit dem Ja vom Team.
+                boolean gallery = Members.has(PhotoReview.GALLERY) && !Members.team();
+                done.accept(Component.translatable(T + (!direct ? "requested" : gallery ? "shared_map" : "shared")));
             }, failed);
         }, failed);
     }
@@ -265,7 +284,34 @@ public final class PhotoFeature implements Feature {
             photo.then(Cmd.literal(what).then(ClientCommands.argument("number", IntegerArgumentType.integer(1))
                     .executes(context -> answer(IntegerArgumentType.getInteger(context, "number"), what))));
         }
+        // Die Knöpfe unter den Meldungen ans Team.
+        for (String what : new String[] {"look", "ok", "deny"}) {
+            var id = ClientCommands.argument("id", StringArgumentType.word()).executes(context -> decideCommand(what, StringArgumentType.getString(context, "id"), false));
+            if (what.equals("deny")) id.then(Cmd.literal("sure").executes(context -> decideCommand(what, StringArgumentType.getString(context, "id"), true)));
+            photo.then(Cmd.literal(what).then(id));
+        }
         map.then(photo);
+    }
+
+    private static int decideCommand(String what, String id, boolean sure) {
+        JsonObject object = PhotoReview.find(id);
+        if (!Members.team() || object == null) {
+            say(Component.translatable(T + "gone"));
+        } else if (what.equals("look")) {
+            // Der Befehl kommt aus dem Chat, der sich danach schließt: das Bild erst im nächsten Durchlauf öffnen.
+            Minecraft.getInstance().schedule(() -> view(null, PhotoReview.blob(object)));
+        } else if (!PhotoReview.pending(object)) {
+            say(Component.translatable(T + "gone"));
+        } else if (what.equals("ok")) {
+            PhotoReview.allow(object, PhotoFeature::say, PhotoFeature::problem);
+        } else if (PhotoReview.waiting(object) && !sure) {
+            // Das Nein löscht ein wartendes Foto: noch einmal nachfragen.
+            TeamMessage.show(Component.translatable(T + "request", PhotoReview.name(object)), Component.translatable(T + "deny.ask").getString(),
+                    List.of(TeamMessage.button(Component.translatable(T + "deny.sure"), "/map photo deny " + id + " sure", ChatFormatting.RED)));
+        } else {
+            PhotoReview.deny(object, PhotoFeature::say, PhotoFeature::problem);
+        }
+        return 1;
     }
 
     @Override
@@ -372,19 +418,20 @@ public final class PhotoFeature implements Feature {
             int x = (int) Math.round(at[0]), y = (int) Math.round(at[1]);
             if (x < -20 || y < -20 || x > view.width() + 20 || y > view.height() + 20) continue;
             boolean marked = hovered != null && m.picture.equals(hovered.picture);
-            int color = marked ? GuiStyle.WHITE : m.object == null ? 0xFFD5DEE6 : waiting(m.object) ? GuiStyle.TEAM : GuiStyle.ACCENT;
+            int color = marked ? GuiStyle.WHITE : m.object == null ? 0xFFD5DEE6 : PhotoReview.waiting(m.object) ? GuiStyle.TEAM : GuiStyle.ACCENT;
             // Nur der Fotoapparat, ohne Kasten; der Schatten hält ihn auf hellem Gelände lesbar.
             Icons.draw(g, "camera", x - size / 2 + 1, y - size / 2 + 1, size, 0xFF101010);
             Icons.draw(g, "camera", x - size / 2, y - size / 2, size, color);
         }
     }
 
-    private static boolean waiting(JsonObject object) {
-        return object.has("daten") && "wartet".equals(string(object.getAsJsonObject("daten"), "zustand"));
-    }
-
     private static void look(MapView view, List<String> pictures) {
         Minecraft.getInstance().setScreenAndShow(new PictureViewScreen(Minecraft.getInstance().gui.screen(), pictures, PhotoFeature::tools));
+    }
+
+    /** Ein Foto vom Server groß, mit den Knöpfen dazu; {@code back} {@code null}: danach wieder ins Spiel. */
+    static void view(Screen back, String blob) {
+        Minecraft.getInstance().setScreenAndShow(new PictureViewScreen(back, List.of(blob), PhotoFeature::tools));
     }
 
     // ----- Vollbild ----------------------------------------------------------------------------------------------------------
@@ -450,24 +497,44 @@ public final class PhotoFeature implements Feature {
             return tools;
         }
         JsonObject shared = object;
+        if (Members.team()) teamTools(screen, shared, tools);
         if (photo != null || creator(shared)) {
             tools.add(tool("withdraw", true, () -> delete(screen, shared, () -> {
                 if (photo != null) keep(photo.shared(""));
                 return photo != null ? "withdrawn" : "removed";
             })));
-        } else if (Members.team()) {
-            if (!waiting(shared)) {
-                tools.add(tool("unpublish", false, () -> {
-                    JsonObject request = Requests.request("aendern", "foto", shared), change = new JsonObject();
-                    change.addProperty("zustand", "wartet");
-                    request.add("daten", change);
-                    Requests.send(request, answer -> screen.note(Component.translatable(T + "unpublished"), false),
-                            words -> screen.note(words, true));
-                }));
-            }
+        } else if (Members.team() && !PhotoReview.waiting(shared)) { // das Löschen eines wartenden ist sein „Ablehnen“
+            tools.add(tool("unpublish", false, () -> {
+                JsonObject request = Requests.request("aendern", "foto", shared), change = new JsonObject();
+                change.addProperty("zustand", "wartet");
+                request.add("daten", change);
+                // Selbst zurückgezogen: keine Meldung an sich selbst.
+                PhotoReview.seen(string(shared, "id"));
+                Requests.send(request, answer -> screen.note(Component.translatable(T + "unpublished"), false),
+                        words -> screen.note(words, true));
+            }));
             tools.add(tool("delete", true, () -> delete(screen, shared, () -> "removed")));
         }
         return tools;
+    }
+
+    /** Ja und Nein des Teams, solange etwas offen ist; danach nur noch das Herein und Heraus der Galerie. */
+    private static void teamTools(PictureViewScreen screen, JsonObject object, List<PictureViewScreen.Tool> tools) {
+        Consumer<Component> done = words -> screen.note(words, false), failed = words -> screen.note(words, true);
+        if (PhotoReview.pending(object)) {
+            boolean waiting = PhotoReview.waiting(object);
+            tools.add(new PictureViewScreen.Tool(PhotoReview.yes(object), false, () -> PhotoReview.allow(object, done, failed)));
+            tools.add(new PictureViewScreen.Tool(PhotoReview.no(object), waiting, () -> PhotoReview.deny(object, words -> {
+                if (waiting) gone.add(string(object, "id"));
+                done.accept(words);
+            }, failed)));
+        } else if (Members.has(PhotoReview.GALLERY)) {
+            boolean in = PhotoReview.inGallery(object);
+            tools.add(tool(in ? "gallery.remove" : "gallery.yes", false, () -> {
+                if (in) PhotoReview.deny(object, done, failed);
+                else PhotoReview.allow(object, done, failed);
+            }));
+        }
     }
 
     private static void delete(PictureViewScreen screen, JsonObject object, java.util.function.Supplier<String> then) {
@@ -589,36 +656,22 @@ public final class PhotoFeature implements Feature {
 
     // ----- Anfragen im Postfach ----------------------------------------------------------------------------------------------
 
-    /** Für das Team oben im Eingang: Fotos, die noch niemand freigegeben hat. */
+    /** Für das Team oben im Eingang: Fotos, zu denen noch ein Ja oder Nein fehlt. */
     public static void requests(SidePanel panel, int width) {
         if (!Members.team()) return;
-        List<JsonObject> waiting = Members.objects().of("foto").stream()
-                .filter(o -> o.has("daten") && "wartet".equals(string(o.getAsJsonObject("daten"), "zustand"))).limit(3).toList();
         int i = 0;
-        for (JsonObject object : waiting) {
-            JsonObject data = object.getAsJsonObject("daten");
-            String blob = string(data, "blob");
-            JsonElement by = object.get("erstelltVon");
-            String name = by != null && by.isJsonObject() ? Text.plain(string(by.getAsJsonObject(), "name"), 32) : "?";
+        for (JsonObject object : PhotoReview.open().stream().limit(3).toList()) {
+            boolean waiting = PhotoReview.waiting(object);
+            String name = PhotoReview.name(object), blob = PhotoReview.blob(object);
             int n = i++;
             panel.textAt(() -> SidePanel.text(T + "request", name), () -> GuiStyle.TEAM, PAD, width - 72, 1);
-            panel.icon("photo_look_" + n, PAD + width - 68, "view", T + "menu.view", () -> Minecraft.getInstance()
-                    .setScreenAndShow(new PictureViewScreen(panel.screen(), List.of(blob), PhotoFeature::tools)));
-            panel.icon("photo_ok_" + n, PAD + width - 44, "check", T + "approve", () -> {
-                JsonObject request = Requests.request("aendern", "foto", object), change = new JsonObject();
-                change.addProperty("zustand", "frei");
-                request.add("daten", change);
-                decide(panel, request);
-            });
-            panel.icon("photo_reject_" + n, PAD + width - 20, "delete", T + "reject",
-                    () -> decide(panel, Requests.request("loeschen", "foto", object)));
+            panel.icon("photo_look_" + n, PAD + width - 68, "view", T + "menu.view", () -> view(panel.screen(), blob));
+            panel.icon("photo_ok_" + n, PAD + width - 44, "check", T + (waiting ? "approve" : "gallery.yes"),
+                    () -> PhotoReview.allow(object, words -> panel.rebuild(), PhotoFeature::problem));
+            panel.icon("photo_reject_" + n, PAD + width - 20, waiting ? "delete" : "close", T + (waiting ? "reject" : "gallery.no"),
+                    () -> PhotoReview.deny(object, words -> panel.rebuild(), PhotoFeature::problem));
             panel.gap(ROW + GAP);
         }
-    }
-
-    private static void decide(SidePanel panel, JsonObject request) {
-        Consumer<Component> failed = PhotoFeature::problem;
-        Requests.send(request, answer -> panel.rebuild(), failed);
     }
 
     @Override
@@ -626,6 +679,8 @@ public final class PhotoFeature implements Feature {
         asked.clear();
         gone.clear();
         busy.clear();
+        PhotoReview.disconnected();
+        PhotoCard.disconnected();
         shots.clear(); // ein Foto von hier gehört nicht auf die nächste Karte
     }
 }

@@ -248,7 +248,7 @@ public final class MapTerrain {
         camera.follow(midX, midZ, pixels, wide, high, wide, high, dark, System.nanoTime() / 1_000_000);
         if (painter == null) painter = new ReliefPainter();
         float right = (float) (wide / scale), bottom = (float) (high / scale);
-        painter.draw(g, placed, camera, new ReliefPainter.View(midX, midZ, pixels, 0, wide, high, view.middleX() * scale, view.middleZ() * scale, Camera3d.plants(pixels, high)),
+        painter.draw(g, placed, camera, new ReliefPainter.View(midX, midZ, pixels, 0, wide, high, view.middleX() * scale, view.middleZ() * scale, Camera3d.plants(pixels, high), Camera3d.steps(layer, pixels, high)),
                 new float[] {0, 0, 0, bottom, right, bottom, right, 0}, 0, 0, right, bottom, new ScreenRectangle(0, 0, screen.width, screen.height));
         return missing;
     }

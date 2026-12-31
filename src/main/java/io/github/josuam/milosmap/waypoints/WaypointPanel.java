@@ -319,14 +319,16 @@ public final class WaypointPanel extends PanelTab {
      * („im Spiel“), links davon bleiben {@code extra} Pixel frei.
      */
     private void header(SidePanel panel, String id, String name, String symbol, int count, int extra, boolean world, Runnable flip, String tip,
-            Integer color) {
+            Integer color, String tint) {
         boolean expanded = open.contains(id);
         String words = name + " (" + count + ")";
         panel.row("wp_set_" + name, PAD, INNER - 23 - extra, ROW, (g, x, y, w, hovered) -> {
             GuiStyle.button(g, x, y, w, ROW, hovered || expanded, true);
             Icons.draw(g, expanded ? "down" : "more", x + 3, y + 4);
             Icons.draw(g, symbol, x + 16, y + 4);
-            g.text(panel.font(), panel.font().plainSubstrByWidth(words, w - 36), x + 32, y + 6, color == null ? GuiStyle.WHITE : color);
+            int dot = Marker.color(null, tint, "", 0);
+            if (dot != 0) Marker.dot(g, x + w - 8, y + ROW / 2, 2, dot, 0xFF101010);
+            g.text(panel.font(), panel.font().plainSubstrByWidth(words, w - (dot != 0 ? 48 : 36)), x + 32, y + 6, color == null ? GuiStyle.WHITE : color);
         }, at -> {
             if (!open.remove(id)) open.add(id);
             lifetimeFor = null;
@@ -343,7 +345,7 @@ public final class WaypointPanel extends PanelTab {
         List<OwnPoints.Own> points = own.all().stream().filter(p -> !p.death() && p.setId().equals(id)).toList();
         int mark = panel.mark(), top = panel.y();
         header(panel, id, name, "lock", points.size(), 0, Waypoints.inWorld(id), () -> Waypoints.setInWorld(id, !Waypoints.inWorld(id)),
-                "milosmap_waypoints.origin.local", null);
+                "milosmap_waypoints.origin.local", null, own.color(id));
         panel.gap(ROW + GAP);
         if (open.contains(id)) localContent(panel, own, id, set, points);
         panel.card(mark, top, open.contains(id));
@@ -363,6 +365,13 @@ public final class WaypointPanel extends PanelTab {
             panel.gap(ROW + GAP);
         }
         keyToggle(panel, id);
+        setColor(panel, id, own.color(id), chosen -> {
+            try {
+                own.color(id, chosen);
+            } catch (IOException e) {
+                failed(e);
+            }
+        });
         if (set == null) return;
         long left = set.hours() <= 0 ? 0 : hoursLeft(set.until());
         lifetime(panel, "wp_lifetime", id, left, hours -> {
@@ -383,8 +392,7 @@ public final class WaypointPanel extends PanelTab {
     }
 
     private static Waypoints.Spot spotOf(OwnPoints.Own p) {
-        return new Waypoints.Spot(p.name(), p.x(), p.y(), p.z(),
-                p.death() ? OwnPointsFeature.DEATH : Marker.color(p.category(), null, p.icon(), OwnPointsFeature.COLOR),
+        return new Waypoints.Spot(p.name(), p.x(), p.y(), p.z(), Waypoints.color(p),
                 p.icon() == null ? "" : p.icon(), p.death(), p.death() ? "" : p.setId(), null, p);
     }
 
@@ -430,6 +438,12 @@ public final class WaypointPanel extends PanelTab {
                 hours -> Waypoints.send(Points.lifetime(group, hours, System.currentTimeMillis()), answer -> panel.rebuild()), true);
     }
 
+    /** Die Farbe aller Punkte des Sets ohne eigene Farbe; ein Klick nimmt die nächste. */
+    private static void setColor(SidePanel panel, String id, String color, Consumer<String> choose) {
+        cycle(panel, "wp_color_" + id, Marker.SET_COLORS, color, "milosmap_waypoints.set_color", choose,
+                value -> SidePanel.text("milosmap_waypoints.color." + Marker.SET_COLORS.indexOf(value)), Marker.color(null, color, "", 0), "");
+    }
+
     private static void keyToggle(SidePanel panel, String id) {
         Component key = Waypoints.setKeyName();
         String words = key == null ? SidePanel.text("milosmap_waypoints.key_set_unbound")
@@ -460,7 +474,7 @@ public final class WaypointPanel extends PanelTab {
         header(panel, Waypoints.DEATHS_SET, SidePanel.text("milosmap_waypoints.deaths_set"), "grave", deaths.size(), 0, Settings.deathsInWorld, () -> {
             Settings.deathsInWorld = !Settings.deathsInWorld;
             Settings.save();
-        }, null, null);
+        }, null, null, "");
         panel.gap(ROW + GAP);
         if (open.contains(Waypoints.DEATHS_SET)) deathContent(panel, deaths);
         panel.card(mark, top, open.contains(Waypoints.DEATHS_SET));
@@ -486,7 +500,7 @@ public final class WaypointPanel extends PanelTab {
         header(panel, group.id(), group.name(), live == null ? "people" : live ? "refresh" : "check", points.size(), xaero ? 23 : 0,
                 Waypoints.inWorld(group.id()), () -> Waypoints.setInWorld(group.id(), !Waypoints.inWorld(group.id())),
                 live == null ? "milosmap_waypoints.origin.server" : live ? "milosmap_waypoints.state.live" : "milosmap_waypoints.state.fetched",
-                live == null ? null : ONLINE);
+                live == null ? null : ONLINE, group.color());
         if (xaero) {
             panel.icon("wp_fetch_" + group.name(), PAD + INNER - 43, "import", "milosmap_waypoints.fetch", () -> {
                 Waypoints.fetch(group, false);
@@ -527,6 +541,15 @@ public final class WaypointPanel extends PanelTab {
             panel.gap(ROW + GAP);
         }
         keyToggle(panel, group.id());
+        if (team) {
+            setColor(panel, group.id(), group.color(), chosen -> {
+                JsonObject data = new JsonObject();
+                if (chosen.isEmpty()) data.add("farbe", JsonNull.INSTANCE);
+                else data.addProperty("farbe", chosen);
+                Waypoints.send(Points.change("waypoint_set", group.id(), group.rev(), data), answer -> panel.rebuild());
+            });
+            panel.team();
+        }
         sharedLifetime(panel, group);
         if (xaero && fetched != null && fetched.groups.containsKey(group.id())) {
             panel.toggle("wp_live", "milosmap_waypoints.live.toggle", () -> fetched.groups.getOrDefault(group.id(), false), () -> {

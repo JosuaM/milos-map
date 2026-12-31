@@ -388,7 +388,10 @@ public final class MilosMapClient implements ClientModInitializer {
         if (pillarLooks != null) pillarLooks.tick(mc);
         PackLooks.tick(mc, store);
         // Mini: die Karte bleibt offen zum Ansehen, aufgezeichnet und vorbereitet wird nichts.
-        if (Settings.mini) return;
+        if (Settings.mini) {
+            store.live.clear(); // ohne Aufnahme ist der eigene Stand bald alt: wieder gilt der Server
+            return;
+        }
         if (!recorded) {
             scanner.missedSome();
             PillarWatcher.missedSome(mc);
@@ -407,6 +410,7 @@ public final class MilosMapClient implements ClientModInitializer {
             ChunkTimes t = times;
             Thread.ofPlatform().daemon().priority(Thread.MIN_PRIORITY).name("milosmap-save").start(() -> {
                 s.saveAll();
+                s.forgetIdle();
                 t.save();
                 IOException failed = s.takeSaveError();
                 if (failed != null) {

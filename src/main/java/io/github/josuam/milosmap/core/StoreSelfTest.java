@@ -49,6 +49,16 @@ final class StoreSelfTest {
         other.write(folder.resolve("kept").resolve(MapStore.sharedLayer(dim)).resolve("r.0.0.hrm"));
         Region after = fresh.viewRegion(both, 0, 0);
         if (after == combined || !after.isKnown(1) || !after.isKnown(0)) throw new IllegalStateException("A new shared tile did not show");
+        // Ein eben gesehener Chunk zeigt den eigenen Stand, auch wo die Gemeinschaftskarte etwas anderes weiß; sonst gilt sie.
+        Region mine = fresh.region(dim, 0, 0, false);
+        mine.set(1, new short[] {0, 0, stone}, new short[] {0, 0, 90}, new int[] {0, 0, 0xFFFFFF});
+        if (fresh.viewRegion(both, 0, 0).height[2][1] != 70) throw new IllegalStateException("The shared map must win outside seen chunks");
+        fresh.live.set(dim, 0, 0, true);
+        if (fresh.viewRegion(both, 0, 0).height[2][1] != 90) throw new IllegalStateException("An own change did not show at once");
+        if (fresh.fileStamp(both, 0, 0) != 0) throw new IllegalStateException("A tile with seen chunks must not be kept as an image");
+        fresh.live.clear();
+        if (fresh.viewRegion(both, 0, 0).height[2][1] != 70) throw new IllegalStateException("The shared map does not return");
+        fresh.keep(dim, mine); // gesichert: die folgenden Stände der Datei gelten wieder
         // Sieht ein Eintrag der Farbtabelle anders aus, gelten alte Bilder nicht mehr, auch nach einem Neustart.
         long before = fresh.fileStamp(dim, 0, 0);
         fresh.palette.replace(stone, "minecraft/block/stone", Palette.OPAQUE, 0xFF808080);

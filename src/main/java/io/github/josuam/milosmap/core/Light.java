@@ -52,6 +52,8 @@ public final class Light {
     static final float FOOT_SUN = 0.16f, FOOT_AWAY = 0.08f;
     /** Kanten erhöhter Blöcke: zur Sonne hell, abgewandt dunkel. */
     static final float RIM_SUN = 1.10f, RIM_AWAY = 0.86f;
+    /** Ab 3 Bildpunkten je Block: Kante an jeder Stufe (oben zur Sonne hell, abgewandt dunkel) und ein Strich am Fuß. */
+    static final float LEDGE_SUN = 1.22f, LEDGE_AWAY = 0.78f, LEDGE_FOOT = 0.84f;
     /** Schlagschatten wirft erst, was so viele Blöcke über die Sonnenlinie ragt: einzelne Stufen am Hang werfen keinen. */
     static final float CAST_FROM = 0.75f;
     /** Ganz nah: so viel vom Relief entfällt, so viel vom Schlagschatten, und wie stark die Ecken wie im Spiel abdunkeln. */
@@ -283,9 +285,12 @@ public final class Light {
     private boolean corner;
     /** Bis 2 Bildpunkte je Block ohne weiche Übergänge: herausgezoomt sah das Relief sonst milchig aus. */
     private boolean hard;
+    /** Ab 3 Bildpunkten je Block zeigt jede Stufe eine Kante; {@code ledged}: Der eingestellte Block grenzt an eine. */
+    private boolean ledges, ledged;
 
     public Light pixels(int px) {
         hard = px <= 2;
+        ledges = px > 2;
         return this;
     }
 
@@ -415,6 +420,7 @@ public final class Light {
         east = known(x + 1, z);
         north = known(x, z - 1);
         south = known(x, z + 1);
+        ledged = ledges && (west != h0 || east != h0 || north != h0 || south != h0);
         base = 1;
         even = true;
         corner = false;
@@ -451,6 +457,7 @@ public final class Light {
         found = new Light(null, grid, wide, m, 1, strength, length, sunStep);
         found.near = near;
         found.hard = hard;
+        found.ledges = ledges;
         windows.put(key, found);
         return found;
     }
@@ -525,7 +532,14 @@ public final class Light {
             if (north > h0 + 1) f *= 1 - far * FOOT_SUN * step(north) * square(1 - v / 0.6f);
             if (east > h0 + 1) f *= 1 - far * FOOT_AWAY * step(east) * square(1 - (1 - u) / 0.45f);
             if (south > h0 + 1) f *= 1 - far * FOOT_AWAY * step(south) * square(1 - (1 - v) / 0.45f);
-            // Kanten erhöhter Blöcke: zur Sonne hell, abgewandt dunkel. So setzen sich Dächer und Baumkronen ab.
+        }
+        // Kanten an Stufen: Ab 3 Bildpunkten je Block an jeder, auch ganz nah, sonst sind Stein und andere gleichfarbige Hänge von
+        // oben eine einzige Fläche. Weiter draußen nur ab zwei Blöcken (wie die vorgerenderten Bilder der Webseite).
+        if (ledges) {
+            if (h0 > west && u < rim || h0 > north && v < rim) f *= LEDGE_SUN;
+            if (h0 > east && u > 1 - rim || h0 > south && v > 1 - rim) f *= LEDGE_AWAY;
+            if (west > h0 && u < rim || north > h0 && v < rim || east > h0 && u > 1 - rim || south > h0 && v > 1 - rim) f *= LEDGE_FOOT;
+        } else if (far > 0) {
             if (h0 > west + 1 && u < rim || h0 > north + 1 && v < rim) f *= 1 + far * (RIM_SUN - 1);
             if (h0 > east + 1 && u > 1 - rim || h0 > south + 1 && v > 1 - rim) f *= 1 + far * (RIM_AWAY - 1);
         }
@@ -574,7 +588,7 @@ public final class Light {
      */
     void row(int py, int s, float rim, float[] light, float[] shade) {
         float v = (py + 0.5f) / s;
-        if (window != null || !water && rim > 0 && near < 1) { // Kanten und Fuß hängen an jedem Punkt
+        if (window != null || !water && rim > 0 && (near < 1 || ledged)) { // Kanten und Fuß hängen an jedem Punkt
             for (int q = 0; q < s; q++) {
                 float u = (q + 0.5f) / s;
                 light[q] = light(u, v, rim);

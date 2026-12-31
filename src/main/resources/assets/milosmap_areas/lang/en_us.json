@@ -5,6 +5,7 @@
   "milosmap_areas.help": "Click = corner. First corner or Enter = done. Click inside an area = edit.",
   "milosmap_areas.new": "Area %s",
   "milosmap_areas.shown": "Show areas",
+  "milosmap_areas.plan": "Show village plan",
   "milosmap_areas.name": "Name",
   "milosmap_areas.save": "Save name",
   "milosmap_areas.local": "Only me",

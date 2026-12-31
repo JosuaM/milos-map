@@ -30,7 +30,7 @@ import net.minecraft.network.chat.Component;
  * blockgenau ziehen (kleine Punkte in der Mitte einer Kante fügen eine Ecke ein, Rechtsklick nimmt eine weg).
  */
 public final class AreaFeature implements Feature {
-    static final String SHOWN = "areasShown";
+    static final String SHOWN = "areasShown", PLAN = "areasPlan";
     private static final int BUTTON = 20, GRAB = 6, CORNERS_MOST = 1500;
 
     private static final String LEVEL = "areasWandLevel";
@@ -87,14 +87,14 @@ public final class AreaFeature implements Feature {
         return view.place(p[0], p[1]);
     }
 
-    private static List<List<double[]>> screen(MapView view, List<List<int[]>> rings) {
+    static List<List<double[]>> screen(MapView view, List<List<int[]>> rings) {
         List<List<double[]>> out = new ArrayList<>();
         for (List<int[]> ring : rings) out.add(ring.stream().map(p -> screen(view, p)).toList());
         return out;
     }
 
     /** Die Fläche in waagerechten Streifen: jeder zweite Abschnitt zwischen den Kanten liegt innen. */
-    private static void fill(Quads quads, MapView view, List<List<double[]>> rings, int color) {
+    static void fill(Quads quads, MapView view, List<List<double[]>> rings, int color) {
         double top = view.height(), bottom = 0;
         for (List<double[]> ring : rings) {
             for (double[] p : ring) {
@@ -122,7 +122,7 @@ public final class AreaFeature implements Feature {
         }
     }
 
-    private static void outline(Quads quads, MapView view, List<double[]> ring, boolean closed, int width, int color) {
+    static void outline(Quads quads, MapView view, List<double[]> ring, boolean closed, int width, int color) {
         for (int i = 1; i < ring.size(); i++) DrawingFeature.segment(quads, view, ring.get(i - 1), ring.get(i), width, color);
         if (closed && ring.size() > 2) DrawingFeature.segment(quads, view, ring.getLast(), ring.getFirst(), width, color);
     }
@@ -132,7 +132,7 @@ public final class AreaFeature implements Feature {
         quads.rect((float) at[0] - size, (float) at[1] - size, (float) at[0] + size, (float) at[1] + size, color);
     }
 
-    private static boolean onScreen(MapView view, List<List<double[]>> rings) {
+    static boolean onScreen(MapView view, List<List<double[]>> rings) {
         double left = Double.MAX_VALUE, top = Double.MAX_VALUE, right = -Double.MAX_VALUE, bottom = -Double.MAX_VALUE;
         for (List<double[]> ring : rings) {
             for (double[] p : ring) {
@@ -149,7 +149,9 @@ public final class AreaFeature implements Feature {
     public void draw(GuiGraphicsExtractor g, MapView view, int mouseX, int mouseY) {
         look(view);
         String dimension = Points.dimensionOf(view.layer());
-        if (hidden() || dimension == null) return;
+        if (dimension == null) return;
+        if (!"off".equals(Settings.option(PLAN, "on"))) PlanLayer.draw(g, view, AreaBook.plan(dimension));
+        if (hidden()) return;
         List<Area> areas = AreaBook.in(dimension);
         List<List<List<double[]>>> shapes = new ArrayList<>(areas.size());
         Quads quads = new Quads(g);
@@ -470,6 +472,8 @@ public final class AreaFeature implements Feature {
     public void settings(SidePanel panel) {
         panel.toggle("areas_shown", "milosmap_areas.shown", () -> !"off".equals(Settings.option(SHOWN, "on")),
                 () -> Settings.setOption(SHOWN, "off".equals(Settings.option(SHOWN, "on")) ? null : "off"));
+        panel.toggle("areas_plan", "milosmap_areas.plan", () -> !"off".equals(Settings.option(PLAN, "on")),
+                () -> Settings.setOption(PLAN, "off".equals(Settings.option(PLAN, "on")) ? null : "off"));
     }
 
     @Override

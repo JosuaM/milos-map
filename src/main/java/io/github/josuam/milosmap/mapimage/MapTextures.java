@@ -76,6 +76,9 @@ public final class MapTextures {
         boolean stale;
         /** Wann das Zeichnen zuletzt begann. */
         long computedAt;
+        /** Wie lange das letzte Zeichnen gerechnet hat, und ob das laufende Neues zeigt, das nicht warten soll ({@link Fresh}). */
+        volatile long took;
+        boolean fresh;
         public int size;
         /** Statt eines Bildes, bei räumlichen Stücken. */
         ReliefPainter.Piece piece;
@@ -301,9 +304,11 @@ public final class MapTextures {
         long now = System.nanoTime();
         ImageAge.wake(store, key, e, now);
         int look = Settings.look();
-        boolean outdated = !e.loading && !e.empty && now - e.computedAt > pause && ImageAge.outOfDate(store, key, e)
+        boolean fresh = pause == REDRAW_PAUSE && !e.loading && !e.empty && Fresh.since(key, e.computedAt);
+        boolean outdated = !e.loading && !e.empty && now - e.computedAt > Fresh.pause(fresh, e.took, pause) && ImageAge.outOfDate(store, key, e)
                 || e.id != null && (e.look != look || e.cut != ImageAge.cut(key.dimension()));
         if (e.loading || !(e.stale || !e.empty && (e.id == null || outdated))) return false;
+        e.fresh = fresh;
         e.loading = true;
         e.stale = false;
         e.look = look;

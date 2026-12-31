@@ -124,7 +124,7 @@ public final class MapBridge {
         CAMERA.follow(centerX, centerZ, pixels, wide, wide, window.getWidth(), window.getHeight(), 0, System.nanoTime() / 1_000_000);
         if (painter == null) painter = new ReliefPainter();
         painter.draw(g, pieces, CAMERA, new ReliefPainter.View(centerX, centerZ, pixels, turn, wide, wide, wide / 2.0, wide / 2.0,
-                Camera3d.plants(pixels, window.getHeight())), shape, left, top, size, size, within);
+                Camera3d.plants(pixels, window.getHeight()), Camera3d.steps(layer, pixels, window.getHeight())), shape, left, top, size, size, within);
     }
 
     /** Wohin eine Stelle auf der Minimap rückt, wenn sie räumlich ist, in Blöcken; {@code y}: ihre Höhe, NaN: was man dort von oben sieht. */

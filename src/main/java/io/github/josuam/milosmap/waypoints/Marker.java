@@ -22,6 +22,9 @@ public final class Marker {
     /** Die Kategorien, zwischen denen man wählt; {@code ""}: keine. */
     public static final List<String> CATEGORIES = List.of("", "base", "abbau", "farm", "struktur", "portal", "dorf");
 
+    /** Die Farben, die ein Set haben kann (dieselben wie auf der Webkarte); {@code ""}: keine. */
+    public static final List<String> SET_COLORS = List.of("", "#e04a4a", "#ffaa00", "#ffff55", "#55ff55", "#55ffff", "#8ab6e8", "#5555ff", "#ff55ff", "#aa00aa");
+
     /** Die Farbe einer Kategorie; 0, wenn es keine ist. */
     public static int categoryColor(String category) {
         return switch (category == null ? "" : category) {

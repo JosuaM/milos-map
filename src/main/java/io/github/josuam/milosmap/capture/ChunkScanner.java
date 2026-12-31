@@ -1,6 +1,7 @@
 package io.github.josuam.milosmap.capture;
 
 import io.github.josuam.milosmap.mapimage.BiomeColors;
+import io.github.josuam.milosmap.mapimage.Fresh;
 import io.github.josuam.milosmap.Messung;
 import io.github.josuam.milosmap.MilosMapClient;
 import io.github.josuam.milosmap.Settings;
@@ -41,7 +42,7 @@ import net.minecraft.world.level.material.Fluids;
 /**
  * Merkt sich beim Spielen, was von oben zu sehen ist. Neu geladene Chunks werden gleich gelesen. Danach meldet das Spiel jede
  * Blockänderung ({@link #changed}), und nur diese Säulen werden noch einmal gelesen: Wo sich nichts tut, kostet die Aufnahme
- * nichts. Zur Sicherheit geht ein sehr langsamer Rundgang (ein Chunk je Tick) trotzdem alles Geladene durch. Alles im Spielthread
+ * nichts. Was du gerade selbst setzt oder abbaust, kommt gleich nach dem Tick dran. Zur Sicherheit geht ein sehr langsamer Rundgang (ein Chunk je Tick) trotzdem alles Geladene durch. Alles im Spielthread
  * mit einem kleinen Zeitbudget je Tick.
  */
 public final class ChunkScanner {
@@ -53,11 +54,13 @@ public final class ChunkScanner {
     private static final int ROUND_RADIUS = 32;
     /** So viele Ticks nach der ersten Änderung wird nachgesehen: Was zusammen gebaut wird, wird auch zusammen gelesen. */
     private static final int CHANGED_WAIT = 5;
+    /** Nach einem Schlag oder Klick von dir gilt so viele Ticks lang: Änderungen direkt um dich sind deine. */
+    private static final int HANDS_TICKS = 10;
     /**
-     * Am Rand des Geladenen fehlen einem Chunk Nachbarn, und seine Biomfarben wären falsch. Meist kommen sie gleich: So lange wartet
-     * er, statt zweimal ganz gelesen zu werden.
+     * Am Rand des Geladenen fehlen einem Chunk Nachbarn, und seine Biomfarben wären falsch. Meist kommen sie im selben Schwung: So lange
+     * wartet er, statt zweimal ganz gelesen zu werden. Nicht länger: Sonst stünde er spürbar später auf der Karte.
      */
-    private static final int EDGE_WAIT = 40;
+    private static final int EDGE_WAIT = 4;
 
     /** Liest Kartenkacheln von der Platte (und durch Verdrängung fällige Schreibarbeit) abseits des Spielthreads. */
     private static final ExecutorService REGION_LOADS = Executors.newSingleThreadExecutor(r -> {
@@ -102,6 +105,7 @@ public final class ChunkScanner {
     /** Der Chunk, dessen genaues Lesen über mehrere Ticks verteilt ist; höchstens einer, damit nichts doppelt läuft. */
     private ScanWork active;
     private int ticks;
+    private int handsUntil;
     private String dimension = "";
     /** The recorded layers of the current dimension: one, or roof and ground below a height (dimensions with a ceiling). */
     private List<String> layers = List.of();
@@ -142,6 +146,7 @@ public final class ChunkScanner {
         untinted.clear();
         waitingForRegion.clear();
         active = null;
+        store.live.clear();
     }
 
     /** Before version 0.4.0 there was one layer below the ceiling; it becomes the layer below the chosen height. */
@@ -177,6 +182,7 @@ public final class ChunkScanner {
         untinted.remove(key);
         changed.remove(key);
         edge.remove(key);
+        for (String layer : layers) store.live.set(layer, pos.x(), pos.z(), false);
     }
 
     /** Gleich ändert sich ein Block. Läuft bei jeder Änderung eines geladenen Chunks: nur merken, nichts lesen. */
@@ -196,6 +202,7 @@ public final class ChunkScanner {
 
     /** Eine Zeit lang hat niemand zugesehen (Karte aus, Welt noch nicht erkannt): alles Geladene wird noch einmal ganz gelesen. */
     public void missedSome() {
+        store.live.clear();
         fullBefore = ticks + 1;
         startRound(true);
     }
@@ -233,6 +240,7 @@ public final class ChunkScanner {
             waiting.remove();
         }
 
+        ownChanges(mc, level);
         long start = System.nanoTime();
         // Chunks, die auf ihre Kartenkachel warten, sind auch offene Arbeit: nach einem Teleport ist die Schlange lange vorher leer.
         int open = queue.size() + waitingForRegion.size();
@@ -290,6 +298,37 @@ public final class ChunkScanner {
             break;
         }
         Messung.scanTick(System.nanoTime() - tickStart);
+    }
+
+    /**
+     * Was du selbst setzt oder abbaust, wartet weder auf die Sammelpause noch auf neue Chunks: gleich jetzt, noch vor dem nächsten Bild.
+     * Deine sind die Änderungen direkt um dich, solange du schlägst oder klickst; es sind nur wenige Säulen.
+     */
+    private void ownChanges(Minecraft mc, ClientLevel level) {
+        if (mc.player.isSwinging() || mc.options.keyUse.isDown() || mc.options.keyAttack.isDown()) handsUntil = ticks + HANDS_TICKS;
+        if (ticks >= handsUntil || changed.isEmpty()) return;
+        ChunkPos at = mc.player.chunkPosition();
+        for (int dz = -1; dz <= 1; dz++) {
+            for (int dx = -1; dx <= 1; dx++) {
+                ChunkPos p = new ChunkPos(at.x() + dx, at.z() + dz);
+                long key = p.pack();
+                // Ein noch nicht oder gerade ganz gelesener Chunk kommt ohnehin gleich dran.
+                if (!changed.containsKey(key) || !state.containsKey(key) || untinted.contains(key) || state.get(key)[0] < fullBefore
+                        || active != null && active.pos.pack() == key) continue;
+                ScanWork waiting = active;
+                active = null;
+                safeRead(mc, level, p, false, changed.remove(key).columns);
+                if (active != null) {
+                    try {
+                        continueScan(mc, level, System.nanoTime() + BUDGET_NEW);
+                    } catch (RuntimeException e) {
+                        failed(p, e);
+                    }
+                    if (active != null) changedAgain(key, active.columns);
+                }
+                active = waiting;
+            }
+        }
     }
 
     /** An error in one chunk must never crash the game tick (and with it the game). */
@@ -355,6 +394,9 @@ public final class ChunkScanner {
         final int startedTick;
         /** Nur diese Säulen, {@code null}: alle. */
         final long[] columns;
+        /** Frisch geladen oder von dir geändert: Kommt dabei Neues heraus, wird es gleich gezeichnet. {@link #before}: Stand vorher. */
+        boolean prompt;
+        int before;
 
         ScanWork(ChunkPos pos, long[] now, boolean surrounded, boolean recompute, Region[] regions, int[] upperLimits, int[] minLimits,
                 boolean[] scanLayer, BlockAndTintGetter biomeColors, long nanos, int startedTick, long[] columns) {
@@ -448,11 +490,20 @@ public final class ChunkScanner {
             state.put(p.pack(), now);
             if (surrounded) untinted.remove(p.pack());
             else if (recompute) untinted.add(p.pack());
+            for (String layer : layers) store.live.set(layer, p.x(), p.z(), true);
             Messung.scanChunk(elapsed);
             Messung.scanChunkPiece(elapsed);
             return;
         }
         active = new ScanWork(p, now, surrounded, recompute, regions, upperLimits, minLimits, scanLayer, BiomeColors.of(level, p, surrounded), elapsed, ticks, columns);
+        active.prompt = previous == null || columns != null && ticks < handsUntil;
+        active.before = versions(regions);
+    }
+
+    private static int versions(Region[] regions) {
+        int sum = 0;
+        for (Region region : regions) sum += region.version;
+        return sum;
     }
 
     /** Ob alle Schichtkacheln dieses Chunks schon im Speicher sind. */
@@ -583,6 +634,8 @@ public final class ChunkScanner {
         state.put(work.pos.pack(), work.now);
         if (work.surrounded) untinted.remove(work.pos.pack());
         else if (work.recompute) untinted.add(work.pos.pack());
+        for (String layer : layers) store.live.set(layer, work.pos.x(), work.pos.z(), true);
+        if (work.prompt && versions(work.regions) != work.before) Fresh.mark(work.pos.x() * 16 + 8, work.pos.z() * 16 + 8);
         scanned++;
         Messung.scanChunk(work.nanos);
         Messung.scanChunkPiece(work.worstPiece);

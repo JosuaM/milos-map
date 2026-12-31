@@ -2,7 +2,6 @@ package io.github.josuam.milosmap.waypoints;
 
 import java.time.Instant;
 import java.time.format.DateTimeParseException;
-import java.util.Set;
 import java.util.stream.Collectors;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonNull;
@@ -25,9 +24,9 @@ public final class Points {
 
     /**
      * Ein Set. {@code visibility}: "oeffentlich", "geschuetzt" oder "teamintern". {@code until}: Ablauf in Millisekunden
-     * ({@code daten.bis}), 0 = dauerhaft; danach entfernt der Kartenserver es samt Punkten.
+     * ({@code daten.bis}), 0 = dauerhaft; danach entfernt der Kartenserver es samt Punkten. {@code color}: "#rrggbb" oder leer.
      */
-    public record Group(String id, String name, String visibility, int rev, Integer world, int order, long until) {
+    public record Group(String id, String name, String visibility, int rev, Integer world, int order, long until, String color) {
         public boolean expired(long now) {
             return until > 0 && until <= now;
         }
@@ -36,8 +35,17 @@ public final class Points {
     /** Eine Stelle; {@code y} ist {@code null}, wenn keine Höhe bekannt ist. */
     public record Pos(int x, Integer y, int z) {}
 
-    /** Ein Wegpunkt. {@code stored}: was gespeichert ist; gekoppelt ist das nur eine der beiden Seiten. */
-    public record Point(String id, String group, String title, int rev, Integer world, Map<String, Pos> stored, boolean coupled, String color, String icon) {
+    /**
+     * Ein Wegpunkt. {@code stored}: was gespeichert ist; gekoppelt ist das nur eine der beiden Seiten. {@code color}: die
+     * eigene Farbe, {@code setColor}: die seines Sets; beide dürfen leer sein.
+     */
+    public record Point(String id, String group, String title, int rev, Integer world, Map<String, Pos> stored, boolean coupled, String color, String icon,
+            String setColor) {
+        /** Die Farbe, in der er erscheint: die eigene, sonst die des Sets. */
+        public String tint() {
+            return color.isEmpty() ? setColor : color;
+        }
+
         /** Die Stelle in dieser Dimension, gerechnet wie beim Portal; {@code null}, wenn es den Punkt dort nicht gibt. */
         public Pos at(String dimension) {
             Pos own = stored.get(dimension);
@@ -69,7 +77,7 @@ public final class Points {
                 JsonObject data = object.getAsJsonObject("daten");
                 Integer order = number(data, "ordnung");
                 groups.add(new Group(object.get("id").getAsString(), data.get("name").getAsString(), text(object, "sichtbarkeit", "geschuetzt"),
-                        object.get("rev").getAsInt(), own, order == null ? 0 : order, time(data, "bis")));
+                        object.get("rev").getAsInt(), own, order == null ? 0 : order, time(data, "bis"), text(data, "farbe", "")));
             } catch (RuntimeException e) {
                 // Ein Set, das diese Mod nicht lesen kann.
             }
@@ -80,20 +88,20 @@ public final class Points {
 
     /** Die Punkte dieser Sets, nach Namen sortiert. */
     public static List<Point> points(List<JsonObject> objects, List<Group> groups) {
-        Set<String> ids = groups.stream().map(Group::id).collect(Collectors.toSet());
+        Map<String, String> colors = groups.stream().collect(Collectors.toMap(Group::id, Group::color, (first, again) -> first));
         List<Point> points = new ArrayList<>();
         for (JsonObject object : objects) {
             try {
                 JsonObject data = object.getAsJsonObject("daten");
                 String group = data.get("set").getAsString();
-                if (!ids.contains(group)) continue;
+                if (!colors.containsKey(group)) continue;
                 Map<String, Pos> stored = new LinkedHashMap<>();
                 for (Map.Entry<String, JsonElement> side : data.getAsJsonObject("positionen").entrySet()) {
                     JsonObject p = side.getValue().getAsJsonObject();
                     stored.put(side.getKey(), new Pos(p.get("x").getAsInt(), number(p, "y"), p.get("z").getAsInt()));
                 }
                 points.add(new Point(object.get("id").getAsString(), group, data.get("titel").getAsString(), object.get("rev").getAsInt(),
-                        number(object, "welt"), stored, !"entkoppelt".equals(text(data, "kopplung", "gekoppelt")), text(data, "farbe", ""), text(data, "icon", "")));
+                        number(object, "welt"), stored, !"entkoppelt".equals(text(data, "kopplung", "gekoppelt")), text(data, "farbe", ""), text(data, "icon", ""), colors.get(group)));
             } catch (RuntimeException e) {
                 // Ein Punkt, den diese Mod nicht lesen kann.
             }

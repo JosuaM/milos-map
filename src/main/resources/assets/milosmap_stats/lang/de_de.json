@@ -1,5 +1,8 @@
 {
   "milosmap_stats.chat": "[Stats] %s",
+  "milosmap_stats.own.title": "Deine Statistik",
+  "milosmap_stats.own.playtime": "Spielzeit auf diesem Server",
+  "milosmap_stats.own.hint": "Öffne einmal Esc → Statistiken, dann stehen deine Zahlen hier.",
   "milosmap_stats.title": "Clan-Stats",
   "milosmap_stats.menu": "Clan-Stats",
   "milosmap_stats.help": "/mapstats – Ranglisten, Events und Meldungen des Clans (ja / nein: eigene Zahlen teilen)",

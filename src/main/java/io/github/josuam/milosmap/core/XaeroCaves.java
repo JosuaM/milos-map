@@ -56,6 +56,7 @@ public final class XaeroCaves {
         Path doneFile = store.root().resolve(DONE);
         Set<String> done = new HashSet<>(Files.isRegularFile(doneFile) ? Files.readAllLines(doneFile, StandardCharsets.UTF_8) : List.of());
         Map<String, Integer> tints = regions.isEmpty() ? Map.of() : XaeroImport.tintColors(store);
+        XaeroPick pick = regions.isEmpty() ? XaeroPick.ALL : XaeroImport.pick(store, store.root().getFileName().toString(), profiles, chosen, listener);
         Map<String, Cell> cells = new HashMap<>();
         int number = 0, added = 0;
         for (var region : regions.entrySet()) {
@@ -65,7 +66,7 @@ public final class XaeroCaves {
             for (Path file : region.getValue()) marks.add(file + "\t" + XaeroImport.modified(file));
             if (done.containsAll(marks)) continue;
             String[] at = region.getKey().split("_");
-            added += region(store, region.getValue(), Integer.parseInt(at[0]), Integer.parseInt(at[1]), blocks, cells, tints);
+            added += region(store, region.getValue(), Integer.parseInt(at[0]), Integer.parseInt(at[1]), pick, blocks, cells, tints);
             store.pillars.save();
             marks.removeIf(done::contains);
             Files.write(doneFile, marks, StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
@@ -76,14 +77,14 @@ public final class XaeroCaves {
         return added;
     }
 
-    private static int region(MapStore store, List<Path> files, int rx, int rz, Blocks blocks, Map<String, Cell> cells, Map<String, Integer> tints) {
+    private static int region(MapStore store, List<Path> files, int rx, int rz, XaeroPick pick, Blocks blocks, Map<String, Cell> cells, Map<String, Integer> tints) {
         Region own = store.readRegion(SURFACE, rx, rz), shared = store.readRegion(MapStore.sharedLayer(SURFACE), rx, rz);
         Map<Long, List<TreeMap<Integer, XaeroImport.Column>>> chunks = new HashMap<>();
         for (Path file : files) { // das Neueste zuerst: Es gilt, wo zwei Schichten denselben Boden kennen
             Map<Long, List<TreeMap<Integer, XaeroImport.Column>>> here = new HashMap<>();
             try {
                 XaeroImport.read(file, rx, rz, (x, z, c) -> {
-                    if (c.block() == null || c.block().equals("minecraft:air") || !below(store, own, shared, x, z, c.height())) return;
+                    if (c.block() == null || c.block().equals("minecraft:air") || !pick.takesCave(file, x >> 4, z >> 4) || !below(store, own, shared, x, z, c.height())) return;
                     column(here, x, z).put(c.height(), c);
                 });
             } catch (IOException | RuntimeException e) {

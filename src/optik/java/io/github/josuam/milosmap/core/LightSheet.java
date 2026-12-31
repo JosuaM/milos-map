@@ -156,7 +156,7 @@ public final class LightSheet {
             for (int f = 0; f < faces.length; f++) faces[f] = new Pillars.Face(shapes[k][f], uv, "bild" + k + "x".repeat(f), f == 0, 1 - f * 0.2f);
             models[k] = new Pillars.Model(faces, k == 5, k == 5);
         }
-        PillarMesh.Sink[] sinks = {new PillarMesh.Sink(), new PillarMesh.Sink(), new PillarMesh.Sink()};
+        PillarMesh.Sink[] sinks = {new PillarMesh.Sink(), new PillarMesh.Sink(), new PillarMesh.Sink(), new PillarMesh.Sink()};
         PillarMesh.build(n, new Relief3d.Blocks() {
             @Override public int originX() { return -1234; }
             @Override public int originZ() { return 567; }
@@ -173,7 +173,7 @@ public final class LightSheet {
             @Override public float seen(int x, int z) { return top(x, z, false); }
             @Override public float roof(int x, int z) { return top(x, z, true); }
             @Override public float pond(int x, int z) { return x > 8 && z > 6 && x % 5 != 0 && column(x, z) != null ? 62 : Float.NaN; }
-        }, sinks[0], sinks[1], sinks[2]);
+        }, sinks[0], sinks[1], sinks[2], sinks[3]);
         out.append("{\"n\":").append(n).append(",\"kinds\":[");
         for (int i = 0; i < kinds.length; i++) {
             out.append(i == 0 ? "" : ",").append("[\"").append(kinds[i].name()).append("\",").append(kinds[i].flags()).append(',').append(java.util.Arrays.toString(kinds[i].boxes()))
@@ -191,7 +191,7 @@ public final class LightSheet {
             out.append(']');
         }
         out.append("],\"sinks\":[");
-        for (int i = 0; i < 3; i++) out.append(i == 0 ? "" : ",").append(java.util.Arrays.toString(java.util.Arrays.copyOf(sinks[i].at, sinks[i].used)));
+        for (int i = 0; i < 4; i++) out.append(i == 0 ? "" : ",").append(java.util.Arrays.toString(java.util.Arrays.copyOf(sinks[i].at, sinks[i].used)));
         out.append("]}");
     }
 }

@@ -34,11 +34,16 @@ public final class Part {
 
     /** How many of these columns, from the start, fit into one part. */
     public static int fits(List<Outbox.Item> items, Map<String, Integer> known) {
+        return fits(items, known, MAX_COLUMNS);
+    }
+
+    /** The same with a different largest size (while the map server brakes, {@link Rhythm}). */
+    static int fits(List<Outbox.Item> items, Map<String, Integer> known, int most) {
         Map<String, Tex> own = new LinkedHashMap<>();
         Set<String> dimensions = new HashSet<>();
         int n = 0;
         for (Outbox.Item item : items) {
-            if (n == MAX_COLUMNS) break;
+            if (n == most) break;
             // The map server takes at most four dimensions in one part.
             if (dimensions.add(item.dimension()) && dimensions.size() > MAX_DIMENSIONS) break;
             Map<String, Tex> more = new LinkedHashMap<>();

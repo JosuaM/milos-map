@@ -129,7 +129,7 @@ public final class XaeroSync {
         if (own == null) return;
         for (Map.Entry<String, Points.Pos> wanted : sides.entrySet()) {
             Points.Pos pos = wanted.getValue();
-            Minimap.Mark mark = new Minimap.Mark(pos.x(), pos.y(), pos.z(), point.title(), Colors.of(point.color()));
+            Minimap.Mark mark = new Minimap.Mark(pos.x(), pos.y(), pos.z(), point.title(), Colors.of(point.tint()));
             XaeroState.Side side = entry.sides.get(wanted.getKey());
             if (side == null) {
                 side = new XaeroState.Side();

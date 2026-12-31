@@ -1,5 +1,50 @@
 # Änderungen
 
+## 0.66.0
+**Großes Update**
+
+- Höhlen erscheinen aufgeschnitten als Räume; Berge und Stufen sind besser zu erkennen
+- Eigene Blöcke und geladene Gegenden erscheinen sofort auf Karte und Minimap
+- Xaero: falsch übernommene Gegenden werden entfernt; Upload abbrechen und fortsetzen
+- Jedes Wegpunkt-Set kann eine eigene Farbe haben
+- Neue Fotos meldet die Mod dem Team mit Vorschaubild
+- Der Dorfplan lässt sich auf der Karte ansehen
+- Das Zahnrad rechts an der Karte öffnet die Einstellungen
+- Ohne Clan zeigt die Statistik deine eigenen Zahlen
+
+### Ausführlich
+#### Karte
+- In geladenen Chunks gilt das selbst Gesehene vor der gemeinsamen Karte
+- Gesetzte und abgebaute Blöcke werden sofort gelesen und gezeichnet; Randchunks nach 0,2 statt 2 Sekunden
+- Der Dorfplan wird auf der Karte angezeigt (nur ansehen), mit eigenem Schalter
+- Nicht angesehene Kartenkacheln werden nach einer Minute aus dem Arbeitsspeicher freigegeben
+#### Höhlen und 3D-Ansicht
+- Aufgeschnitten zählt ein Höhlenboden in jeder Tiefe, mit Wänden ringsum; das Räumliche reicht bis 24 Blöcke unter den Schnitt
+- Ab 3 Bildpunkten je Block bekommt jede Stufe helle und dunkle Kanten
+- 3D: ab Höhe 84 alle 12 Blöcke eine hellere Höhenstufe mit Höhenlinie (nicht im Schnitt und im Nether)
+- 3D: kein Durchsehen mehr über Lava, Glas wird zuletzt gezeichnet, Stein hat eine beleuchtete Oberseite
+#### Xaero
+- Die Hauptkarte zählt ganz, andere Xaero-Karten nur, wo sie dazu passen
+- Früher falsch übernommene Gegenden werden einmal entfernt und neu übernommen; danach wird neu hochgeladen
+- Der Upload lässt sich im Menü „Bilder“ abbrechen und fortsetzen
+#### Wegpunkte
+- Farbe je Set (private Sets und, für das Team, geteilte); gilt auch für Xaero
+#### Galerie und Team
+- Neue Fotos werden dem Team mit Vorschaubild gemeldet: ansehen, erlauben oder ablehnen direkt im Spiel, „Ablehnen“ fragt nach
+- Alle Meldungen fürs Team sehen gleich aus; höchstens fünf auf einmal, der Rest steht im Postfach
+- Nach dem Teilen sagt die Mod, dass die Galerie erst nach dem Ja folgt
+- Die Galerie hat den Fotoapparat als Zeichen
+#### Einstellungen
+- „Mod-Karte“, „Sparmodus“ und „Eigene Karte dieser Welt“ stehen jetzt in den Einstellungen statt unter „Verbinden“
+- Das Zahnrad rechts an der Karte öffnet die Einstellungen
+#### Statistik
+- Ohne Clan: Spielzeit auf diesem Server, abgebaut, benutzt, hergestellt, erlegt, Strecke, Sprünge, Tode und die häufigsten Werte
+- Die Zahlen erscheinen, nachdem einmal Esc → Statistiken offen war
+#### Kartenserver
+- Bei vielen Spielern sammelt die Mod länger, bevor sie sendet
+#### Behobene Fehler
+- Wer kein Mitglied mehr ist, bekommt das gesagt statt „Ausweis abgelehnt“
+
 ## 0.65.1
 **Fehlerbehebung**
 

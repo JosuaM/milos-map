@@ -30,6 +30,7 @@ public final class SelfTest {
         Files.createDirectories(folder);
         keptImagesAndShownTiles(folder);
         migration(folder.resolve("umzug-" + System.nanoTime()));
+        idleTiles(folder.resolve("ruhe-" + System.nanoTime()));
         farColours();
         lighting();
         softLightAndSun();
@@ -291,6 +292,8 @@ public final class SelfTest {
         if (maps.size() != 2 || !maps.get(0).name().equals("Main") || maps.get(0).files() != 2) throw new IllegalStateException("Xaero maps wrong: " + maps);
         var chosen = XaeroImport.sources(null, "server_example.org", folder.resolve("profiles"), "Main");
         if (chosen.size() != 1 || !chosen.get(0).endsWith("mw$2")) throw new IllegalStateException("Xaero choice wrong: " + chosen);
+
+        XaeroPickSelfTest.run(folder);
 
         // A palette line that could not be written must not shift the ids of all blocks that come after it.
         Path paletteFolder = folder.resolve("palette-" + System.nanoTime());

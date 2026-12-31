@@ -34,5 +34,20 @@
   "milosmap_photos.unpublished": "No longer public.",
   "milosmap_photos.delete": "Delete",
   "milosmap_photos.sure": "Sure?",
-  "milosmap_photos.busy": "One moment …"
+  "milosmap_photos.busy": "One moment …",
+  "milosmap_photos.shared_map": "Photo is on the map. It joins the gallery once the team agrees.",
+  "milosmap_photos.team.waiting": "Waiting for your yes: then it shows on the map and in the gallery.",
+  "milosmap_photos.team.undecided": "Already on the map. Add it to the gallery too?",
+  "milosmap_photos.team.many": "%s photos are waiting for your yes.",
+  "milosmap_photos.gallery.yes": "Add to gallery",
+  "milosmap_photos.gallery.no": "Not in gallery",
+  "milosmap_photos.gallery.remove": "Remove from gallery",
+  "milosmap_photos.gallery.added": "The photo is in the gallery.",
+  "milosmap_photos.gallery.kept": "The photo stays on the map only.",
+  "milosmap_photos.allowed": "Approved.",
+  "milosmap_photos.denied": "Rejected and deleted.",
+  "milosmap_photos.gone": "That photo is already settled.",
+  "milosmap_photos.deny.ask": "Rejecting deletes the photo on the server.",
+  "milosmap_photos.deny.sure": "Really reject",
+  "milosmap_photos.card.hint": "%s: decide"
 }

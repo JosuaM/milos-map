@@ -4,6 +4,7 @@ import io.github.josuam.milosmap.core.Pillars.Kind;
 import io.github.josuam.milosmap.core.Pillars.Run;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
 
 /**
@@ -62,20 +63,25 @@ final class PillarMesh {
 
     private final int n;
     private final Relief3d.Blocks blocks;
-    private final Sink solid, deep, clear;
+    private final Sink solid, deep, clear, glass;
     private final Water[][] waters;
+    /** Je ganzem Block mit eigenem Modell: ob es rundum dasselbe Bild trägt ({@link #parts}). */
+    private final HashMap<Kind, Boolean> plain = new HashMap<>();
+    private static final byte[] NO_BOXES = new byte[0];
 
-    private PillarMesh(int n, Relief3d.Blocks blocks, Sink solid, Sink deep, Sink clear) {
+    private PillarMesh(int n, Relief3d.Blocks blocks, Sink solid, Sink deep, Sink clear, Sink glass) {
         this.n = n;
         this.blocks = blocks;
         this.solid = solid;
         this.deep = deep;
         this.clear = clear;
+        this.glass = glass;
         waters = new Water[(n + 2) * (n + 2)][];
     }
 
-    static void build(int n, Relief3d.Blocks blocks, Sink solid, Sink deep, Sink clear) {
-        new PillarMesh(n, blocks, solid, deep, clear).build();
+    /** {@code glass}: durchscheinende Blöcke außer Wasser; sie werden zuletzt gezeichnet. */
+    static void build(int n, Relief3d.Blocks blocks, Sink solid, Sink deep, Sink clear, Sink glass) {
+        new PillarMesh(n, blocks, solid, deep, clear, glass).build();
     }
 
     // ----- Was ein Block ist ----------------------------------------------------------------------------------------------------
@@ -89,6 +95,23 @@ final class PillarMesh {
     private static boolean soaked(Run r) { return (r.kind().flags() & Pillars.WET) != 0; }
 
     private static boolean crossed(Kind kind) { return (kind.flags() & Pillars.CROSS) != 0; }
+
+    /**
+     * Die Quader, aus denen ein Block gebaut wird. Ganze Blöcke, deren Modell rundum dasselbe Bild trägt (Stein, Sand: gespiegelte
+     * oder gedrehte Spielfassungen), sind ganze Blöcke wie alle anderen: Ihre Oberseite kommt aus dem flachen Bild, mit Schatten und
+     * Stufenkanten, und sie brauchen weniger Flächen.
+     */
+    private byte[] parts(Kind kind) {
+        byte[] q = kind.boxes();
+        if (q.length != 12 || !Pillars.cube(kind)) return q;
+        return plain.computeIfAbsent(kind, k -> onePicture(blocks.model(k))) ? NO_BOXES : q;
+    }
+
+    private static boolean onePicture(Pillars.Model model) {
+        if (model == null || model.faces().length == 0) return false;
+        for (Pillars.Face f : model.faces()) if (!f.sprite().equals(model.faces()[0].sprite())) return false;
+        return true;
+    }
 
     /** Liegt flach oder klebt an einer Fläche: Darunter gehört der Boden dazu. */
     private static boolean lies(String name) {
@@ -378,7 +401,7 @@ final class PillarMesh {
             Run r = s[i];
             if (r.top() < y || r.bottom() > y) continue;
             byte[] q = r.kind().boxes();
-            if (!Relief3d.plain(r.kind().name()).equals(name)) return q.length > 0 ? 0 : -1;
+            if (!Relief3d.plain(r.kind().name()).equals(name)) return parts(r.kind()).length > 0 ? 0 : -1;
             if (r.top() > y || i > 0 && s[i - 1].bottom() == y + 1 && Relief3d.plain(s[i - 1].kind().name()).equals(name)) return 1;
             return q.length > 0 ? q[4] / 16f : SURFACE;
         }
@@ -507,7 +530,8 @@ final class PillarMesh {
         int stack = 0;
         while (stack < s.length && !covers(s[stack].kind()) && (stack == 0 || s[stack - 1].bottom() == s[stack].top() + 1)) stack++;
         int ground = stack < s.length && s[0].top() >= here && s[stack].top() <= here
-                && (stack > 0 ? (s[stack].faces() & Pillars.UP) != 0 : blocks.model(s[0].kind()) != null) ? s[stack].top() : NOWHERE;
+                && (stack > 0 ? (s[stack].faces() & Pillars.UP) != 0 : parts(s[0].kind()).length > 0 && blocks.model(s[0].kind()) != null)
+                ? s[stack].top() : NOWHERE;
         boolean flat = ground != NOWHERE;
         for (int i = s.length - 1; i >= 0; i--) {
             Run r = s[i];
@@ -518,13 +542,15 @@ final class PillarMesh {
             boolean joined = i + 1 < s.length && s[i + 1].top() == under;
             Sink to = solid;
             if (blocks.clear(kind)) {
-                to = clear;
+                // Glas, Eis und Schleim kommen nach Wasser und Pflanzenbildern aller Stücke: Sonst übermalen diese das Glas darüber.
+                to = (kind.flags() & 2) != 0 ? clear : glass;
                 for (Water w : water) if (w.level > top && w.bed <= top) { to = deep; break; }
             }
-            byte[] boxes = kind.boxes();
+            byte[] boxes = parts(kind);
             if (fluid(s, i)) {
                 pour(to, x, z, s, i);
-                flat = true;
+                // Nur was selbst obenauf liegt, ersetzt das flache Bild: Sonst fehlte über Lava tief unten der Boden, und man sähe durch ihn.
+                flat |= top == here;
                 continue;
             }
             if (wet(r)) waterSides(x, z, r);

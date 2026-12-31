@@ -5,6 +5,7 @@ import com.google.gson.JsonObject;
 import io.github.josuam.milosmap.MilosMapClient;
 import io.github.josuam.milosmap.core.Areas;
 import io.github.josuam.milosmap.core.MapStore;
+import io.github.josuam.milosmap.core.PlanShape;
 import io.github.josuam.milosmap.drawing.LocalStrokes;
 import io.github.josuam.milosmap.feature.Cached;
 import io.github.josuam.milosmap.feature.Requests;
@@ -33,6 +34,7 @@ public final class AreaBook {
     private static LocalStrokes local;
     private static Path localAt;
     private static final Cached<List<Area>> cached = new Cached<>();
+    private static final Cached<List<PlanShape>> planned = new Cached<>();
 
     private AreaBook() {}
 
@@ -75,6 +77,13 @@ public final class AreaBook {
         }
         list.sort(Comparator.comparingDouble((Area a) -> -a.rings().stream().mapToDouble(Areas::size).sum()));
         return list;
+    }
+
+    /** Die Einträge des Dorfplans dieser Dimension (nur für Mitglieder, vom Kartenserver). */
+    static List<PlanShape> plan(String dimension) {
+        if (dimension == null || !Members.member()) return List.of();
+        return planned.get(() -> Members.objects().of("area").stream().filter(object -> here(object, dimension))
+                .map(PlanShape::read).filter(Objects::nonNull).toList(), dimension, Members.world(), Members.objects().revision());
     }
 
     private static boolean here(JsonObject object, String dimension) {

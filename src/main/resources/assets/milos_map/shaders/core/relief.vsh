@@ -6,7 +6,7 @@
 layout(std140) uniform Kamera {
     vec4 Drehung;   // zwei Spalten: Bloecke ab der Bildmitte nach Bildkoordinaten
     vec4 Lage;      // Bildmitte x, y; Ebene; Kippung
-    vec4 Stimmung;  // Pflanzen von oben (1 bis 0), Dunkelheit
+    vec4 Stimmung;  // Pflanzen von oben (1 bis 0), Dunkelheit, Hoehenstufen (0 bis 1)
 };
 
 layout(std140) uniform Stueck {
@@ -43,5 +43,9 @@ void main() {
     stelle = Ort.xy;
     kachel = Bildort.z - vorn * 100000.0 - fern * 200000.0;
     licht = Licht;
+    // Hoehenstufen: Sonst sind Berge und Terrassen aus einem Stein von oben eine einzige graue Flaeche (wie raum.js). Ab Y 84
+    // ist alle 12 Bloecke eine Stufe heller, ihr unterster Rand dunkel wie eine Hoehenlinie; tieferes Land bleibt, wie es ist.
+    float hoch = max(Ort.z - 72.0, 0.0), ring = floor(hoch / 12.0);
+    licht.x *= 1.0 + Stimmung.z * (min(ring * 0.14, 0.7) - (ring > 0.0 && hoch - ring * 12.0 < 1.5 ? 0.22 : 0.0));
     deckung = fern > 0.5 ? Stimmung.x : 1.0;
 }

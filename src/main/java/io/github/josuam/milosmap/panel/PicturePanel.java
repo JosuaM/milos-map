@@ -110,7 +110,7 @@ public final class PicturePanel extends PanelTab {
         panel.textBox("milos_map.areas.coords", coords, 120, this::typed);
         panel.actionIcon("visible", "visible", "milos_map.button.visible_area", panel.screen()::selectVisibleArea, 0, 4);
         panel.actionIcon("clear", "clear", "milos_map.button.clear", () -> Settings.selection = null, 1, 4);
-        panel.actionIcon("gallery", "gallery", "milos_map.button.gallery", () -> Minecraft.getInstance().setScreenAndShow(new GalleryScreen(panel.screen())), 2, 4);
+        panel.actionIcon("gallery", "camera", "milos_map.button.gallery", () -> Minecraft.getInstance().setScreenAndShow(new GalleryScreen(panel.screen())), 2, 4);
         panel.actionIcon("folder", "folder", "milos_map.button.folder", MilosMapClient::openExportFolder, 3, 4);
         panel.gap(ROW + GAP + 4);
         renderSettings();
@@ -216,8 +216,7 @@ public final class PicturePanel extends PanelTab {
         List<XaeroImport.XaeroMap> maps = xaeroMaps;
         if (maps.isEmpty()) return;
         panel.gap(4);
-        panel.button("import", "import", XaeroUpload.possible() ? "milos_map.xaero.sync" : "milos_map.xaero.button",
-                MilosMapClient::startXaeroImport, null);
+        xaeroButton();
         String chosen = Settings.xaeroMap.isEmpty() ? SidePanel.text("milos_map.xaero.map_auto") : Settings.xaeroMap;
         panel.button("xaero_map", null, SidePanel.text("milos_map.xaero.map", chosen), () -> {
             int next = 0;
@@ -226,6 +225,25 @@ public final class PicturePanel extends PanelTab {
             Settings.save();
             panel.screen().rebuild();
         });
+        if (Settings.xaeroMap.isEmpty() && maps.size() > 1) panel.note(SidePanel.text("milos_map.xaero.map_auto_hint"));
+    }
+
+    /** Importieren, beim Hochladen abbrechen, nach einem Abbruch fortsetzen. */
+    private void xaeroButton() {
+        if (XaeroUpload.running()) {
+            panel.button("import", "import", "milos_map.xaero.stop", () -> {
+                XaeroUpload.cancel(MilosMapClient.store());
+                panel.screen().rebuild();
+            }, null);
+        } else if (XaeroUpload.possible() && XaeroUpload.paused(MilosMapClient.store())) {
+            panel.button("import", "import", "milos_map.xaero.continue", () -> {
+                XaeroUpload.start(MilosMapClient.store(), MilosMapClient.xaeroProfiles());
+                panel.screen().rebuild();
+            }, null);
+        } else {
+            panel.button("import", "import", XaeroUpload.possible() ? "milos_map.xaero.sync" : "milos_map.xaero.button",
+                    MilosMapClient::startXaeroImport, null);
+        }
     }
 
     private void area(Settings.Preset p) {

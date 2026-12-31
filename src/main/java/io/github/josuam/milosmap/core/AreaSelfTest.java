@@ -2,11 +2,19 @@ package io.github.josuam.milosmap.core;
 
 import static io.github.josuam.milosmap.core.SelfTest.require;
 
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import java.util.List;
 
 /** Prüft das Rechnen mit Gebieten (Teil von {@code ./gradlew selfTest}). */
 final class AreaSelfTest {
     private AreaSelfTest() {}
+
+    private static PlanShape plan(String data) {
+        JsonObject object = new JsonObject();
+        object.add("daten", JsonParser.parseString(data));
+        return PlanShape.read(object);
+    }
 
     static void run() {
         List<int[]> outer = List.of(new int[] {0, 0}, new int[] {10, 0}, new int[] {10, 10}, new int[] {0, 10});
@@ -20,5 +28,12 @@ final class AreaSelfTest {
         require(Areas.size(outer) == 100, "area size");
         double[] at = Areas.labelPoint(area);
         require(at[0] == 5 && at[1] == 5, "area label");
+
+        PlanShape house = plan("{\"art\":\"haus\",\"zustand\":\"umbau\",\"besitzer\":\"Alex\",\"ringe\":[[[0,0],[4,0],[4,4]]]}");
+        require(house != null && house.color() == 0xFFD93D && house.owner().equals("Alex") && house.rings().size() == 1, "plan house");
+        PlanShape street = plan("{\"art\":\"strasse\",\"breite\":5,\"linie\":[[0,0],[9,0]]}");
+        require(street != null && street.width() == 5 && street.line().size() == 2 && street.rings().isEmpty(), "plan street");
+        // Freie Gebiete und Projektflächen gehören nicht zum Plan.
+        require(plan("{\"name\":\"a\",\"ringe\":[[[0,0],[4,0],[4,4]]]}") == null && plan("{\"art\":\"projekt\"}") == null, "not a plan");
     }
 }

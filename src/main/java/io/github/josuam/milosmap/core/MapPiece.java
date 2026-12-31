@@ -126,6 +126,7 @@ public final class MapPiece {
                 terrain[i] = h == Short.MIN_VALUE ? heights[i] : h;
             }
         }
+        if (cut) for (int i = 0; i < heights.length; i++) if (heights[i] < cutY - PillarStore.CUT_DEPTH) heights[i] = cutY - PillarStore.CUT_DEPTH;
         PillarStore.View view = store.pillars.view(layer);
         // Mit den Nachbarn ringsum: Was an der Kante des Stücks liegt, richtet sich nach ihnen (Ackerboden, Wasser).
         int around = blocks + 2;

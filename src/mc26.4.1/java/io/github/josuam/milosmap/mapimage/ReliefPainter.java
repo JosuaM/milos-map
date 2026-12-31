@@ -217,9 +217,10 @@ public final class ReliefPainter {
 
     /**
      * Was gezeichnet wird: {@code x, z} die Stelle in der Bildmitte, {@code pixels} Bildschirmpunkte je Block, {@code turn} die Drehung,
-     * {@code wide}, {@code high} das Bild in Bildschirmpunkten, {@code middleX}, {@code middleY} die Bildmitte darin.
+     * {@code wide}, {@code high} das Bild in Bildschirmpunkten, {@code middleX}, {@code middleY} die Bildmitte darin, {@code steps} wie deutlich
+     * die Höhenstufen sind.
      */
-    public record View(double x, double z, double pixels, double turn, int wide, int high, double middleX, double middleY, float plants) {}
+    public record View(double x, double z, double pixels, double turn, int wide, int high, double middleX, double middleY, float plants, float steps) {}
 
     private record Shown(List<Placed> pieces, View view, float level, float tilt, float dark) {}
 
@@ -270,7 +271,7 @@ public final class ReliefPainter {
         GpuBufferSlice uniforms;
         try {
             double sx = 2 * view.pixels / view.wide, sy = -2 * view.pixels / view.high, cos = Math.cos(view.turn), sin = Math.sin(view.turn);
-            floats(data, 0, cos * sx, sin * sy, -sin * sx, cos * sy, 2 * view.middleX / view.wide - 1, 1 - 2 * view.middleY / view.high, now.level, now.tilt, view.plants, now.dark, 0, 0);
+            floats(data, 0, cos * sx, sin * sy, -sin * sx, cos * sy, 2 * view.middleX / view.wide - 1, 1 - 2 * view.middleY / view.high, now.level, now.tilt, view.plants, now.dark, view.steps, 0);
             for (int i = 0; i < now.pieces.size(); i++) {
                 Placed p = now.pieces.get(i);
                 floats(data, slot * (i + 1), p.x - view.x, p.z - view.z, p.piece.mesh.blocks(), p.piece.px, p.piece.wide, p.piece.high, 0, p.piece.levels - 1);
@@ -286,16 +287,17 @@ public final class ReliefPainter {
         GpuBuffer indices = order.getBuffer(Math.max(1, most) * 6);
         try (RenderPass pass = encoder.createRenderPass(() -> "milos_map relief", RenderPassLayouts.COLOR_DEPTH, colorView, Optional.of(new Vector4f()), depthView,
                 OptionalDouble.of(RenderSystem.DEFAULT_DEPTH_CLEAR_VALUE))) {
-            // Erst alles Feste, dann das Durchscheinende unter Wasser, dann Glas und Wasser darüber: jedes Mal alle Stücke, denn Tiefes rückt
-            // zur Bildmitte und liegt dann auch unter dem Wasser des Nachbarn.
-            for (int part = 0; part < 3; part++) {
+            // Erst alles Feste, dann das Durchscheinende unter Wasser, dann Wasser darüber, zuletzt Glas: jedes Mal alle Stücke, denn Tiefes
+            // rückt zur Bildmitte und liegt dann auch unter dem Wasser des Nachbarn, hohes Glas dagegen über seinen Pflanzen.
+            for (int part = 0; part < 4; part++) {
                 if (part < 2) pass.setPipeline(RenderSystem.getCompiledPipeline(part == 0 ? SOLID : CLEAR, pass.activeSubpass()));
                 pass.setUniform("Kamera", uniforms.slice(0, FRAME));
                 pass.setIndexBuffer(indices, order.type());
                 for (int i = 0; i < now.pieces.size(); i++) {
                     Piece piece = now.pieces.get(i).piece;
                     Mesh mesh = piece.mesh;
-                    int count = part == 0 ? mesh.solid() : part == 1 ? mesh.deep() : mesh.clear(), before = part == 0 ? 0 : part == 1 ? mesh.solid() : mesh.solid() + mesh.deep();
+                    int count = part == 0 ? mesh.solid() : part == 1 ? mesh.deep() : part == 2 ? mesh.clear() : mesh.glass();
+                    int before = part == 0 ? 0 : part == 1 ? mesh.solid() : part == 2 ? mesh.solid() + mesh.deep() : mesh.quads() - mesh.glass();
                     if (count == 0) continue;
                     pass.setUniform("Stueck", uniforms.slice((long) slot * (i + 1), PLACE));
                     pass.setUniform("Bild", piece.imageView, sharp);

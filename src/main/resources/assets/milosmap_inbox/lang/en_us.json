@@ -43,5 +43,6 @@
   "milosmap_inbox.error.nicht_verbunden": "Not connected to the map server.",
   "milosmap_inbox.error.ungueltig": "The server does not accept this.",
   "milosmap_inbox.error.other": "Failed (%s).",
-  "milosmap_inbox.choose": "Choose a message"
+  "milosmap_inbox.choose": "Choose a message",
+  "milosmap_inbox.team.more": "%s more messages: see the inbox."
 }

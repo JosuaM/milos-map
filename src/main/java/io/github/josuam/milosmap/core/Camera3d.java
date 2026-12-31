@@ -61,6 +61,15 @@ public final class Camera3d {
     }
 
     /**
+     * Wie deutlich die Höhenstufen sind (0 bis 1, {@code relief.vsh}): Sie kommen mit dem ersten Räumlichen; aufgeschnitten und im
+     * Nether bleiben sie weg.
+     */
+    public static float steps(String layer, double pixels, double screen) {
+        if (Names.isCut(layer) || Names.dimensionOf(layer).equals("minecraft_the_nether")) return 0;
+        return (float) smooth(pixels / scale(screen) - FLAT_TO);
+    }
+
+    /**
      * Eins durch die Höhe der Kamera; {@code points}: Punkte je Block, {@code half}: halbe Bilddiagonale und {@code high}: Höhe des Bildes in
      * Blöcken, {@code up}, {@code down}: wie weit es im Bild über die Ebene hinauf und unter sie hinab geht.
      */

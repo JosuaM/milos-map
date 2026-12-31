@@ -37,9 +37,6 @@ public final class ShareScreen extends CompatScreen {
     /** Was beim letzten Aufbau galt: ändert es sich, wird neu gebaut. */
     private String built = "";
     private boolean offered, sure, details;
-    /** Kurze Meldung dort, wo sonst die Lage steht: was der letzte Klick bewirkt hat. */
-    private Component told;
-    private long toldUntil;
     private int statusY, explainY;
     private static int nextArea;
 
@@ -57,8 +54,7 @@ public final class ShareScreen extends CompatScreen {
     }
 
     private List<String> statusRows() {
-        boolean fresh = told != null && System.currentTimeMillis() < toldUntil;
-        List<String> rows = wrap((problem != null ? problem : fresh ? told : ShareClient.status()).getString(), boxWidth());
+        List<String> rows = wrap((problem != null ? problem : ShareClient.status()).getString(), boxWidth());
         // Solange es keine Zeile und keinen Vorschlag gibt: warum die Suche nichts fand.
         if (!offered && ShareConfig.line.isBlank() && problem == null && ShareClient.currentServer() != null) {
             rows.addAll(wrap(Component.translatable("milos_map.discover.state", Discovery.whyText()).getString(), boxWidth()));
@@ -141,19 +137,6 @@ public final class ShareScreen extends CompatScreen {
         options.add(option(Component.translatable("milos_map.panel.tempo", Component.translatable("milos_map.panel.tempo." + ShareConfig.tempo)),
                 ShareClient::cycleTempo).tooltip(tip("tempo")));
         options.add(option(state("areas", MapScreen.areaFrames()), () -> Settings.setOption("areas.frames", MapScreen.areaFrames() ? null : "on")).tooltip(tip("areas")));
-        options.add(option(state("live", Settings.view), () -> {
-            boolean on = !Settings.view;
-            MilosMapClient.setView(on, false);
-            tell(Component.translatable(on ? "milos_map.msg.view_on" : "milos_map.msg.view_off"));
-        }).tooltip(tip("live")));
-        options.add(option(state("mini", Settings.mini), () -> MilosMapClient.setMini(!Settings.mini)).tooltip(tip("mini")));
-        if (Minecraft.getInstance().getCurrentServer() != null) {
-            boolean own = MilosMapClient.worldKey().startsWith(io.github.josuam.milosmap.core.Worlds.OTHER);
-            options.add(option(state("own_world", own), () -> {
-                MilosMapClient.chooseWorld(!own);
-                tell(Component.translatable(!own ? "milos_map.msg.world_own" : "milos_map.msg.world_main"));
-            }).tooltip(tip("own_world")));
-        }
         List<Maps.Entry> maps = ShareClient.maps();
         if (maps.size() > 1) {
             String pick = ShareConfig.mapPick;
@@ -230,11 +213,6 @@ public final class ShareScreen extends CompatScreen {
 
     private static Component primary(Component words) {
         return Component.literal("▶ ").append(words).withStyle(ChatFormatting.GREEN);
-    }
-
-    private void tell(Component words) {
-        told = words;
-        toldUntil = System.currentTimeMillis() + 4000;
     }
 
     /** The switch (public for the game test). */

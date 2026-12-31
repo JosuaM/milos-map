@@ -78,9 +78,11 @@ final class PieceImages {
         boolean lit = Settings.lightingOn();
         long now = System.nanoTime();
         ImageAge.wake(store, key, e, now);
-        boolean outdated = !e.loading && !e.empty && now - e.computedAt > REDRAW_PAUSE && ImageAge.outOfDate(store, key, e)
+        boolean fresh = !warm && !e.loading && !e.empty && Fresh.since(key, e.computedAt);
+        boolean outdated = !e.loading && !e.empty && now - e.computedAt > Fresh.pause(fresh, e.took, REDRAW_PAUSE) && ImageAge.outOfDate(store, key, e)
                 || e.there() && (e.look != look || e.cut != ImageAge.cut(dimension) || e.unsure >= 0 && e.unsure != skins);
         if (e.loading || !(e.stale || !e.empty && (!e.there() || outdated))) return;
+        e.fresh = fresh;
         e.loading = true;
         e.stale = false;
         e.look = look;
@@ -114,6 +116,7 @@ final class PieceImages {
                     return;
                 }
                 String layer = Names.fixed(dimension); // der Regler darf beim Zeichnen weiterwandern
+                long from = System.nanoTime();
                 if (key.raised()) {
                     MapPiece.Raised image = holder.piece.raised(layer, bx * side, bz * side, side, px, shadow, shadowLength, lit, gone);
                     if (image == null) {
@@ -121,6 +124,7 @@ final class PieceImages {
                         return;
                     }
                     ReliefPainter.Packed packed = ReliefPainter.pack(image, px);
+                    e.took = System.nanoTime() - from;
                     boolean unsure = image.unsure();
                     image.done();
                     (warm ? UPLOADS_WARM : UPLOADS).add(new Delivery(packed, () -> {
@@ -139,6 +143,7 @@ final class PieceImages {
                     cancelCompute(mc, e);
                     return;
                 }
+                e.took = System.nanoTime() - from;
                 (warm ? UPLOADS_WARM : UPLOADS).add(() -> {
                     try {
                         upload(mc, key, e, flat, side * px, state, gen, warm);
@@ -153,7 +158,7 @@ final class PieceImages {
             }
         };
         if (!warm) {
-            ImageThreads.queue(e.there() ? ImageThreads.REFRESH : ImageThreads.DRAW, draw);
+            ImageThreads.queue(e.there() && !e.fresh ? ImageThreads.REFRESH : ImageThreads.DRAW, draw);
             return;
         }
         e.queued = true;
