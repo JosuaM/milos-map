@@ -921,22 +921,36 @@ public class MilosMapClientTest implements FabricClientGameTest {
 
     /** Dragging the height slider in the Nether must not leave a map layer behind for every height it passes. */
     private static void checkHeightSlider(ClientGameTestContext ctx, java.util.List<String> problems) {
-        ctx.setScreen(() -> new MapScreen("settings"));
+        ctx.setScreen(MapScreen::new);
+        ctx.runOnClient(mc -> ((MapScreen) mc.gui.screen()).open(""));
         ctx.waitTicks(5);
-        for (int y : new int[] {65, 60, 55, 50}) {
-            ctx.runOnClient(mc -> {
-                // The position on the slider as it is hit: its track starts 6 points inside the 206 points of the element.
-                if (!((MapScreen) mc.gui.screen()).press("nether_y", ((y - 5) / 122.0 * 194 + 6) / 206)) throw new AssertionError("No height slider");
-            });
-            ctx.waitTicks(25);
+        var size = ctx.computeOnClient(mc -> new int[]{mc.getWindow().getGuiScaledWidth(), mc.getWindow().getGuiScaledHeight()});
+        double scale = ctx.computeOnClient(mc -> mc.getWindow().getGuiScale());
+        int track = Math.max(120, Math.min(220, size[1] - 96));
+        double left = Math.max(76, size[0] / 2.0);
+        ctx.getInput().setCursorPos(16 * scale, 38 * scale);
+        ctx.waitTicks(2);
+        ctx.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
+        ctx.waitTicks(3);
+        for (int y : new int[]{65, 60, 55, 50}) {
+            double at = (size[1] - track) / 2 + 20 + (127 - y) * (track - 26) / 122.0;
+            ctx.getInput().setCursorPos(left * scale, at * scale);
+            ctx.waitTicks(3);
+            if (y == 65) ctx.getInput().holdMouse(InputConstants.MOUSE_BUTTON_LEFT);
+            ctx.waitTicks(6);
         }
+        ctx.getInput().releaseMouse(InputConstants.MOUSE_BUTTON_LEFT);
+        ctx.waitTicks(15);
+        var dimension = ctx.computeOnClient(mc -> MilosMapClient.viewedLayer());
+        var names = ctx.computeOnClient(mc -> MilosMapClient.store().layers());
+        for (int y : new int[]{65, 60, 55}) {
+            if (names.contains("minecraft_the_nether_y" + y)) problems.add("Height slider left a layer behind: y" + y + " in " + names);
+        }
+        Integer shown = io.github.josuam.milosmap.core.Names.isCut(dimension) ? Integer.valueOf(io.github.josuam.milosmap.core.MapStore.cutY())
+                : io.github.josuam.milosmap.core.Names.belowY(dimension);
+        if (!Integer.valueOf(50).equals(shown)) problems.add("Height slider did not keep the chosen height: " + shown);
+        ctx.takeScreenshot("map-height-slider");
         ctx.setScreen(() -> null);
-        ctx.waitTicks(40);
-        var layers = ctx.computeOnClient(mc -> MilosMapClient.store().layers());
-        for (int y : new int[] {65, 60, 55}) {
-            if (layers.contains("minecraft_the_nether_y" + y)) problems.add("Height slider left a layer behind: y" + y + " in " + layers);
-        }
-        if (Settings.netherY != 50) problems.add("Height slider did not keep the chosen height: " + Settings.netherY);
         Settings.netherY = 70;
         Settings.save();
         ctx.waitTicks(10);
