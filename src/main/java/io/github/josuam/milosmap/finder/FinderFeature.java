@@ -149,8 +149,6 @@ public final class FinderFeature implements Feature, BlockWatcher {
             }
             loading = null;
         }
-        MapSearch.finderMode = mc.gui.screen() instanceof MapScreen && FinderWindow.open()
-                && !ServerRules.blocked(ServerRules.Block.MAP);
         if (store != null && mc.level != null && mc.player != null) {
             if (ticks % SCAN_TICKS == 0) {
                 look(mc.level);

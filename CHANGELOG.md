@@ -1,5 +1,13 @@
 # Änderungen
 
+## 0.69.2
+**Fehlerbehebung**
+
+- Der Höhenregler sitzt am linken Rand. Oberfläche und Koordinaten werden gemeinsam angezeigt.
+- Materialmarken sind optional und standardmäßig aus. Wasser- und Grundgesteinsmarken entfallen.
+- Der Finder-Knopf bleibt beim Einschalten grau. Das Suchfeld behält seinen eigenen Fokus und Rahmen.
+- Webseiten-Gebiete zeigen ihre Grenze und blinken beim Klick auf den Namen vollständig auf.
+
 ## 0.69.1
 **Fehlerbehebung**
 

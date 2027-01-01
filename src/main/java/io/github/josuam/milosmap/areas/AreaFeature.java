@@ -271,8 +271,8 @@ public final class AreaFeature implements Feature {
     @Override
     public boolean clicked(MapView view, double x, double y) {
         look(view);
-        if (planning()) return input.click(view, tool, x, y);
-        return !hidden() && AreaPainter.clickLabel(x, y);
+        if (!hidden() && AreaPainter.clickLabel(x, y)) return true;
+        return planning() && input.click(view, tool, x, y);
     }
 
     static void say(Component problem) {

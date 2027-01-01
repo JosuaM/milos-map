@@ -259,7 +259,7 @@ final class LayerBar {
 
     private int track() { return Math.max(TRACK_MIN, Math.min(TRACK_MAX, screen.height - 96)); }
 
-    private int trackX() { return 28; }
+    private int trackX() { return 0; }
 
     private int headX() { return trackX() + BUTTON + 2; }
 
@@ -270,7 +270,7 @@ final class LayerBar {
     private void keep() { showUntil = System.currentTimeMillis() + SHOW_MS; }
 
     private boolean byTrack(double x, double y) {
-        return inside(x, y, trackX() - 60, trackTop() - 8, 118, track() + 16);
+        return inside(x, y, 0, trackTop() - 8, 118, track() + 16);
     }
 
     private void drawHeight(GuiGraphicsExtractor g, int mx, int my) {
@@ -293,12 +293,12 @@ final class LayerBar {
         marks.draw(g, screen, mx, my);
         String surface = text("milos_map.screen.surface");
         int sw = screen.font().width(surface) + 8;
-        GuiStyle.panel(g, x, trackTop - 16, sw, 14);
-        g.text(screen.font(), surface, x + 4, trackTop - 13, y == null ? BLUE : GuiStyle.WHITE);
+        GuiStyle.panel(g, x + BUTTON + 2, trackTop + 1, sw, 14);
+        g.text(screen.font(), surface, x + BUTTON + 6, trackTop + 4, y == null ? BLUE : GuiStyle.WHITE);
         // Schmaler als der Knopf darunter: nur ein dünner Streifen mit feinem Rand.
-        g.fill(x + 4, trackTop, x + BUTTON - 4, trackTop + track(), 0x90101010);
-        g.outline(x + 4, trackTop, BUTTON - 8, track(), 0x60505050);
-        int mid = x + BUTTON / 2;
+        g.fill(x, trackTop, x + 12, trackTop + track(), 0x90101010);
+        g.outline(x, trackTop, 12, track(), 0x60505050);
+        int mid = x + 6;
         g.fill(mid - 1, trackTop + 8, mid + 1, trackTop + track() - 6, 0xFF505050);
         // Ganz oben die Oberfläche, darunter die Höhen von oben nach unten.
         int knob = y == null ? trackTop + 8 : knobAt(y, range);
@@ -422,7 +422,7 @@ final class LayerBar {
         if (!open()) return false;
         int sw = screen.font().width(text("milos_map.screen.surface")) + 8;
         Integer mark = marks.at(x, y);
-        if (mark != null || inside(x, y, trackX(), trackTop() - 16, sw, 14)) {
+        if (mark != null || inside(x, y, trackX() + BUTTON + 2, trackTop() + 1, sw, 14)) {
             GuiStyle.clickSound();
             Settings.followHeight(false);
             applyHeight(mark);

@@ -99,7 +99,7 @@ final class FinderWindow {
     }
 
     private static boolean onKnob(MapScreen screen, double x, double y) {
-        return inside(x, y, X, screen.height() - 6 - KNOB, open() ? MapSearch.LEFT - X : KNOB, KNOB);
+        return inside(x, y, X, screen.height() - 6 - KNOB, KNOB, KNOB);
     }
 
     static boolean over(MapScreen screen, double x, double y) {
@@ -116,15 +116,13 @@ final class FinderWindow {
         Font font = screen.font();
         EditBox field = screen.search().field();
         if (open) {
-            MapSearch.finderMode = true;
             if (focus) {
                 focus = false;
                 screen.focusSearch();
             }
-            if (field != null) field.setHint(Component.translatable(T + "hint"));
             FinderShare.news = false;
         }
-        drawKnob(g, screen, mx, my, open, field != null && field.isFocused());
+        drawKnob(g, screen, mx, my, open);
         if (!open) return;
         Layout layout = layout(screen);
         boolean within = inside(mx, my, X, layout.top(), WIDE, layout.height());
@@ -168,23 +166,15 @@ final class FinderWindow {
         if (peek != null) drawContents(g, screen, peek.find(), peekTop);
     }
 
-    private static void drawKnob(GuiGraphicsExtractor g, MapScreen screen, int mx, int my, boolean open, boolean focused) {
+    private static void drawKnob(GuiGraphicsExtractor g, MapScreen screen, int mx, int my, boolean open) {
         int y = screen.height() - 6 - KNOB;
         boolean over = onKnob(screen, mx, my);
-        if (open) {
-            // Knopf und Suchfeld bilden eine graue Fläche.
-            g.fill(X, y, MapSearch.LEFT + 1, y + KNOB, 0xF4181818);
-            int rim = focused || over ? 0xFFA0A0A0 : 0x80808080;
-            g.fill(X, y, MapSearch.LEFT + 1, y + 1, rim);
-            g.fill(X, y + KNOB - 1, MapSearch.LEFT + 1, y + KNOB, rim);
-            g.fill(X, y + 1, X + 1, y + KNOB - 1, rim);
-        } else if (over) {
+        if (open || over) {
             GuiStyle.button(g, X, y, KNOB, KNOB, true, true);
         } else {
             g.fill(X, y, X + KNOB, y + KNOB, 0x60101010);
         }
         g.item(FinderIcons.shulker(), X + 2, y + 2);
-        g.fill(X + 15, y + 14, X + 19, y + 18, open ? 0xFF40D060 : 0xFF707070);
         if (FinderShare.news && !open) g.fill(X + 14, y + 2, X + 18, y + 6, GOLD);
         if (over && !open) hint(g, screen, T + "title", mx, my);
     }
@@ -385,17 +375,7 @@ final class FinderWindow {
         boolean open = !open();
         GuiStyle.clickSound();
         FinderFeature.show(open);
-        // Finder und Spielersuche teilen sich das Feld, nicht den Text.
-        // Der eingegebene Suchtext bleibt beim Umschalten erhalten.
-        MapSearch.finderMode = open;
         page = 0;
-        if (open) {
-            screen.focusSearch();
-        } else {
-            screen.setFocused(null);
-            FinderFeature.chosen = null;
-            EditBox field = screen.search().field();
-            if (field != null) field.setHint(Component.translatable("milosmap_admin.search.hint"));
-        }
+        if (!open) FinderFeature.chosen = null;
     }
 }

@@ -335,8 +335,8 @@ public final class MapSearch {
     public void drawBox(GuiGraphicsExtractor g, int mx, int my) {
         if (box == null || !shown) return;
         int top = edge() - BOX;
-        boolean active = box.isFocused() || mx >= LEFT && mx < LEFT + WIDTH && my >= top && my < top + BOX;
-        GuiStyle.inset(g, LEFT, top, WIDTH, BOX, active, finderMode || box.isFocused());
+        g.fill(LEFT, top, LEFT + WIDTH, top + BOX, box.isFocused() ? 0xFF101010 : 0x60101010);
+        g.outline(LEFT, top, WIDTH, BOX, 0x80808080);
         Icons.draw(g, "search", LEFT + 4, top + 4);
     }
 

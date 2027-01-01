@@ -124,7 +124,7 @@ final class MinimapScene {
         ctx.takeScreenshot("raum-4-regler");
         int track = Math.max(120, Math.min(220, height - 96));
         int knob = (height - track) / 2 + 20 + (319 - Math.max(-64, Math.min(319, eye))) * (track - 26) / 383;
-        click(ctx, (Math.max(66, width / 2 - 10) + 27) * scale, knob * scale);
+        click(ctx, 27 * scale, knob * scale);
         ctx.waitTicks(3);
         if (!ctx.computeOnClient(mc -> Settings.followHeight())) throw new AssertionError("Der Kopf neben dem Regler rastet nicht ein");
         ctx.waitTicks(100);

@@ -66,11 +66,16 @@ final class AreaPainter {
         int stroke = width;
         // Standardmäßig nur der Rand: Große Gebiete legten sich sonst wie ein Kasten über die Karte.
         boolean filled = !Area.fromWeb(area.object()) && AreaFeature.filled();
-        if (filled || flash) AreaFeature.fill(quads, view, rings, look.fill());
+        // Webseiten-Gebiete bleiben transparent. Beim Anklicken leuchtet das ganze Gebiet kurz auf.
+        if (filled || flash) AreaFeature.fill(quads, view, rings, flash ? (0x70000000 | (look.border() & 0xFFFFFF)) : look.fill());
         if (filled && look.hatched()) {
             // Am Kartenursprung verankert: So wandert die Schraffur beim Schieben mit dem Gebiet.
             AreaRules.hatch(rings, HATCH, view.screenX(0) + view.screenZ(0), view.width(), view.height(),
                     (ax, ay, bx, by) -> quads.line(ax, ay, bx, by, 2, look.hatch()));
+        }
+        if (Area.fromWeb(area.object())) {
+            for (List<double[]> ring : rings) AreaFeature.outline(quads, view, ring, true, flash ? 3 : 2, look.border());
+            return;
         }
         boolean dotted = look.line().equals("gepunktet");
         for (List<double[]> ring : rings) {

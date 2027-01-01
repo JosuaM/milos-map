@@ -115,7 +115,7 @@ public final class SettingsPanel extends PanelTab {
                 () -> Settings.setOption("biome_borders", BiomeLayer.borders() ? null : "on"), true);
         panel.gap(ROW + GAP);
         panel.halfToggle("spawn_light", "milos_map.panel.spawn_light", Settings::spawnLight, () -> Settings.spawnLight(!Settings.spawnLight()), false);
-        panel.halfToggle("height_ores", T + "ores", SettingsPanel::ores, () -> Settings.setOption("height.ores", ores() ? "false" : null), true);
+        panel.halfToggle("height_ores", T + "ores", SettingsPanel::ores, () -> Settings.setOption("height.ores", ores() ? null : "true"), true);
         panel.gap(ROW + GAP);
         panel.halfToggle("age", "milos_map.panel.age", () -> Settings.ageView, () -> { Settings.ageView = !Settings.ageView; Settings.save(); }, false);
         panel.halfToggle("seen", "milos_map.panel.seen", Settings::seenShown,
@@ -124,7 +124,7 @@ public final class SettingsPanel extends PanelTab {
         features(panel, "map");
     }
 
-    private static boolean ores() { return Boolean.parseBoolean(Settings.option("height.ores", "true")); }
+    private static boolean ores() { return Boolean.parseBoolean(Settings.option("height.ores", "false")); }
 
     private static void minimap(SidePanel panel) {
         panel.toggle("minimap_on", T + "minimap", MinimapSettings::on, () -> MinimapSettings.on(!MinimapSettings.on()));

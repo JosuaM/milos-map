@@ -169,6 +169,8 @@ final class MapInfoBar {
         if (mc.player != null && (mx <= 0 && my <= 0 || !onMap)) words = "X " + blockX + "  Y " + mc.player.getBlockY() + "  Z " + blockZ;
         ChunkTimes times = MilosMapClient.times();
         String viewed = MilosMapClient.viewedLayer();
+        if (!Names.isCut(viewed) && !Names.isCave(viewed) && Names.belowY(viewed) == null)
+            words = text("milos_map.screen.surface") + " · " + words;
         if (onMap && times != null && (Settings.seenShown() || Settings.ageView)) {
             // When you saw it is known for your own layer only, never for "with the shared map on top".
             int[] tile = overlays.loadedTimes(times, viewed, Math.floorDiv(blockX, Region.SIZE), Math.floorDiv(blockZ, Region.SIZE));

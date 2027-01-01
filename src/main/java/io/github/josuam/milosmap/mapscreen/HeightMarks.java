@@ -18,14 +18,12 @@ final class HeightMarks {
     private record Placed(Mark mark, int x, int y) {}
 
     private static final List<Mark> OVERWORLD = List.of(
-            new Mark(Items.GRASS_BLOCK, 64, false), new Mark(Items.WATER_BUCKET, 63, false),
-            new Mark(Items.DEEPSLATE, 0, false), new Mark(Items.BEDROCK, -60, false),
+            new Mark(Items.DEEPSLATE, 0, false),
             new Mark(Items.EMERALD, 232, true), new Mark(Items.COAL, 96, true), new Mark(Items.RAW_COPPER, 48, true),
             new Mark(Items.RAW_IRON, 16, true), new Mark(Items.LAPIS_LAZULI, 0, true), new Mark(Items.RAW_GOLD, -16, true),
             new Mark(Items.DIAMOND, -59, true), new Mark(Items.REDSTONE, -59, true));
     private static final List<Mark> NETHER = List.of(
-            new Mark(Items.BEDROCK, 127, false), new Mark(Items.LAVA_BUCKET, 32, false),
-            new Mark(Items.ANCIENT_DEBRIS, 16, true), new Mark(Items.BEDROCK, 5, false));
+            new Mark(Items.LAVA_BUCKET, 32, false), new Mark(Items.ANCIENT_DEBRIS, 16, true));
 
     private final List<Placed> marks = new ArrayList<>();
     private int track;
@@ -33,14 +31,14 @@ final class HeightMarks {
     void layout(String dimension, int x, IntUnaryOperator at) {
         marks.clear();
         track = x;
-        boolean ores = Boolean.parseBoolean(Settings.option("height.ores", "true"));
+        boolean ores = Boolean.parseBoolean(Settings.option("height.ores", "false"));
         List<Mark> choices = switch (dimension) {
             case "minecraft_overworld" -> OVERWORLD;
             case "minecraft_the_nether" -> NETHER;
             default -> List.of();
         };
         for (Mark mark : choices) {
-            if (mark.ore && !ores) continue;
+            if (!ores) continue;
             int y = at.applyAsInt(mark.height), left = x + 48;
             while (taken(left, y)) left += 11;
             marks.add(new Placed(mark, left, y));
