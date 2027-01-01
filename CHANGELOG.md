@@ -1,5 +1,26 @@
 # Änderungen
 
+## 0.68.0
+**Großes Update**
+
+- Setup lädt einmal die ganze Karte samt Höhlen
+- Danach nur noch Änderungen
+- Oben links: wie viele Chunks schon da sind
+
+### Ausführlich
+#### Setup
+- Beim ersten Verbinden lädt die Mod als Mitglied einmal die ganze gemeinsame Karte herunter und speichert sie, nicht mehr nur das, was du gerade ansiehst
+- Höhlen und Räume werden mit heruntergeladen
+- Auch weit herausgezoomt ist alles Erkundete sofort zu sehen, ohne vorher nah heranzugehen
+- Das Setup läuft auch bei geschlossener Karte
+- Oben links steht, wie viele Chunks schon da sind, danach der Fortschritt für Höhlen und Zeichnen, am Ende „Setup fertig“
+- Die Chunk-Zahl zählt ganze Kartenstücke zu je 256 Chunks, auch nur teilweise gefüllte
+- Nach dem ersten Mal werden nur noch Änderungen geladen, ohne Anzeige
+- Beim ersten Start heißt die Welterkennung jetzt „Setup: Welt wird erkannt“
+- Wer nicht Mitglied ist, lädt wie bisher nur, was er ansieht
+#### Kartenserver
+- Bis zu 48 Kartenstücke kommen in einem Aufruf, damit das Setup schnell ist und wenig Anfragen braucht
+
 ## 0.67.1
 **Fehlerbehebung**
 
