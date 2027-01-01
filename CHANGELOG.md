@@ -1,5 +1,37 @@
 # Änderungen
 
+## 0.67.1
+**Fehlerbehebung**
+
+- Höhenregler: feste Skala, dein Kopf zeigt deine Höhe
+- Der Item-Finder öffnet sich wieder per Klick
+- Meldungen oben links: eine kurze Zeile
+- Bereiche nur noch als Rand (Füllung einstellbar)
+- Schmaleres Suchfeld
+
+### Ausführlich
+#### Höhenregler
+- Die Skala der Oberwelt reicht fest von Y -60 bis 319; Verschieben und Zoomen ändern sie nicht mehr
+- Strich und Kopf zeigen die Höhe, auf der du stehst, und springen nicht mehr mit der Decke des Raums
+- Die Y-Zahl steht direkt am Regler und weicht nur dem Kopf aus
+- Der Regler ist auf größeren Bildschirmen länger
+- Der Hinweis „Schwarz: noch nie gesehen“ unten ist entfallen
+#### Item-Finder
+- Der Knopf und die Zeilen im Fenster reagieren wieder auf die linke Maustaste
+- Auch die Foto-Karte reagiert wieder auf Klicks
+#### Meldungen
+- Oben links steht immer nur eine Zeile, ohne Umbruch
+- Xaero-Import: nur Schritt und Prozent, ohne Restzeit; auch beim Bild entfällt die Restzeit
+- Viele Meldungen sind kürzer und verschwinden schneller
+#### Karte
+- Bereiche und Gebiete sind nur als Rand gezeichnet; „Bereiche ausfüllen“ schaltet Füllung und Schraffur wieder ein
+- Das Suchfeld ist weniger als halb so breit, die Trefferliste bleibt breit
+- Im Höhenschnitt stehen nur die Fotos und Wegpunkte dieser Höhe, an der Oberfläche alle
+- Gedrehte Varianten eines Blocks haben an den Seiten wieder die Biomfarbe (graues Laub)
+- Das flache Bild der Pflanzen von oben verschwindet beim Heranzoomen früher
+#### Minimap
+- Die Höhenpfeile an Kreaturen sind von Haus aus aus
+
 ## 0.67.0
 **Großes Update**
 

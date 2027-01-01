@@ -26,6 +26,7 @@ import io.github.josuam.milosmap.mapscreen.SidePanel;
 import io.github.josuam.milosmap.feature.Feature;
 import io.github.josuam.milosmap.feature.MapMenu;
 import io.github.josuam.milosmap.feature.MapPoint;
+import io.github.josuam.milosmap.feature.Heights;
 import io.github.josuam.milosmap.feature.MapView;
 import io.github.josuam.milosmap.share.Members;
 import java.io.IOException;
@@ -444,7 +445,12 @@ public final class Waypoints implements Feature {
 
     /** Der Punkt, dessen Marker an dieser Stelle des Schirms liegt. */
     private static Spot at(MapView view, double x, double y) {
-        return shown() ? at(view, spots(Points.dimensionOf(view.layer())), x, y) : null;
+        return shown() ? at(view, here(view), x, y) : null;
+    }
+
+    /** Die Punkte, die in diese Ansicht gehören: im Schnitt nur die auf der gezeigten Höhe. */
+    private static List<Spot> here(MapView view) {
+        return spots(Points.dimensionOf(view.layer())).stream().filter(spot -> Heights.visible(view.layer(), spot.y())).toList();
     }
 
     private static Spot at(MapView view, List<Spot> spots, double x, double y) {
@@ -469,7 +475,7 @@ public final class Waypoints implements Feature {
     @Override
     public void draw(GuiGraphicsExtractor g, MapView view, int mouseX, int mouseY) {
         if (!shown()) return;
-        List<Spot> spots = spots(Points.dimensionOf(view.layer()));
+        List<Spot> spots = here(view);
         Spot hovered = at(view, spots, mouseX, mouseY), top = null;
         for (Spot spot : spots) {
             double[] at = view.place(spot.x() + 0.5, spot.z() + 0.5);

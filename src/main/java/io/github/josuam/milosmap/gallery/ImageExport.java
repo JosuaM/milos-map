@@ -11,7 +11,6 @@ import static io.github.josuam.milosmap.MilosMapClient.lastExport;
 import static io.github.josuam.milosmap.MilosMapClient.renderCancelled;
 import io.github.josuam.milosmap.MilosMapClient;
 import io.github.josuam.milosmap.Settings;
-import io.github.josuam.milosmap.capture.XaeroStatus;
 import io.github.josuam.milosmap.capture.XaeroTables;
 import io.github.josuam.milosmap.sharedmap.SharedMap;
 import io.github.josuam.milosmap.core.ImageRenderer;
@@ -26,16 +25,6 @@ import net.minecraft.network.chat.Component;
 public final class ImageExport {
     private ImageExport() {}
 
-    /** Seconds the running job still needs, or -1 while that cannot be told yet. */
-    static long remainingSeconds() {
-        double done = renderProgress;
-        long passed = System.currentTimeMillis() - renderStarted;
-        if (!rendering || done < 0.02 || passed < 1500) return -1;
-        return Math.max(1, Math.round(passed * (1 - done) / done / 1000));
-    }
-
-    static String duration(long seconds) { return XaeroStatus.duration(seconds); }
-
     /** Ob gerade ein Bild entsteht: Nur dann steht hier dessen Zeile, sonst die Meldung, die der laufende Auftrag selbst setzt. */
     private static volatile boolean picture;
 
@@ -43,7 +32,7 @@ public final class ImageExport {
     private static long statusFade;
     private static Component statusSeen = Component.empty();
 
-    /** "Rendering: 40 % · about 2 min left" or the result of the last job. */
+    /** "Rendering: 40 %" or the result of the last job. */
     public static Component renderLine() {
         if (!rendering || !picture) {
             // Ein laufender Xaero-Import nennt sich, seinen Schritt und die Restzeit selbst.
@@ -56,10 +45,7 @@ public final class ImageExport {
             return System.currentTimeMillis() > statusFade ? Component.empty() : renderStatus;
         }
         statusSeen = Component.empty();
-        long left = remainingSeconds();
-        int percent = (int) (renderProgress * 100);
-        return left < 0 ? Component.translatable("milos_map.status.rendering", percent)
-                : Component.translatable("milos_map.status.rendering_eta", percent, duration(left));
+        return Component.translatable("milos_map.status.rendering", (int) (renderProgress * 100));
     }
 
     private static Component describe(ImageRenderer.Problem problem) {

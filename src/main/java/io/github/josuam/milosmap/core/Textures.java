@@ -386,8 +386,16 @@ public final class Textures {
     private Side shown(String picture, int paletteId, int s, boolean top) {
         int[] argb = other(picture, paletteId, s);
         float[] tinted = new float[argb.length];
-        for (int i = 0; i < argb.length; i++) tinted[i] = top ? 1 : Math.max(0, Math.min(1, (255 - (argb[i] >>> 24)) / (float) (255 - TopView.TINTED)));
+        // Ohne eigenes Seitenbild ist die Seite wie oben ganz gefärbt (Laub): Das Bild trägt dann keine Markierung und bliebe grau.
+        boolean whole = top || !sided(paletteId);
+        for (int i = 0; i < argb.length; i++) tinted[i] = whole ? 1 : Math.max(0, Math.min(1, (255 - (argb[i] >>> 24)) / (float) (255 - TopView.TINTED)));
         return new Side(argb, tinted, false);
+    }
+
+    private boolean sided(int paletteId) {
+        Palette.Entry entry = store.palette.get(paletteId);
+        try { return entry != null && Hidden.instead(entry.blockName()) == null && raw(SIDE + entry.texture()) != null; }
+        catch (IOException e) { return false; }
     }
 
     /** Nach einer neu gespeicherten Seitenansicht: beim nächsten Bild wird sie gelesen. */

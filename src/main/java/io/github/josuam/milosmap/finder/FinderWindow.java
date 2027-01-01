@@ -1,5 +1,6 @@
 package io.github.josuam.milosmap.finder;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import static io.github.josuam.milosmap.finder.FinderIcons.slot;
 
 import io.github.josuam.milosmap.Settings;
@@ -299,7 +300,7 @@ final class FinderWindow {
     // ----- Klicken --------------------------------------------------------------------------------------------------------
 
     static boolean press(MapScreen screen, MouseButtonEvent e) {
-        boolean left = e.button() == 0;
+        boolean left = e.button() == InputConstants.MOUSE_BUTTON_LEFT;
         if (onKnob(screen, e.x(), e.y())) {
             if (left) toggle(screen);
             return true;

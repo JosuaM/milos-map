@@ -83,8 +83,7 @@ final class MapInfoBar {
             if ("milos_map.shared.limit".equals(problem)) return text(problem);
         }
         int loading = terrain.loadingShown();
-        if (loading > 0) return Component.translatable("milos_map.screen.loading", loading).getString();
-        return Names.isCut(viewed) ? text("milos_map.screen.cut_hint") : "";
+        return loading > 0 ? Component.translatable("milos_map.screen.loading", loading).getString() : "";
     }
 
     /** {@code right}: Bis hierher reicht die untere Reihe der Ecke. */

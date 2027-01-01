@@ -37,9 +37,9 @@ import net.minecraft.network.chat.Component;
  * zu NameMC.
  */
 public final class MapSearch {
-    /** Das Eingabefeld (so breit wie die Liste), sein Kasten und die Trefferliste. */
+    /** Das Eingabefeld (schmal, damit die Karte frei bleibt), sein Kasten und die breitere Trefferliste. */
     // Links neben dem Feld steht der Knopf des Item-Finders (6 bis 26).
-    public static final int LEFT = 30, BOTTOM = 6, LIST = 230, WIDTH = LIST, BOX = 20;
+    public static final int LEFT = 30, BOTTOM = 6, LIST = 230, WIDTH = 100, BOX = 20;
     /** Darüber steht die Ebenenwahl. */
     private static final int TOP = 30;
     private static final int ROW = 20, PLAYERS = 6, PLACES = 6, BIOMES = 4, MINE = 4;

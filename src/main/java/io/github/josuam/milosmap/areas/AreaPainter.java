@@ -45,8 +45,10 @@ final class AreaPainter {
     static void paint(Quads quads, MapView view, Area area, List<List<double[]>> rings, boolean chosen) {
         long left = flashEnd - System.currentTimeMillis();
         AreaRules.Look look = look(area, chosen || left > 0 && flashed.equals(area.id()) && left / 400 % 2 == 1);
-        AreaFeature.fill(quads, view, rings, look.fill());
-        if (look.hatched()) {
+        // Standardmäßig nur der Rand: Große Gebiete legten sich sonst wie ein Kasten über die Karte.
+        boolean filled = AreaFeature.filled();
+        if (filled) AreaFeature.fill(quads, view, rings, look.fill());
+        if (filled && look.hatched()) {
             // Am Kartenursprung verankert: So wandert die Schraffur beim Schieben mit dem Gebiet.
             AreaRules.hatch(rings, HATCH, view.screenX(0) + view.screenZ(0), view.width(), view.height(),
                     (ax, ay, bx, by) -> quads.line(ax, ay, bx, by, 2, look.hatch()));

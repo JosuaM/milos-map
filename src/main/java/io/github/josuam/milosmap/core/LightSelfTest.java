@@ -156,7 +156,7 @@ final class LightSelfTest {
         Relief3d.mesh(heights, kind, n, (x, z, part, depth) -> { seen[part.ordinal()]++; return 0; });
         require(seen[Relief3d.Part.FLOOR.ordinal()] == 25 && seen[Relief3d.Part.TRUNK.ordinal()] == 4 * 5, "floor and one trunk under a tree");
         require(!Camera3d.shown(6, 1080) && Camera3d.shown(6.1, 1080) && !Camera3d.shown(12, 2160) && Camera3d.tilt(6, 100, 100, 0, 0) == 0 && Camera3d.tilt(9, 100, 100, 0, 0) > 0
-                && Camera3d.tilt(20, 60, 60, 80, 0) < Camera3d.tilt(20, 60, 60, 0, 0) && Camera3d.plants(12, 1080) == 1 && Camera3d.plants(24, 1080) == 0, "camera by zoom and height");
+                && Camera3d.tilt(20, 60, 60, 80, 0) < Camera3d.tilt(20, 60, 60, 0, 0) && Camera3d.plants(7, 1080) == 1 && Camera3d.plants(14, 1080) == 0, "camera by zoom and height");
         // Die Bildmitte liegt weit im Osten: Das Dach rückt nach Westen über den Boden daneben, der Boden bleibt an seinem Platz.
         Camera3d camera = new Camera3d();
         camera.fields(java.util.List.of(new Camera3d.Field(0, 0, house), new Camera3d.Field(n, 0, Relief3d.mesh(flat(wide), new byte[wide * wide], n, (x, z, part, depth) -> 0))));

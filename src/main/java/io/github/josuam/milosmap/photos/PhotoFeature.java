@@ -24,6 +24,7 @@ import io.github.josuam.milosmap.core.MapStore;
 import io.github.josuam.milosmap.feature.Feature;
 import io.github.josuam.milosmap.feature.MapMenu;
 import io.github.josuam.milosmap.feature.MapPoint;
+import io.github.josuam.milosmap.feature.Heights;
 import io.github.josuam.milosmap.feature.MapView;
 import io.github.josuam.milosmap.feature.Requests;
 import io.github.josuam.milosmap.feature.TeamMessage;
@@ -334,7 +335,7 @@ public final class PhotoFeature implements Feature {
     // ----- Karte -------------------------------------------------------------------------------------------------------------
 
     /** Ein Fotomarker: ein eigenes Foto ({@code own}) oder eines vom Kartenserver ({@code object}). */
-    private record Mark(int x, int z, int yaw, String picture, PhotoStore.Photo own, JsonObject object) {}
+    private record Mark(int x, Integer y, int z, int yaw, String picture, PhotoStore.Photo own, JsonObject object) {}
 
     private static String string(JsonObject object, String key) {
         return object.has(key) && object.get(key).isJsonPrimitive() ? object.get(key).getAsString() : "";
@@ -346,7 +347,7 @@ public final class PhotoFeature implements Feature {
             JsonObject data = object.getAsJsonObject("daten"), at = object.getAsJsonObject("ort");
             String blob = string(data, "blob");
             if (!blob.matches("[a-z0-9_-]{1,60}")) return null;
-            return new Mark(at.get("x").getAsInt(), at.get("z").getAsInt(), data.get("richtung").getAsInt(), blob, null, object);
+            return new Mark(at.get("x").getAsInt(), at.has("y") ? at.get("y").getAsInt() : null, at.get("z").getAsInt(), data.get("richtung").getAsInt(), blob, null, object);
         } catch (RuntimeException e) {
             return null;
         }
@@ -372,8 +373,9 @@ public final class PhotoFeature implements Feature {
             // Am Marker hängende stehen dort; geteilte, die der Server zeigt, nicht doppelt.
             if (!p.dimension().equals(dimension) || markers.contains(p.marker() == null ? "" : p.marker()) || onServer.contains(p.remote())) continue;
             // Zurückgenommene und noch nie geteilte; vom Server gelöschte bleiben dir ebenfalls.
-            marks.add(new Mark(p.x(), p.z(), p.yaw(), "file:" + p.file(), p, null));
+            marks.add(new Mark(p.x(), p.y(), p.z(), p.yaw(), "file:" + p.file(), p, null));
         }
+        marks.removeIf(m -> !Heights.visible(view.layer(), m.y));
         return marks;
     }
 

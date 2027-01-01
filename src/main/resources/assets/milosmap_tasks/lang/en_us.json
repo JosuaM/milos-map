@@ -33,7 +33,7 @@
   "milosmap_tasks.menu.death_delete": "Delete death point",
   "milosmap_tasks.help": "/map tasks – tasks",
   "milosmap_tasks.help.event": "/map event start <name> · /map event stop – event",
-  "milosmap_tasks.event.running": "Event “%s” is running. The tasks are next to your inventory (/map tasks).",
+  "milosmap_tasks.event.running": "Event “%s” running (/map tasks)",
   "milosmap_tasks.event.stopped": "Event “%s” has ended.",
   "milosmap_tasks.event.none": "No event is running.",
   "milosmap_tasks.event.no_world": "The map does not know this world yet.",

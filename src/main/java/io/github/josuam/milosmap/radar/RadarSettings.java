@@ -45,7 +45,7 @@ public final class RadarSettings {
         on = flag("on", true);
         onMap = flag("map", true);
         heads = flag("heads", true);
-        levels = flag("levels", true);
+        levels = flag("levels", false);
         size = Math.max(SIZE_LEAST, Math.min(SIZE_MOST, number("size", SIZE_MOST)));
         height = Math.max(0, number("height", 20));
         for (Kind kind : Kind.values()) kind.shown = flag(kind.key(), kind.standard);

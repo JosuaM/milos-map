@@ -1,5 +1,6 @@
 package io.github.josuam.milosmap.photos;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import com.google.gson.JsonObject;
 import io.github.josuam.milosmap.Compat;
 import io.github.josuam.milosmap.MilosMapClient;
@@ -165,7 +166,7 @@ final class PhotoCard {
 
     private static boolean clicked(int screenWidth, int screenHeight, MouseButtonEvent event) {
         JsonObject object = current == null ? null : PhotoReview.find(current);
-        if (object == null || event.button() != 0) return false;
+        if (object == null || event.button() != InputConstants.MOUSE_BUTTON_LEFT) return false;
         int left = left(screenWidth), top = top(screenHeight);
         if (!inside(event.x(), event.y(), left, top, WIDTH, HEIGHT)) return false;
         int[][] buttons = buttons(left, top);

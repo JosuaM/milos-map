@@ -10,14 +10,12 @@ import io.github.josuam.milosmap.search.MapSearch;
 import io.github.josuam.milosmap.sharedmap.SharedMap;
 import io.github.josuam.milosmap.core.MapStore;
 import io.github.josuam.milosmap.core.Names;
-import io.github.josuam.milosmap.core.Region;
 import io.github.josuam.milosmap.share.core.Caves;
 import io.github.josuam.milosmap.share.core.Worlds;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.CompletableFuture;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.world.item.ItemStack;
@@ -34,13 +32,12 @@ final class LayerBar {
     static final int TOP = 6, LEFT = 6, BUTTON = 20;
     /** Die drei Dimensionen einer Welt gehören zusammen; alles andere (Lobbys, eigene Welten) steht mit Abstand dahinter. */
     private static final List<String> MAIN_DIMENSIONS = List.of("minecraft_overworld", "minecraft_the_nether", "minecraft_the_end");
-    private static final int DIM_GAP = 2, DIM_APART = 8, TRACK = 120;
+    private static final int DIM_GAP = 2, DIM_APART = 8, TRACK_MIN = 120, TRACK_MAX = 220;
     private static final int HEAD = 10;
+    /** Der höchste Block der Oberwelt. Fest, damit die Skala beim Verschieben und Zoomen stehen bleibt. */
+    private static final int HIGHEST = 319;
     /** Rechts vom Fenster des Item-Finders, das bei x = 216 endet. */
     private static final int BESIDE_FINDER = 220;
-
-    private static volatile int topSeen = 128;
-    private static volatile boolean topBusy;
 
     private record Chip(String dimension, int x, int width) {}
 
@@ -52,7 +49,6 @@ final class LayerBar {
     private boolean layerOpen, draggingHeight;
     /** Während des Ziehens: die Höhe, die beim Loslassen gilt; {@code null}: die Oberfläche. */
     private Integer dragY;
-    private long topAt;
 
     LayerBar(MapScreen screen, MapViewport view, MapTiles tiles, MapOverlays overlays) {
         this.screen = screen;
@@ -215,7 +211,7 @@ final class LayerBar {
         String dimension = viewedDimension();
         if (MilosMapClient.store() == null || ServerRules.caveBlocked(dimension.equals("minecraft_the_nether"))) return null;
         // Die Karte aufschneiden: jede Höhe, ohne dass du dort sein musst.
-        if (dimension.equals("minecraft_overworld") && MilosMapClient.cutAllowed()) return new int[] {Caves.LOWEST, topInView()};
+        if (dimension.equals("minecraft_overworld") && MilosMapClient.cutAllowed()) return new int[] {Caves.LOWEST, HIGHEST};
         // Nether und End haben eigene Schnitte: auch dort jede Höhe, ohne dass du dort sein musst.
         if (dimension.equals("minecraft_the_nether")) return new int[] {5, 127};
         if (dimension.equals("minecraft_the_end") && MilosMapClient.cutAllowed()) return new int[] {0, 255};
@@ -224,42 +220,6 @@ final class LayerBar {
         if (level == null || !dimension.equals(Names.dimensionOf(MilosMapClient.currentLayer()))) return null;
         if (level.dimensionType().hasCeiling()) return new int[] {5, 127};
         return new int[] {level.getMinY() + 5, level.getMinY() + level.getHeight() - 1};
-    }
-
-    /** Die höchste Stelle im Blick: Darüber gibt es nichts abzuschneiden. Gemessen nebenbei, solange der Regler offen ist und niemand zieht. */
-    private int topInView() {
-        long now = System.currentTimeMillis();
-        MapStore store = MilosMapClient.store();
-        if (!MapMemory.heightOpen() || draggingHeight || topBusy || now - topAt < 1000 || store == null) return Math.max(topSeen, MapStore.cutY());
-        topAt = now;
-        topBusy = true;
-        String layer = SharedMap.shown("minecraft_overworld");
-        int x0 = (int) Math.floor(view.left()), x1 = (int) Math.floor(view.right());
-        int z0 = (int) Math.floor(view.top()), z1 = (int) Math.floor(view.bottom());
-        CompletableFuture.runAsync(() -> measureTop(store, layer, x0, x1, z0, z1));
-        return Math.max(topSeen, MapStore.cutY());
-    }
-
-    /** Läuft im Hintergrund: die höchste Oberfläche in diesem Ausschnitt, höchstens zwei Kachelbreiten um seine Mitte. */
-    private static void measureTop(MapStore store, String layer, int x0, int x1, int z0, int z1) {
-        try {
-            int high = Integer.MIN_VALUE, step = Math.max(1, Math.max(x1 - x0, z1 - z0) / 200);
-            for (int rz = Math.floorDiv(z0, Region.SIZE); rz <= Math.floorDiv(z1, Region.SIZE); rz++) {
-                for (int rx = Math.floorDiv(x0, Region.SIZE); rx <= Math.floorDiv(x1, Region.SIZE); rx++) {
-                    if (Math.abs(rx * Region.SIZE + 256 - (x0 + x1) / 2) > 1024 || Math.abs(rz * Region.SIZE + 256 - (z0 + z1) / 2) > 1024) continue;
-                    Region region = store.viewRegion(layer, rx, rz);
-                    if (region == null) continue;
-                    for (int z = Math.max(z0, rz * Region.SIZE); z <= Math.min(z1, rz * Region.SIZE + Region.SIZE - 1); z += step) {
-                        for (int x = Math.max(x0, rx * Region.SIZE); x <= Math.min(x1, rx * Region.SIZE + Region.SIZE - 1); x += step) {
-                            high = Math.max(high, region.surfaceHeight(Region.index(x, z), store.palette));
-                        }
-                    }
-                }
-            }
-            if (high > Caves.LOWEST) topSeen = high;
-        } finally {
-            topBusy = false;
-        }
     }
 
     /** Die gewählte Höhe; {@code null}: die Oberfläche (im Nether die Decke). */
@@ -278,7 +238,10 @@ final class LayerBar {
     private int heightTop() { return screen.height - MapSearch.BOTTOM - 2 * BUTTON - 4; }
 
     /** Die Oberkante des Reglers über dem Knopf. */
-    private int trackTop() { return heightTop() - 2 - TRACK; }
+    private int trackTop() { return heightTop() - 2 - track(); }
+
+    /** Die Länge des Reglers: so lang, wie über dem Knopf Platz ist, damit sich Höhen genau treffen lassen. */
+    private int track() { return Math.max(TRACK_MIN, Math.min(TRACK_MAX, heightTop() - 2 - TOP - BUTTON - 4)); }
 
     /** Die linke Kante des Reglers: über dem Knopf, bei offenem Item-Finder neben dessen Fenster. */
     private static int trackX() { return MapSearch.finderMode ? BESIDE_FINDER : LEFT; }
@@ -303,10 +266,10 @@ final class LayerBar {
         }
         int trackTop = trackTop(), x = trackX(), headX = headX();
         // Schmaler als der Knopf darunter: nur ein dünner Streifen mit feinem Rand.
-        g.fill(x + 4, trackTop, x + BUTTON - 4, trackTop + TRACK, 0x90101010);
-        g.outline(x + 4, trackTop, BUTTON - 8, TRACK, 0x60505050);
+        g.fill(x + 4, trackTop, x + BUTTON - 4, trackTop + track(), 0x90101010);
+        g.outline(x + 4, trackTop, BUTTON - 8, track(), 0x60505050);
         int mid = x + BUTTON / 2;
-        g.fill(mid - 1, trackTop + 8, mid + 1, trackTop + TRACK - 6, 0xFF505050);
+        g.fill(mid - 1, trackTop + 8, mid + 1, trackTop + track() - 6, 0xFF505050);
         // Ganz oben die Oberfläche, darunter die Höhen von oben nach unten.
         int knob = y == null ? trackTop + 8 : knobAt(y, range);
         g.fill(mid - 2, trackTop + 6, mid + 2, trackTop + 10, 0xFFA0A0A0);
@@ -324,7 +287,10 @@ final class LayerBar {
         // Über der Trefferliste der Suche stünde die Höhe im Weg.
         if (screen.search().open()) return;
         String note = onHead ? text(following() ? "milos_map.screen.follow_on" : "milos_map.screen.follow") : heightLabel(y);
-        GuiStyle.tooltip(g, screen.font(), note, headX + HEAD + 4, onHead ? line - 6 : knob - 6, screen.width, screen.height);
+        // Direkt rechts am Regler; nur wenn dort dein Kopf steht, rechts neben den Kopf.
+        boolean headThere = onHead || mine != null && Math.abs(line - knob) < HEAD + 2;
+        GuiStyle.tooltip(g, screen.font(), note, headThere ? headX + HEAD + 3 : x + BUTTON - 2, onHead ? line - 6 : knob - 6,
+                screen.width, screen.height);
     }
 
     private static void head(GuiGraphicsExtractor g, int x, int y) {
@@ -333,19 +299,21 @@ final class LayerBar {
 
     private int knobAt(int y, int[] range) {
         int clamped = Math.max(range[0], Math.min(range[1], y));
-        return trackTop() + 20 + (range[1] - clamped) * (TRACK - 26) / Math.max(1, range[1] - range[0]);
+        return trackTop() + 20 + (range[1] - clamped) * (track() - 26) / Math.max(1, range[1] - range[0]);
     }
 
     /** Die Höhe, auf der du gerade stehst, in der gezeigten Dimension; {@code null}: Du bist woanders. */
     private static Integer myHeight() {
         Minecraft mc = Minecraft.getInstance();
         if (mc.player == null || !viewedDimension().equals(Names.dimensionOf(MilosMapClient.currentLayer()))) return null;
-        Integer cut = null;
-        if (cutting() && HeightFollow.inOverworld(mc)) {
-            cut = MapLayers.roomCut(mc);
-            if (cut == null) cut = mc.player.getBlockY() + SharedMap.ABOVE_FEET;
-        }
-        return cut != null ? cut : mc.player.getBlockY() + SharedMap.ABOVE_FEET;
+        return mc.player.getBlockY();
+    }
+
+    /** Wo der Schnitt liegt, der dich zeigt: in einem Raum unter dessen Decke, sonst knapp über deinem Kopf. */
+    private static int cutAtMe() {
+        Minecraft mc = Minecraft.getInstance();
+        Integer room = HeightFollow.inOverworld(mc) ? MapLayers.roomCut(mc) : null;
+        return room != null ? room : mc.player.getBlockY() + SharedMap.ABOVE_FEET;
     }
 
     private static boolean following() { return Settings.followHeight() && cutting() && myHeight() != null; }
@@ -360,7 +328,7 @@ final class LayerBar {
     /** Eingerastet: Der Schnitt geht mit dir mit. */
     private void follow() {
         if (draggingHeight || !following()) return;
-        int y = myHeight();
+        int y = cutAtMe();
         if (!Names.isCut(MilosMapClient.viewedLayer()) || MapStore.cutY() != y) screen.cutAt(y);
     }
 
@@ -370,7 +338,7 @@ final class LayerBar {
         Settings.followHeight(false);
         if (mouseY < trackTop() + 15) dragY = null;
         else {
-            double part = Math.max(0, Math.min(1, (mouseY - trackTop() - 20) / (TRACK - 26)));
+            double part = Math.max(0, Math.min(1, (mouseY - trackTop() - 20) / (track() - 26)));
             dragY = (int) Math.round(range[1] - part * (range[1] - range[0]));
         }
         // Der Schnitt folgt schon beim Ziehen; die eigene Schicht erst beim Loslassen (sonst je Stufe eine Ebene).
@@ -427,11 +395,11 @@ final class LayerBar {
             GuiStyle.clickSound();
             // In Nether und End wird je Höhe aufgezeichnet: Dort springt der Regler einmal hin, ohne mitzugehen.
             if (cutting()) Settings.followHeight(!Settings.followHeight());
-            else applyHeight(Math.max(heightRange()[0], Math.min(heightRange()[1], mine)));
+            else applyHeight(Math.max(heightRange()[0], Math.min(heightRange()[1], cutAtMe())));
             follow();
             return true;
         }
-        if (inside(x, y, trackX(), trackTop(), BUTTON, TRACK)) {
+        if (inside(x, y, trackX(), trackTop(), BUTTON, track())) {
             draggingHeight = true;
             dragY = shownY();
             dragTo(y);
@@ -465,7 +433,7 @@ final class LayerBar {
     /** Mausrad über dem Höhen-Knopf oder dem Regler: ein Block je Stufe. {@code false}: Die Maus ist woanders. */
     boolean scroll(double x, double y, double by) {
         int[] range = heightRange();
-        if (range == null || !cutting() || !(inside(x, y, LEFT, heightTop(), BUTTON, BUTTON) || MapMemory.heightOpen() && inside(x, y, trackX(), trackTop(), BUTTON, TRACK))) return false;
+        if (range == null || !cutting() || !(inside(x, y, LEFT, heightTop(), BUTTON, BUTTON) || MapMemory.heightOpen() && inside(x, y, trackX(), trackTop(), BUTTON, track()))) return false;
         Settings.followHeight(false);
         Integer now = shownY();
         int next = (now == null ? range[1] + 1 : now) + (by > 0 ? 1 : -1);

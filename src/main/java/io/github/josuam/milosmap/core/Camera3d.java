@@ -27,7 +27,7 @@ public final class Camera3d {
      */
     private static final double HIGH = 0.36, DEEP = 0.8;
     /** Punkte je Block: Dazwischen verschwindet das Bild der Pflanzen von oben. */
-    private static final double PLANTS_TO = 12, PLANTS_GONE = 24;
+    private static final double PLANTS_TO = 7, PLANTS_GONE = 14;
     /** Ein Turm höher als die Kamera läge sonst quer über der Karte: Ab {@code STEEP} läuft es aus, bis {@code NEAREST}. Im Shader dasselbe. */
     static final double STEEP = 0.45, NEAREST = 0.3, REST = 1 - STEEP - NEAREST;
     /** Weiter über das Bild hinaus wird nichts geladen. */

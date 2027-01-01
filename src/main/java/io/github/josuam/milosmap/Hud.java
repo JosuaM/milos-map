@@ -15,7 +15,6 @@ import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.network.chat.Component;
-import net.minecraft.util.FormattedCharSequence;
 
 /**
  * What stands on the screen while you play: top left everything that is going on (short notices, the progress of an image,
@@ -23,7 +22,7 @@ import net.minecraft.util.FormattedCharSequence;
  */
 public final class Hud {
     private static final Notices<Component> NOTICES = new Notices<>(4);
-    /** So breit wird eine Meldung höchstens, dann geht sie in der nächsten Zeile weiter. */
+    /** So breit wird eine Meldung höchstens. */
     private static final int WIDEST = 260;
 
     /** Ein Stück des Blocks oben links: wie groß es ist und wie es an seine Stelle gezeichnet wird. */
@@ -44,7 +43,7 @@ public final class Hud {
         Minecraft.getInstance().execute(() -> {
             if (!Settings.hud) MilosMapClient.chat(MilosMapClient.prefixed(text));
             // Längeres bleibt länger stehen.
-            else NOTICES.add(text, Math.max(8000, Math.min(20_000, text.getString().length() * 90L)));
+            else NOTICES.add(text, Math.max(4000, Math.min(8000, text.getString().length() * 90L)));
         });
     }
 
@@ -81,14 +80,15 @@ public final class Hud {
 
     private static List<Part> parts(Font font, int widest) {
         List<Part> parts = new ArrayList<>();
-        for (Component notice : NOTICES.visible(System.currentTimeMillis())) parts.add(text(font, notice, widest, 0xFFFFFFFF));
-        if (Settings.enabled && Settings.hud && MilosMapClient.store() != null) {
-            // Bild, Import und Hochladen: solange etwas läuft, und danach noch kurz das Ergebnis.
-            Component line = MilosMapClient.renderLine();
-            if (!line.getString().isEmpty()) {
-                int color = MilosMapClient.rendering ? 0xFFFFD060 : MilosMapClient.renderFailed ? 0xFFFF9090 : 0xFFB0E0B0;
-                parts.add(text(font, line, widest, color));
-            }
+        // Immer nur eine Zeile: die neueste Meldung, sonst der laufende Auftrag (Bild, Import, Hochladen) oder sein Ergebnis.
+        List<Component> notices = NOTICES.visible(System.currentTimeMillis());
+        boolean working = Settings.enabled && Settings.hud && MilosMapClient.store() != null;
+        if (!notices.isEmpty()) parts.add(text(font, notices.get(notices.size() - 1), widest, 0xFFFFFFFF));
+        else if (working && !MilosMapClient.renderLine().getString().isEmpty()) {
+            int color = MilosMapClient.rendering ? 0xFFFFD060 : MilosMapClient.renderFailed ? 0xFFFF9090 : 0xFFB0E0B0;
+            parts.add(text(font, MilosMapClient.renderLine(), widest, color));
+        }
+        if (working) {
             Component target = Guide.compactLine();
             if (target != null) parts.add(target(font, target));
         }
@@ -96,14 +96,14 @@ public final class Hud {
         return parts;
     }
 
+    /** Eine Zeile, nie umgebrochen: Was nicht passt, endet mit „…“. */
     private static Part text(Font font, Component words, int widest, int color) {
-        List<FormattedCharSequence> lines = font.split(words, widest);
-        int w = 0;
-        for (FormattedCharSequence line : lines) w = Math.max(w, font.width(line));
-        int width = w + 4, height = lines.size() * 10;
+        String full = words.getString();
+        String line = font.width(full) <= widest ? full : font.plainSubstrByWidth(full, widest - font.width("…")) + "…";
+        int width = font.width(line) + 4, height = 10;
         return new Part(width, height + 3, (g, x, y) -> {
             g.fill(x, y, x + width, y + height, 0x90101820);
-            for (int i = 0; i < lines.size(); i++) g.text(font, lines.get(i), x + 2, y + 1 + i * 10, color);
+            g.text(font, line, x + 2, y + 1, color);
         });
     }
 

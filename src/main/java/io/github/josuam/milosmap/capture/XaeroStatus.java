@@ -6,21 +6,13 @@ import io.github.josuam.milosmap.core.XaeroSteps;
 import java.util.function.BooleanSupplier;
 import net.minecraft.network.chat.Component;
 
-/** Die Zeile zu einem laufenden Schritt aus Xaero: „Xaero-Import, Schritt x von y“, was, wie weit und wie lange noch. */
+/** Die Zeile zu einem laufenden Schritt aus Xaero: nur Schritt und Prozent, damit sie kurz bleibt. */
 public final class XaeroStatus {
     private XaeroStatus() {}
 
     /** Die Meldung zum Schritt, der gerade läuft. */
     public static Component line(XaeroSteps steps) {
-        long left = steps.left(System.currentTimeMillis());
-        Component what = Component.translatable(steps.step().key());
-        return left < 0 ? Component.translatable("milos_map.xaero.progress", steps.number(), steps.total(), what, steps.percent())
-                : Component.translatable("milos_map.xaero.progress_eta", steps.number(), steps.total(), what, steps.percent(), duration(left));
-    }
-
-    /** „40 s“, „3 min 5 s“, „1 h 12 min“. */
-    public static String duration(long seconds) {
-        return seconds < 60 ? seconds + " s" : seconds < 3600 ? seconds / 60 + " min " + seconds % 60 + " s" : seconds / 3600 + " h " + seconds % 3600 / 60 + " min";
+        return Component.translatable("milos_map.xaero.progress", steps.number(), steps.total(), steps.percent());
     }
 
     /** Beginnt den Schritt und zeigt ihn an. */

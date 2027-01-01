@@ -33,7 +33,7 @@
   "milosmap_tasks.menu.death_delete": "Todespunkt löschen",
   "milosmap_tasks.help": "/map tasks – Aufgaben",
   "milosmap_tasks.help.event": "/map event start <Name> · /map event stop – Event",
-  "milosmap_tasks.event.running": "Event „%s“ läuft. Die Aufgaben stehen neben deinem Inventar (/map tasks).",
+  "milosmap_tasks.event.running": "Event „%s“ läuft (/map tasks)",
   "milosmap_tasks.event.stopped": "Event „%s“ beendet.",
   "milosmap_tasks.event.none": "Gerade läuft kein Event.",
   "milosmap_tasks.event.no_world": "Die Welt ist der Karte noch nicht bekannt.",

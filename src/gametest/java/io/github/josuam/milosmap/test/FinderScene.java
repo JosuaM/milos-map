@@ -1,5 +1,6 @@
 package io.github.josuam.milosmap.test;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import io.github.josuam.milosmap.MilosMapClient;
 import io.github.josuam.milosmap.Settings;
 import io.github.josuam.milosmap.finder.FinderFeature;
@@ -63,6 +64,17 @@ final class FinderScene {
             ctx.setScreen(() -> null);
             ctx.runOnClient(mc -> FinderFeature.show(false));
 
+            // Mit der Maus wie beim Spielen: der Knopf unten links muss das Fenster öffnen und wieder schließen.
+            ctx.setScreen(() -> new MapScreen());
+            ctx.waitTicks(40);
+            clickKnob(ctx);
+            ctx.takeScreenshot("finder-geklickt");
+            need(ctx.computeOnClient(mc -> "on".equals(Settings.option("finderOpen", "off"))), "knob does not open the window");
+            clickKnob(ctx);
+            need(ctx.computeOnClient(mc -> !"on".equals(Settings.option("finderOpen", "off"))), "knob does not close the window");
+            ctx.setScreen(() -> null);
+
+
             server.runCommand("gamemode creative @a");
             ctx.waitTicks(10);
             ctx.runOnClient(mc -> mc.gameMode.startDestroyBlock(box, Direction.UP));
@@ -70,6 +82,15 @@ final class FinderScene {
             need(ctx.computeOnClient(mc -> FinderFeature.at(mc.level, box) == null), "broken box is still known");
         }
         System.out.println("[MapTest] Finder works");
+    }
+
+    private static void clickKnob(ClientGameTestContext ctx) {
+        double[] at = ctx.computeOnClient(mc -> new double[] {16.0 * mc.getWindow().getGuiScale(),
+                (mc.getWindow().getGuiScaledHeight() - 16.0) * mc.getWindow().getGuiScale()});
+        ctx.getInput().setCursorPos(at[0], at[1]);
+        ctx.waitTicks(5);
+        ctx.getInput().pressMouse(InputConstants.MOUSE_BUTTON_LEFT);
+        ctx.waitTicks(20);
     }
 
     private static BlockHitResult hit(BlockPos pos) {

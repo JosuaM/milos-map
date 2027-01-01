@@ -27,7 +27,7 @@ import net.minecraft.network.chat.Component;
  * in {@link PlanInput}, das Ziehen der Ecken in {@link CornerEdit}.
  */
 public final class AreaFeature implements Feature {
-    static final String SHOWN = "areasShown", PLAN = "areasPlan";
+    static final String SHOWN = "areasShown", PLAN = "areasPlan", FILL = "areasFill";
 
     private static String selected = "";
     private final PlanInput input = new PlanInput();
@@ -81,6 +81,10 @@ public final class AreaFeature implements Feature {
 
     private boolean planning() {
         return tool != PlanTool.NONE;
+    }
+
+    static boolean filled() {
+        return "on".equals(Settings.option(FILL, "off"));
     }
 
     private boolean hidden() {
@@ -264,6 +268,8 @@ public final class AreaFeature implements Feature {
     public void settings(SidePanel panel) {
         panel.toggle("areas_shown", "milosmap_areas.shown", () -> !"off".equals(Settings.option(SHOWN, "on")),
                 () -> Settings.setOption(SHOWN, "off".equals(Settings.option(SHOWN, "on")) ? null : "off"));
+        panel.toggle("areas_fill", "milosmap_areas.fill", AreaFeature::filled,
+                () -> Settings.setOption(FILL, filled() ? null : "on"));
         panel.toggle("areas_plan", "milosmap_areas.plan", () -> !"off".equals(Settings.option(PLAN, "on")),
                 () -> Settings.setOption(PLAN, "off".equals(Settings.option(PLAN, "on")) ? null : "off"));
         panel.toggle("areas_web", "milosmap_areas.web", AreaBook::webShown, AreaBook::toggleWeb);
