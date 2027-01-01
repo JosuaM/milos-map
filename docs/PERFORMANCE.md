@@ -19,19 +19,14 @@ Measured on 2027-01-01 with **Milo’s Map 0.67.0** on **Minecraft 26.4.1** (com
 | Frame limit | none (VSync off, limit 260) |
 | Fabric Loader / Fabric API | 0.20.1 / 0.170.1+26.4.1 |
 
+> **Preliminary – these measurements are being repeated.** Errors in the test script were found after publication: parts of the scripted gameplay did not run as intended (the animals, building by hand and the other players), and only the Milo’s Map runs were additionally connected to a map server. Conclusions, the network table and the memory-pressure comparison have therefore been removed. Treat the numbers below as rough indications only.
+
 ## Method
 
-- Every run is a new game with an empty game folder, the same world seed and the same scripted gameplay. Only one map mod is ever loaded.
-- The script does not teleport through a fixed route: it plays. It walks into a village, breeds animals, builds and breaks blocks by hand, lights TNT, mines with a pickaxe and then uncovers a large area of the map in fast creative flight with direction changes, climbs and dives, the way a player with an elytra would.
-- **Other players:** the Fabric Carpet mod places additional fake players in the world. Some stay close together in the village and build and break; others are scattered over the map and keep loading fresh chunks. They create real chunk traffic, real entities and real block changes around the measured player.
-- The script knows none of the map mods: it uses only their map key, the mouse and the mouse wheel, so all of them get exactly the same input.
-- After the gameplay part the map itself is used the way a player would: opened, dragged in strokes, zoomed in steps, looked at up close, and the height cut is pulled through the world.
-- **Frame times** are taken from every single frame. “Game thread” is the time the main thread works per frame; it is the fairest comparison, because frames per second are also limited by the screen and the graphics card.
-- **Temporary allocation** is how much memory the whole Java process allocates per second in that situation. High values do not necessarily stay in memory, but they make the garbage collector work.
-- **Memory** is sampled every 25 ms inside the game. The peak is the highest heap actually used at one moment, not the sum of separate peaks of different heap areas. “Estimated Java footprint” is heap in use + non-heap in use + direct buffers; it is a lower bound. **Process memory (RSS)** is what the operating system itself reports for the game process, sampled every 500 ms from outside. That is the closest number to what you see in a task manager: it includes everything Java does not count itself (graphics buffers, native code, thread stacks) and it does not shrink immediately when Java frees objects.
-- **GC** counts garbage-collection time. When the heap is nearly full, this number and the loading times usually rise before the game actually crashes.
-- **Loading time** is the time until the open map stops changing: the screen is sampled every tick (about 50 ms) until nothing changes for 2 seconds; the last change counts.
-- Settings of all mods are the defaults.
+- Every run is a new game with an empty game folder and the same world seed. Only one map mod is loaded at a time.
+- The script moves the player by teleport and simulated input, then uses the map with the map key, the mouse and the mouse wheel.
+- Frame rates at 120 are capped by the screen and say nothing about the difference between the mods.
+- Loading time is the time until the open map stops changing.
 
 ## Without other mods
 
@@ -435,76 +430,6 @@ The maintainer’s everyday mod set (performance, HUD and building tools, list b
 | GC share of run time (%) | 2.7 | 4.2 | 3.0 |
 | peak thread count | 38 | 64 | 40 |
 
-## What happens when memory gets tight
-
-“Finished” means that the whole scripted route reached its end and wrote a result. A missing result is therefore part of the measurement, not hidden. Peak use is compared with the Java heap limit; the process memory is what the operating system reports for the whole game process.
-
-| Setup | Case | finished runs | peak heap MB | peak heap % of limit | peak process memory MB | GC ms | GC % | FPS uncovering | game thread uncovering ms | first map open ms | zoom close ms |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| 4 GB heap | no map mod | 1/1 | 4093 | 99.9 | 5292 | 6441 | 1.9 | 119 | 1.51 | – | – |
-| 4 GB heap | Milo’s Map | 1/1 | 4089 | 99.8 | 5342 | 11199 | 2.5 | 119 | 2.03 | 95 | 100 |
-| 4 GB heap | Xaero | 1/1 | 4093 | 99.9 | 5302 | 9664 | 2.2 | 119 | 2.55 | 696 | 149 |
-| 2 GB heap | no map mod | 1/1 | 2046 | 99.9 | 3212 | 10726 | 3.2 | 120 | 1.48 | – | – |
-| 2 GB heap | Milo’s Map | 1/1 | 2046 | 99.9 | 3358 | 26616 | 6.0 | 119 | 2.15 | 112 | 149 |
-| 2 GB heap | Xaero | 0/1 | – | – | – | – | – | – | – | – | – |
-| weak PC, 1.5 GB heap | no map mod | 3/3 | 1523 | 99.2 | 2577 | 10214 | 2.7 | 114 | 3.80 | – | – |
-| weak PC, 1.5 GB heap | Milo’s Map | 3/3 | 1533 | 99.8 | 2637 | 20844 | 4.2 | 105 | 5.24 | 340 | 3519 |
-| weak PC, 1.5 GB heap | Xaero | 3/3 | 1521 | 99.0 | 2599 | 14586 | 3.0 | 88 | 7.28 | 18677 | 149 |
-
-Read it this way: a high peak alone is not bad. It becomes bad when GC time rises sharply, loading becomes much slower, frames stutter, or the run does not finish.
-
-## Overall scorecard
-
-| Area | better in this test | measured as |
-|---|---:|---:|
-| memory footprint | Xaero | real process memory (RSS) left after clean-up in the normal 8 GB runs |
-| work while uncovering the map | Milo’s Map | game-thread milliseconds per frame |
-| opening the map | Milo’s Map | milliseconds until the picture is stable |
-| zooming in close | Xaero | milliseconds until the picture is stable |
-| temporary allocation while dragging | Xaero | MB/s allocated temporarily |
-| tight memory | Xaero | total GC milliseconds on the simulated weak PC |
-
-This scorecard is deliberately simple; the tables above contain the actual numbers and the cases where the difference is small.
-
-## Conclusion in plain terms
-
-- **Memory:** with the normal 8 GB heap both mods let Java grow to the ceiling before the collector steps in, so the peak says little. What counts is what stays: after clean-up the operating system still saw **5801 MB** of process memory with Milo’s Map against **5222 MB** with Xaero. In this test memory use is **a clear weakness** for Milo’s Map.
-- **Main-thread work while uncovering the map:** Milo’s Map needed **1.91 ms per frame**, Xaero **2.41 ms**. That is about **21% less work** for Milo’s Map. On this fast machine both often reach the frame limit, so this number matters more than the FPS number.
-- **Opening the map:** Milo’s Map was ready after **114 ms** on first opening and **57 ms** when opened again; Xaero needed **695 ms** and **699 ms**. This is a clear strength of Milo’s Map in this test.
-- **Zooming in close:** Milo’s Map needed **199 ms**, Xaero **149 ms**. This detailed close view is one of Milo’s Map’s weak points: it draws real block shapes and therefore costs more time.
-- **Why memory pressure happens:** while dragging the open map, Milo’s Map temporarily allocated about **1151 MB/s**, Xaero about **520 MB/s**. Temporary allocation is what forces the garbage collector to work when the heap is small.
-- **When the heap is limited:** at 4 GB the finishing counts were no map mod 1/1, Milo’s Map 1/1, Xaero 1/1; at 2 GB they were no map mod 1/1, Milo’s Map 1/1, Xaero 0/1. The exact GC and loading numbers are in the pressure table above.
-  A detail worth reading twice: at 2 GB Xaero’s game did not finish at all — its log filled with out-of-memory errors — while Milo’s Map slowed down under heavy garbage collection but reached the end. Milo’s Map holds its map data in a way the collector can drop under pressure; that costs collector time, but the game survives.
-- **On the simulated weak PC:** total GC time was **20844 ms** with Milo’s Map and **14586 ms** with Xaero. That shows how much harder the smaller heap has to work.
-
-**Bottom line:** In this test Milo’s Map is stronger in **main-thread work while uncovering and opening speed** and weaker in **zooming in close and memory use**. The practical rule: with enough heap, use the detailed map without hesitation — it is lighter on the game thread and much faster to open. The price is temporary allocation: when memory gets tight, the collector has to work through zooming, dragging and the height cut. One result stands out: at the tightest heap Xaero’s game died of out-of-memory errors while Milo’s Map, despite heavy garbage collection, kept running to the end — being able to drop cached data under pressure is what saved it.
-
-### Ganz einfach auf Deutsch
-
-- **Kurz gesagt:** Milo’s Map ist in diesem Test stark bei **weniger Arbeit im Spielfaden und schnelleres Öffnen** und schwach bei **langsameres Nahzoomen und mehr RAM**. Auf einem normalen Rechner mit genug RAM merkst du von den Schwächen fast nichts: Die Karte ist schneller auf und das Spiel hat weniger Arbeit.
-- **Und wenn der RAM ganz voll ist?** Genau dann passiert etwas Überraschendes: Xaero ist bei 2 GB einfach abgestürzt (Speicher alle), Milo’s Map ist zwar spürbar langsamer geworden, lief aber bis zum Ende durch. Milo kann nämlich Kartenbilder im Notfall wegwerfen und neu bauen.
-- **Die wichtigste Baustelle:** beim Zoomen, Verschieben und Höhenregler weniger Speicher verbrauchen. Nicht das normale Spielen ist das Problem, sondern die detaillierte Kartenarbeit.
-
-## Network use of the shared map
-
-Milo’s Map sharing the world with twelve other players on a copy of the real map server software, everything on this computer: nothing touched the public server. The twelve mates behave like real players — most build and break close together in the village, some are scattered over the map and keep loading fresh chunks, so the measured player receives their positions, their map columns and the overview images like on a real server. Upload and download are counted inside the mod itself.
-
-| Situation | upload KB/s | download KB/s |
-|---|---:|---:|
-| standing still | 15.6 | 5.5 |
-| village with other players | 17.4 | 4.7 |
-| building and breaking | 8.9 | 1.7 |
-| TNT explosions | 11.5 | 0.5 |
-| mining by hand | 12.1 | 7.2 |
-| uncovering the map, fast flight 2 | 12.1 | 4.0 |
-| uncovering the map, fast flight 3 | 13.6 | 11.7 |
-| standing after the flight | 14.7 | 2.6 |
-| map open | 19.0 | 0.5 |
-| dragging the map | 8.2 | 0.5 |
-| height slider (cut) | 1.6 | 278.8 |
-
-Xaero has no shared map of this kind, so there is nothing to compare on the other side.
-
 ## Mods used
 
 Compared against: xaerominimap 26.6.4, xaeroworldmap 1.47.5.
@@ -539,9 +464,6 @@ Compared against: xaerominimap 26.6.4, xaeroworldmap 1.47.5.
 
 ## Limits of these numbers
 
-- One computer. Another processor or graphics card gives other numbers; the relation between the mods is more useful than the absolute values.
-- The world is freshly generated; a years-old built-up server with hundreds of players would load the map mods harder.
-- The other players are Carpet fake players: they load chunks and change blocks like real players, but they cause no real network traffic inside the game, because everything happens on one computer.
-- Frame rates vary by several percent from run to run; small differences mean nothing.
-- Process memory (RSS) is read every 500 ms from the operating system. It is the fairest total-memory number available, but it counts shared and graphics memory the way the OS does, which can differ slightly from a task manager on another system.
-- Xaero is a separate project by other authors. The comparison shows these versions in this situation, not which mod is better for you.
+- One computer. Another processor or graphics card gives other numbers.
+- The world is freshly generated.
+- The scenes named after animals, building and other players do not show the load their names suggest.
