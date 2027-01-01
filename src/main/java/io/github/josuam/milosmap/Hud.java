@@ -9,6 +9,7 @@ import io.github.josuam.milosmap.feature.Features;
 import io.github.josuam.milosmap.minimap.MinimapRenderer;
 import io.github.josuam.milosmap.minimap.VoiceHeads;
 import io.github.josuam.milosmap.share.core.NetStats;
+import io.github.josuam.milosmap.sharedmap.SharedMap;
 import io.github.josuam.milosmap.tasks.TaskFeature;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
@@ -83,7 +84,9 @@ public final class Hud {
         // Immer nur eine Zeile: die neueste Meldung, sonst der laufende Auftrag (Bild, Import, Hochladen) oder sein Ergebnis.
         List<Component> notices = NOTICES.visible(System.currentTimeMillis());
         boolean working = Settings.enabled && Settings.hud && MilosMapClient.store() != null;
+        Component setup = working ? SharedMap.setupLine() : null;
         if (!notices.isEmpty()) parts.add(text(font, notices.get(notices.size() - 1), widest, 0xFFFFFFFF));
+        else if (setup != null) parts.add(text(font, setup, widest, 0xFFFFD060));
         else if (working && !MilosMapClient.renderLine().getString().isEmpty()) {
             int color = MilosMapClient.rendering ? 0xFFFFD060 : MilosMapClient.renderFailed ? 0xFFFF9090 : 0xFFB0E0B0;
             parts.add(text(font, MilosMapClient.renderLine(), widest, color));

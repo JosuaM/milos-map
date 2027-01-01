@@ -128,6 +128,11 @@ if (hasProperty('waypoints')) {
     tasks.matching { it.name == 'runClientGameTest' }.configureEach { systemProperty 'milosmap.waypoints', 'true' }
 }
 
+// -Pe2e -Psetup together with -PmapShareLine: a fresh game loads the whole members' map of that server (test/SetupScene).
+if (hasProperty('setup')) {
+    tasks.matching { it.name == 'runClientGameTest' }.configureEach { systemProperty 'milosmap.setup', 'true' }
+}
+
 // -Pe2e -Pnetz: was ein Spieler im Stehen, Bauen, Laufen, Fliegen und mit offener Karte sendet und empfängt (test/NetzScene).
 if (hasProperty('netz')) {
     tasks.matching { it.name == 'runClientGameTest' }.configureEach { systemProperty 'milosmap.netz', 'true' }

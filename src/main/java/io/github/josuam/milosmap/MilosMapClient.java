@@ -528,7 +528,7 @@ public final class MilosMapClient implements ClientModInitializer {
         }
         if (store == null || mc.level == null) {
             // Kurz warten ist eine Meldung oben links, „keine Welt“ ein Fehler im Chat.
-            if (WorldGuard.looking()) Hud.notice(Component.translatable("milos_map.msg.checking_world"));
+            if (WorldGuard.looking()) Hud.notice(Component.translatable(SharedMap.neverSetUp() ? "milos_map.setup.world" : "milos_map.msg.checking_world"));
             else chat(Component.translatable("milos_map.msg.no_world"));
             return;
         }

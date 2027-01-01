@@ -11,11 +11,18 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Deque;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -71,6 +78,11 @@ final class SharedDownloads {
     /** Where a file with a version is kept. */
     Path kept(String name, String version) {
         return cache.resolve(name + "." + version + ".bin");
+    }
+
+    /** Ob diese Datei eben nicht zu bekommen war. */
+    boolean failedFor(String name, String version) {
+        return failed.containsKey(kept(name, version));
     }
 
     /** Wie viele Dateien gerade unterwegs sind. */
@@ -203,16 +215,90 @@ final class SharedDownloads {
                     continue;
                 }
             }
-            Path folder = file.getParent();
-            if (Files.isDirectory(folder)) {
-                String start = file.getFileName().toString().substring(0, file.getFileName().toString().indexOf('.') + 1);
-                try (var older = Files.newDirectoryStream(folder, start + "*")) {
-                    for (Path old : older) Files.deleteIfExists(old);
-                }
-            }
-            write(file, body);
+            keep(file, body);
             if (overview != null) overviews.put(overview, file);
         }
+    }
+
+    /** Legt eine Datei mit Fassung ab und nimmt ihre älteren Fassungen weg. */
+    private static void keep(Path file, byte[] body) throws IOException {
+        Path folder = file.getParent();
+        if (Files.isDirectory(folder)) {
+            String start = file.getFileName().toString().substring(0, file.getFileName().toString().indexOf('.') + 1);
+            try (var older = Files.newDirectoryStream(folder, start + "*")) {
+                for (Path old : older) Files.deleteIfExists(old);
+            }
+        }
+        write(file, body);
+    }
+
+    // ----- Bündel (Setup) ------------------------------------------------------------------------------------------------
+
+    /**
+     * Eine fehlende Datei. Für die Webseite mit {@code address}; für ein Bündel mit Schicht ({@code kind} "g" oder "o"), Kachel
+     * ("dimension/x_z"), Epoche und Stand. {@code place}: die Gegend, die sie mit auffüllt.
+     */
+    record Wanted(String name, String version, String address, String kind, String tile, long epoch, int stand, String place) {}
+
+    /** Die Antwort auf ein Bündel. */
+    record Bundle(List<Wanted> files) {
+        static final Bundle UNKNOWN = new Bundle(List.of()), FAILED = new Bundle(List.of());
+    }
+
+    /** So viele Kacheln in einem Aufruf (der Kartenserver nimmt nicht mehr). */
+    private static final int PER_BUNDLE = 48;
+    private CompletableFuture<HttpResponse<byte[]>> bundle;
+    private List<Wanted> asked;
+
+    /**
+     * Holt die nächsten Kacheln aus {@code waiting} in einem Aufruf. {@code null}: noch unterwegs (oder das Tagesbudget ist
+     * aufgebraucht). Was angekommen ist, liegt dann auf der Platte und ist aus {@code waiting} genommen.
+     */
+    Bundle bundle(URI address, String key, Deque<Wanted> waiting) throws IOException {
+        if (bundle == null) {
+            if (!count()) return null;
+            asked = new ArrayList<>();
+            StringBuilder body = new StringBuilder("{\"kacheln\":[");
+            for (Wanted w : waiting) {
+                int cut = w.tile().indexOf('/');
+                if (!asked.isEmpty()) body.append(',');
+                body.append("[\"").append(w.kind()).append("\",\"").append(w.tile(), 0, cut).append("\",\"")
+                        .append(w.tile().substring(cut + 1)).append("\",").append(w.epoch()).append(',').append(w.stand()).append(']');
+                asked.add(w);
+                if (asked.size() >= PER_BUNDLE) break;
+            }
+            HttpRequest request = HttpRequest.newBuilder(address).timeout(Duration.ofSeconds(40))
+                    .header("Authorization", "Bearer " + key).header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString(body.append("]}").toString())).build();
+            bundle = send(request).orTimeout(MOST_SECONDS, TimeUnit.SECONDS);
+            return null;
+        }
+        if (!bundle.isDone()) return null;
+        HttpResponse<byte[]> response = bundle.exceptionally(failure -> null).join();
+        bundle = null;
+        if (response == null) return Bundle.FAILED;
+        int status = response.statusCode();
+        if (status == 404 || status == 405) return Bundle.UNKNOWN;
+        if (status != 200) return Bundle.FAILED;
+        NetStats.down(response.body().length);
+        ByteBuffer in = ByteBuffer.wrap(response.body()).order(ByteOrder.LITTLE_ENDIAN);
+        List<Wanted> arrived = new ArrayList<>();
+        Set<Wanted> answered = new HashSet<>();
+        for (Wanted w : asked) {
+            if (in.remaining() < 5) break; // Der Rest kommt im nächsten Bündel.
+            int art = in.get(), length = in.getInt();
+            if (length < 0 || length > in.remaining()) return Bundle.FAILED;
+            byte[] file = new byte[length];
+            in.get(file);
+            answered.add(w);
+            if (art == 0) continue; // Inzwischen neu gebaut: die nächste Meldung nennt den neuen Stand.
+            if (art == 2) file = SharedFormat.fromBrotli(file);
+            keep(kept(w.name(), w.version()), file);
+            arrived.add(w);
+        }
+        if (answered.isEmpty()) return Bundle.FAILED;
+        waiting.removeIf(answered::contains);
+        return new Bundle(arrived);
     }
 
     // ----- Übersichtsbilder ----------------------------------------------------------------------------------------------

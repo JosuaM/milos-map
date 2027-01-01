@@ -45,6 +45,7 @@ final class SharedSession {
     final SharedPalette palette;
     final SharedLine line;
     final SharedTiles tiles;
+    private final SharedSetup setup;
 
     private long triedAt;
     /** Steigt mit allem, was einer Kachel neue Arbeit bringt: Meldung vom Kartenserver, Datei angekommen, neue Liste, Verbindung weg. */
@@ -68,6 +69,7 @@ final class SharedSession {
         this.palette = new SharedPalette(store, assets, webPrefix);
         this.line = new SharedLine(this);
         this.tiles = new SharedTiles(this);
+        this.setup = new SharedSetup(this);
     }
 
     /** Es gibt Neues für die Kacheln. */
@@ -110,7 +112,8 @@ final class SharedSession {
         if (!current()) return;
         long now = System.currentTimeMillis();
         SharedMap.View v = view;
-        if (v == null || now - v.at() > IDLE_MS) {
+        boolean looking = v != null && now - v.at() <= IDLE_MS;
+        if (!looking && !setup.pending()) {
             line.close();
             tiles.save();
             return;
@@ -124,6 +127,8 @@ final class SharedSession {
         line.maintain(now);
         downloads.collect(this::news);
         line.heartbeat(now);
+        setup.step(now);
+        if (!looking) return;
         String dimension = serverDim(v.layer());
         if (dimension == null) return;
         Looked at = new Looked(v.layer(), v.fromX(), v.toX(), v.fromZ(), v.toZ(), SharedMap.caveY(), news);

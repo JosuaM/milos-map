@@ -1,5 +1,6 @@
 package io.github.josuam.milosmap.sharedmap;
 
+import io.github.josuam.milosmap.MilosMapClient;
 import io.github.josuam.milosmap.mapimage.MapTextures;
 import io.github.josuam.milosmap.core.MapStore;
 import io.github.josuam.milosmap.core.Names;
@@ -8,11 +9,14 @@ import io.github.josuam.milosmap.share.ShareClient;
 import io.github.josuam.milosmap.share.ShareConfig;
 import io.github.josuam.milosmap.share.core.Caves;
 import io.github.josuam.milosmap.share.core.Line;
+import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import net.minecraft.network.chat.Component;
 
 /**
  * The shared map of the server in the game: the same data the website of the map shows. It is fetched only while the map is
@@ -60,6 +64,22 @@ public final class SharedMap {
     private static ScheduledExecutorService worker;
     /** What could not be fetched or is missing, for the map screen; {@code null} if all is well. */
     public static volatile String problem;
+    /** Die Zeile des laufenden Setups oben links, sonst {@code null}. */
+    static volatile Component setup;
+
+    public static Component setupLine() {
+        return session == null ? null : setup;
+    }
+
+    /** Ob noch nie eine gemeinsame Karte ganz geladen wurde: Dann heißen die ersten Schritte „Setup“. */
+    public static boolean neverSetUp() {
+        Path cache = MilosMapClient.dataRoot().resolve("shared-cache");
+        try (var found = Files.find(cache, 2, (file, a) -> file.getFileName().toString().endsWith(".done"))) {
+            return found.findAny().isEmpty();
+        } catch (IOException e) {
+            return true;
+        }
+    }
 
     private SharedMap() {}
 
@@ -182,6 +202,7 @@ public final class SharedMap {
         if (s == null || s.store != store || !s.map.equals(line) || !s.basis.equals(sources[0]) || !s.blockList.equals(sources[1]) || !s.prefix.equals(sources[2])) {
             if (s != null) submit(s::end);
             problem = null;
+            setup = null;
             session = new SharedSession(store, line, sources[0], sources[1], sources[2]);
             showTag(tag(line, sources[2]));
             worker();

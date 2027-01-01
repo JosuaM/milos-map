@@ -17,11 +17,18 @@ final class SharedLayer {
     boolean greeted;
     /** dimension → "x_z" → version of the built-in tile. */
     private final Map<String, Map<String, Integer>> built = new HashMap<>();
+    /** Steigt mit jeder Meldung über eingebaute Kacheln: Dann gleicht das Setup wieder ab. */
+    int stamp;
     /** Was noch nicht in den Kacheln des Servers steckt, nach Nummer. */
     final LinkedHashMap<Integer, SharedFormat.Part> parts = new LinkedHashMap<>();
 
     int version(String dimension, int tx, int tz) {
         return built.getOrDefault(dimension, Map.of()).getOrDefault(tx + "_" + tz, 0);
+    }
+
+    /** "x_z" → Fassung der eingebauten Kacheln einer Dimension. */
+    Map<String, Integer> tiles(String dimension) {
+        return built.getOrDefault(dimension, Map.of());
     }
 
     /** A greeting or a note about what is built in now. */
@@ -42,6 +49,7 @@ final class SharedLayer {
                 for (Map.Entry<String, JsonElement> t : dim.getValue().getAsJsonObject().entrySet()) tiles.put(t.getKey(), t.getValue().getAsInt());
             }
         }
+        stamp++;
         int inside = m.has("b") ? m.get("b").getAsInt() : 0;
         parts.keySet().removeIf(nr -> nr <= inside);
         number = Math.max(number, inside);
