@@ -247,13 +247,19 @@ final class LayerBar {
         return y == null ? text("milos_map.screen.surface") : "Y " + y;
     }
 
+    int noticeLeft() {
+        int right = LEFT + BUTTON;
+        if (layerOpen) for (Chip chip : chips()) right = Math.max(right, chip.x() + chip.width());
+        return right + 4;
+    }
+
     private static int heightTop() { return TOP + BUTTON + DIM_GAP; }
 
     private int trackTop() { return (screen.height - track()) / 2; }
 
     private int track() { return Math.max(TRACK_MIN, Math.min(TRACK_MAX, screen.height - 96)); }
 
-    private int trackX() { return Math.max(66, (int) view.middleX() - BUTTON / 2); }
+    private int trackX() { return 28; }
 
     private int headX() { return trackX() + BUTTON + 2; }
 
@@ -287,8 +293,8 @@ final class LayerBar {
         marks.draw(g, screen, mx, my);
         String surface = text("milos_map.screen.surface");
         int sw = screen.font().width(surface) + 8;
-        GuiStyle.panel(g, x - sw, trackTop + 1, sw, 14);
-        g.text(screen.font(), surface, x - sw + 4, trackTop + 4, y == null ? BLUE : GuiStyle.WHITE);
+        GuiStyle.panel(g, x, trackTop - 16, sw, 14);
+        g.text(screen.font(), surface, x + 4, trackTop - 13, y == null ? BLUE : GuiStyle.WHITE);
         // Schmaler als der Knopf darunter: nur ein dünner Streifen mit feinem Rand.
         g.fill(x + 4, trackTop, x + BUTTON - 4, trackTop + track(), 0x90101010);
         g.outline(x + 4, trackTop, BUTTON - 8, track(), 0x60505050);
@@ -416,7 +422,7 @@ final class LayerBar {
         if (!open()) return false;
         int sw = screen.font().width(text("milos_map.screen.surface")) + 8;
         Integer mark = marks.at(x, y);
-        if (mark != null || inside(x, y, trackX() - sw, trackTop() + 1, sw, 14)) {
+        if (mark != null || inside(x, y, trackX(), trackTop() - 16, sw, 14)) {
             GuiStyle.clickSound();
             Settings.followHeight(false);
             applyHeight(mark);

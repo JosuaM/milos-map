@@ -67,6 +67,7 @@ final class MapInfoBar {
     void toast(String words) {
         toast = words;
         toastUntil = System.currentTimeMillis() + 2500;
+        io.github.josuam.milosmap.Hud.mapOnly(Component.literal(words));
     }
 
     /** Die Bestätigung, die zuletzt gezeigt wurde. */
@@ -77,19 +78,17 @@ final class MapInfoBar {
         if (notice == null) return;
         String line = notice.getString().lines().findFirst().orElse("");
         var font = screen.font();
-        line = font.plainSubstrByWidth(line, Math.max(0, screen.width - 32));
-        int w = font.width(line) + 10, x = (screen.width - w) / 2;
-        GuiStyle.panel(g, x, 6, w, 15);
-        g.text(font, line, x + 5, 10, GuiStyle.WHITE);
+        int left = screen.noticeLeft(), right = coordsAt[0] - 12;
+        int room = right - left - 8;
+        if (room < 16) return;
+        if (font.width(line) > room) line = font.plainSubstrByWidth(line, Math.max(0, room - font.width("…"))) + "…";
+        int w = font.width(line) + 8, x = left + (right - left - w) / 2;
+        g.fill(x, TOP + 2, x + w, TOP + 14, 0xD0101010);
+        g.text(font, line, x + 4, TOP + 4, GuiStyle.WHITE);
     }
 
     void drawToast(GuiGraphicsExtractor g) {
-        if (toast == null || System.currentTimeMillis() > toastUntil) return;
-        // Neben einem offenen Fenster, nicht darauf.
-        int free = panel.section() == null ? screen.width : screen.width - panel.width() - SidePanel.RAIL - 8;
-        int w = screen.font().width(toast) + 12, x = Math.max(2, (free - w) / 2);
-        GuiStyle.panel(g, x, 46, w, 16);
-        g.text(screen.font(), toast, x + 6, 50, GuiStyle.GOOD);
+        // Bestätigungen erscheinen in drawNotice.
     }
 
     // ----- Unten ---------------------------------------------------------------------------------------------------------

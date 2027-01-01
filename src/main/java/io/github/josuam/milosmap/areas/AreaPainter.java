@@ -28,7 +28,22 @@ final class AreaPainter {
     private static String flashed = "";
     private static long flashEnd;
 
+    private record Label(String id, int x, int y, int width) {}
+    private static final List<Label> labels = new ArrayList<>();
+
     private AreaPainter() {}
+
+    static void beginLabels() { labels.clear(); }
+
+    static boolean clickLabel(double x, double y) {
+        for (Label label : labels) {
+            if (x >= label.x && x < label.x + label.width && y >= label.y && y < label.y + 9) {
+                flash(label.id);
+                return true;
+            }
+        }
+        return false;
+    }
 
     static void flash(String id) {
         flashed = id;
@@ -50,7 +65,7 @@ final class AreaPainter {
         if (flash) width++;
         int stroke = width;
         // Standardmäßig nur der Rand: Große Gebiete legten sich sonst wie ein Kasten über die Karte.
-        boolean filled = AreaFeature.filled();
+        boolean filled = !Area.fromWeb(area.object()) && AreaFeature.filled();
         if (filled || flash) AreaFeature.fill(quads, view, rings, look.fill());
         if (filled && look.hatched()) {
             // Am Kartenursprung verankert: So wandert die Schraffur beim Schieben mit dem Gebiet.
@@ -86,7 +101,7 @@ final class AreaPainter {
         }
         double wide = right - left, high = bottom - top;
         if (wide < 24 || high < 10) return;
-        List<Person> people = people(area);
+        List<Person> people = Area.fromWeb(area.object()) ? List.of() : people(area);
         // Ohne eigenen Namen sagen die Leute, wessen es ist; sonst die Art.
         String name = !area.name().isEmpty() ? area.name()
                 : people.isEmpty() && !area.art().equals(AreaRules.FREE_ART) ? SidePanel.text("milosmap_areas.art." + area.art()) : "";
@@ -112,9 +127,10 @@ final class AreaPainter {
             int start = x - (view.font().width(name) + icon) / 2;
             if (icon != 0) io.github.josuam.milosmap.mapscreen.Icons.draw(g, "pickaxe", start, y - 1, 0xFFFFAA33);
             g.text(view.font(), name, start + icon, y + 1, 0xFFFFFFFF, true);
+            if (Area.fromWeb(area.object())) labels.add(new Label(area.id(), start + icon, y + 1, view.font().width(name)));
             y += 10;
         }
-        if (!assigned.isEmpty()) {
+        if (!assigned.isEmpty() && !Area.fromWeb(area.object())) {
             g.text(view.font(), assigned, x - view.font().width(assigned) / 2, y + 1, 0xFF000000 | look(area, false).border(), true);
             y += 10;
         }

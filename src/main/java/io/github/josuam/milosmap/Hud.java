@@ -58,8 +58,7 @@ public final class Hud {
     public static void mapOpened() { important = false; }
 
     public static Component mapNotice() {
-        var visible = NOTICES.visible(System.currentTimeMillis());
-        return visible.isEmpty() ? null : visible.getLast();
+        return NOTICES.next(System.currentTimeMillis());
     }
 
     public static Component progress() {

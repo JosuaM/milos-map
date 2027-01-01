@@ -54,14 +54,14 @@ public final class GuiStyle {
 
     /** The dark Minecraft menu surface: almost black, with a light gray outer rim and a dark inner rim. */
     public static void panel(GuiGraphicsExtractor g, int x, int y, int w, int h) {
-        g.fill(x, y, x + w, y + h, 0xF0404347);
+        g.fill(x, y, x + w, y + h, 0xF0181818);
         g.outline(x, y, w, h, 0xFF8A8A8A);
         if (w > 2 && h > 2) g.outline(x + 1, y + 1, w - 2, h - 2, 0xFF303030);
     }
 
     /** Wie {@link #panel}, aber durchscheinend: die Karte bleibt dahinter zu sehen. */
     public static void glass(GuiGraphicsExtractor g, int x, int y, int w, int h) {
-        g.fill(x, y, x + w, y + h, 0xC0404347);
+        g.fill(x, y, x + w, y + h, 0xC0181818);
         g.outline(x, y, w, h, 0xFF8A8A8A);
     }
 

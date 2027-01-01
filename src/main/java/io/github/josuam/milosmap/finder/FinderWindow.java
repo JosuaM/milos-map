@@ -173,7 +173,7 @@ final class FinderWindow {
         boolean over = onKnob(screen, mx, my);
         if (open) {
             // Knopf und Suchfeld bilden eine graue Fläche.
-            g.fill(X, y, MapSearch.LEFT + 1, y + KNOB, 0xF4505050);
+            g.fill(X, y, MapSearch.LEFT + 1, y + KNOB, 0xF4181818);
             int rim = focused || over ? 0xFFA0A0A0 : 0x80808080;
             g.fill(X, y, MapSearch.LEFT + 1, y + 1, rim);
             g.fill(X, y + KNOB - 1, MapSearch.LEFT + 1, y + KNOB, rim);
@@ -184,6 +184,7 @@ final class FinderWindow {
             g.fill(X, y, X + KNOB, y + KNOB, 0x60101010);
         }
         g.item(FinderIcons.shulker(), X + 2, y + 2);
+        g.fill(X + 15, y + 14, X + 19, y + 18, open ? 0xFF40D060 : 0xFF707070);
         if (FinderShare.news && !open) g.fill(X + 14, y + 2, X + 18, y + 6, GOLD);
         if (over && !open) hint(g, screen, T + "title", mx, my);
     }
@@ -385,7 +386,7 @@ final class FinderWindow {
         GuiStyle.clickSound();
         FinderFeature.show(open);
         // Finder und Spielersuche teilen sich das Feld, nicht den Text.
-        screen.search().clear();
+        // Der eingegebene Suchtext bleibt beim Umschalten erhalten.
         MapSearch.finderMode = open;
         page = 0;
         if (open) {

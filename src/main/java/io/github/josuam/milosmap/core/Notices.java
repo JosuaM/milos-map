@@ -38,5 +38,16 @@ public final class Notices<T> {
         return entries.stream().map(e -> e.text).toList();
     }
 
+    /** Eine Meldung nach der anderen mit voller Anzeigezeit. */
+    public T next(long now) {
+        while (!entries.isEmpty()) {
+            Entry<T> first = entries.getFirst();
+            if (first.since < 0) first.since = now;
+            if (now - first.since < first.millis) return first.text;
+            entries.removeFirst();
+        }
+        return null;
+    }
+
     public void clear() { entries.clear(); }
 }

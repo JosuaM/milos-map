@@ -220,6 +220,7 @@ public final class AreaFeature implements Feature {
         }
         if (planning()) input.preview(quads, view, dimension, mouseX, mouseY);
         quads.draw(g);
+        AreaPainter.beginLabels();
         for (int i = 0; i < areas.size(); i++) AreaPainter.label(g, view, areas.get(i), corners.shape(areas.get(i)), shapes.get(i));
         Area area = planning() ? chosen(view) : null;
         if (area != null && AreaBook.mayShape(area)) corners.draw(g, view, area);
@@ -271,18 +272,7 @@ public final class AreaFeature implements Feature {
     public boolean clicked(MapView view, double x, double y) {
         look(view);
         if (planning()) return input.click(view, tool, x, y);
-        if (!hidden() && Points.dimensionOf(view.layer()) != null) {
-            int bx = (int) Math.floor(view.blockX(x)), bz = (int) Math.floor(view.blockZ(y));
-            var dimension = Points.dimensionOf(view.layer());
-            var target = PlanActions.areas(dimension).stream()
-                    .filter(area -> io.github.josuam.milosmap.core.Areas.contains(area.rings(), bx, bz))
-                    .min(java.util.Comparator.comparingDouble(area -> {
-                        int[] b = io.github.josuam.milosmap.core.Areas.bounds(area.rings());
-                        return (b[2] - (double) b[0]) * (b[3] - (double) b[1]);
-                    }));
-            target.ifPresent(area -> AreaPainter.flash(area.id()));
-        }
-        return false;
+        return !hidden() && AreaPainter.clickLabel(x, y);
     }
 
     static void say(Component problem) {

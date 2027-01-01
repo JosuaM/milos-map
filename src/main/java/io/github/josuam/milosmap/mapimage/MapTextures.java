@@ -312,6 +312,7 @@ public final class MapTextures {
         e.loading = true;
         e.stale = false;
         e.look = look;
+        e.cut = ImageAge.cut(key.dimension());
         e.computedAt = e.requestedAt = now;
         return true;
     }

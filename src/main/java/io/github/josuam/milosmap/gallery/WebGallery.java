@@ -46,7 +46,7 @@ public final class WebGallery {
             JsonObject view = JsonParser.parseString(about).getAsJsonObject().getAsJsonObject("ansehen");
             JsonElement named = view.get("galerie");
             URI address = named != null && named.isJsonPrimitive() ? URI.create(named.getAsString())
-                    : URI.create(view.get("bloecke").getAsString()).resolve("../../seiten/galerie.html");
+                    : URI.create(view.get("bloecke").getAsString()).resolve("../../seiten/galerie");
             return allowed(address) ? address : null;
         } catch (RuntimeException e) {
             return null;
@@ -63,7 +63,7 @@ public final class WebGallery {
     static List<Album> load(URI source) throws IOException, InterruptedException {
         List<Album> albums = new ArrayList<>();
         for (String[] entry : entries(page(source))) {
-            URI address = source.resolve(entry[0] + ".html");
+            URI address = source.resolve(entry[0]);
             try {
                 Album album = album(entry[0], entry[1], page(address), address);
                 if (album != null) albums.add(album);
@@ -149,7 +149,7 @@ public final class WebGallery {
         require(album.pictures().get(1).toString().equals("https://example.org/oneblock%20-%20webp/onebloc2.webp"), "picture: " + album.pictures());
         require(album.previews().get(0).toString().equals("https://example.org/vorschau/oneblock%20-%20webp/onebloc1.webp"), "preview: " + album.previews());
         require(sourceOf("{\"ansehen\":{\"bloecke\":\"https://example.org/s26map/bloecke/bloecke.json\"}}").toString()
-                .equals("https://example.org/seiten/galerie.html") && sourceOf("{}") == null, "source");
+                .equals("https://example.org/seiten/galerie") && sourceOf("{}") == null, "source");
     }
 
     private static void require(boolean ok, String what) {

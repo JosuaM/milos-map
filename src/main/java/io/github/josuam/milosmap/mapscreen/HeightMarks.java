@@ -41,8 +41,8 @@ final class HeightMarks {
         };
         for (Mark mark : choices) {
             if (mark.ore && !ores) continue;
-            int y = at.applyAsInt(mark.height), left = x - 12;
-            while (taken(left, y)) left -= 11;
+            int y = at.applyAsInt(mark.height), left = x + 48;
+            while (taken(left, y)) left += 11;
             marks.add(new Placed(mark, left, y));
         }
     }
@@ -58,7 +58,7 @@ final class HeightMarks {
     }
 
     void draw(GuiGraphicsExtractor g, MapScreen screen, int mx, int my) {
-        for (Placed p : marks) g.fill(p.x, p.y, track + 6, p.y + 1, GuiStyle.WHITE);
+        for (Placed p : marks) g.fill(track + 6, p.y, p.x + 1, p.y + 1, GuiStyle.WHITE);
         for (Placed p : marks) {
             GuiStyle.panel(g, p.x, p.y - 5, 10, 10);
             g.pose().pushMatrix();

@@ -162,6 +162,8 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
     }
 
     /** Die Bestätigung, die zuletzt gezeigt wurde (Spieltest). */
+    int noticeLeft() { return layers.noticeLeft(); }
+
     public String toasted() { return info.toasted(); }
 
     /** Mitte des geöffneten 3-Punkte-Eintrags in Bildschirm-x, oder -1, wenn der Eintrag fehlt (auch für den Spieltest). */

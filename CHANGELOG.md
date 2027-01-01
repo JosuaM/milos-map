@@ -1,5 +1,15 @@
 # Änderungen
 
+## 0.69.1
+**Fehlerbehebung**
+
+- Der Höhenregler steht am linken Bildschirmrand.
+- Meldungen erscheinen nacheinander in der oberen Kartenleiste.
+- Übernommene Gebiete zeigen ihre Grenzen und blinken beim Klick auf ihren Namen.
+- Fenster sind wieder dunkel. Der Item-Finder lässt sich ein- und ausschalten, der Suchtext bleibt erhalten.
+- Unveränderte Kartenbilder werden bei aufgeschnittenen Ebenen nicht ständig neu gezeichnet.
+- Die Galerie öffnet die aktuelle Adresse der Webseite.
+
 ## 0.69.0
 **Großes Update**
 
