@@ -42,6 +42,9 @@
   "version": "0.69.0",
   "minecraft": "26.4.1",
   "datum": "2027-01-01",
-  "sha256": "36d9dd29abb7acea3d0bd785f3e2263e69623a60d0a4cbf991ea34ccb275e18b"
+  "sha256": "36d9dd29abb7acea3d0bd785f3e2263e69623a60d0a4cbf991ea34ccb275e18b",
+  "hochladen": {
+   "seit": "2027-01-01T20:27:44.456Z"
+  }
  }
 ]
