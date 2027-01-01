@@ -318,7 +318,7 @@ if (hasProperty('radar')) {
     tasks.matching { it.name == 'runClientGameTest' }.configureEach { systemProperty 'milosmap.radar', 'true' }
 }
 
-// Vergleich mit Xaero, jede Karten-Mod für sich in einem eigenen Spiel: ./gradlew runVergleich -Pmit=milo|xaero|nichts
+// Vergleich mit Xaero, jede Karten-Mod für sich in einem eigenen Spiel; normal mit 8 GB, damit die Grenze die Messung nicht verdeckt: ./gradlew runVergleich -Pmit=milo|xaero|nichts
 // (für xaero dazu -PxaeroMods=<Ordner mit dessen JARs>). Die jeweils andere Mod liegt dann gar nicht im Klassenpfad;
 // der Lauf bricht ab, wenn doch (Vergleich.java). -PzusatzMods=<Ordner> lädt die JARs darin wie ein Modpack dazu.
 // Der ganze Vergleich samt Dokument: node tools/karte/messen.mjs (Home).
@@ -352,12 +352,15 @@ loom {
             source sourceSets.vergleich
             runDir "build/run/vergleich-${mit}"
             // Ein einfacher PC, nachgestellt: -Pheap=1536m -Pkerne=2 -Psicht=8 -Psparkerne (nur die langsamen Kerne des Macs), dazu -Plite.
-            vmArg "-Xmx${findProperty('heap') ?: '4g'}"
+            vmArg "-Xmx${findProperty('heap') ?: '8g'}"
             if (findProperty('kerne')) vmArg "-XX:ActiveProcessorCount=${findProperty('kerne')}"
             if (findProperty('sicht')) vmArg "-Dvergleich.sicht=${findProperty('sicht')}"
             if (findProperty('zusatzMods')) vmArg "-Dfabric.addMods=${file(findProperty('zusatzMods')).absolutePath}"
             if (findProperty('resize') != null) vmArg '-Dvergleich.resize=true'
             if (findProperty('sparkerne') != null) vmArg '-Dvergleich.sparkerne=true'
+            // -PteilenLinie=<Datei>: die Gemeinschaftskarte gegen einen Kartenserver auf diesem Rechner mitverbinden (nur milo)
+            if (findProperty('teilenLinie')) vmArg "-Dvergleich.teilen=${file(findProperty('teilenLinie')).absolutePath}"
+            if (findProperty('teilenLinie')) vmArg "-Dmilosmap.test=true"
             vmArg "-Dvergleich.mit=${mit}"
             // -Pjfr=<Datei>: womit die Threads ihre Zeit verbringen (danach: jfr view hot-methods <Datei>)
             if (findProperty('jfr')) vmArg "-XX:StartFlightRecording=filename=${findProperty('jfr')},settings=profile"
