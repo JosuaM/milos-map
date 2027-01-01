@@ -356,7 +356,6 @@ loom {
             if (findProperty('kerne')) vmArg "-XX:ActiveProcessorCount=${findProperty('kerne')}"
             if (findProperty('sicht')) vmArg "-Dvergleich.sicht=${findProperty('sicht')}"
             if (findProperty('zusatzMods')) vmArg "-Dfabric.addMods=${file(findProperty('zusatzMods')).absolutePath}"
-            if (findProperty('resize') != null) vmArg '-Dvergleich.resize=true'
             if (findProperty('sparkerne') != null) vmArg '-Dvergleich.sparkerne=true'
             // -PteilenLinie=<Datei>: die Gemeinschaftskarte gegen einen Kartenserver auf diesem Rechner mitverbinden (nur milo)
             if (findProperty('teilenLinie')) vmArg "-Dvergleich.teilen=${file(findProperty('teilenLinie')).absolutePath}"
@@ -364,10 +363,11 @@ loom {
             vmArg "-Dvergleich.mit=${mit}"
             // -Pjfr=<Datei>: womit die Threads ihre Zeit verbringen (danach: jfr view hot-methods <Datei>)
             if (findProperty('jfr')) vmArg "-XX:StartFlightRecording=filename=${findProperty('jfr')},settings=profile"
-            // -Pfenster=640x360: Der Grafikchip hat kaum etwas zu tun, die Bildrate zeigt dann den Prozessor. -Pkurz: nur stehen und fliegen.
+            // -Pfenster=640x360: Der Grafikchip hat kaum etwas zu tun, die Bildrate zeigt dann den Prozessor.
             def fenster = (findProperty('fenster') ?: '1600x900').toString().split('x')
             programArgs '--width', fenster[0], '--height', fenster[1]
-            if (findProperty('kurz') != null) vmArg '-Dvergleich.kurz=true'
+            // -Pprobe: kurzer Durchlauf, der nur die Nachweise prüft (Vergleich.java).
+            if (findProperty('probe') != null) vmArg '-Dvergleich.probe=true'
         }
         // -Pgrafik=opengl|vulkan: womit runVergleich und runClientGameTest zeichnen. Ohne Angabe wählt Minecraft (am Mac Vulkan).
         if (findProperty('grafik')) {
