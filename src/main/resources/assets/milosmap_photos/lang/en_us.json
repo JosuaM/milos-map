@@ -49,5 +49,9 @@
   "milosmap_photos.gone": "That photo is already settled.",
   "milosmap_photos.deny.ask": "Rejecting deletes the photo on the server.",
   "milosmap_photos.deny.sure": "Really reject",
-  "milosmap_photos.card.hint": "%s: decide"
+  "milosmap_photos.card.hint": "%s: decide",
+  "milosmap_photos.menu.hide": "Hide on map",
+  "milosmap_photos.menu.show_all": "Show hidden photos again",
+  "milosmap_photos.menu.set": "Move to set %s",
+  "milosmap_photos.menu.share_set": "Share to %s"
 }

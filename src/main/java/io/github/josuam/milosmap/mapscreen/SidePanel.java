@@ -40,7 +40,7 @@ public final class SidePanel {
     private record Element(String id, int x, int y, int w, int h, Painter painter, DoubleConsumer press, boolean drag, String tip) {
         Element boxed(boolean open) {
             return new Element(id, x, y, w, h, (g, left, top, ww, hovered) -> {
-                g.fill(left, top, left + ww, top + h, 0xFF202020);
+                g.fill(left, top, left + ww, top + h, 0x8017191C);
                 g.outline(left, top, ww, h, open ? 0xFFA0A0A0 : 0xFF505050);
             }, press, drag, tip);
         }
@@ -85,8 +85,38 @@ public final class SidePanel {
 
     boolean shows(PanelTab tab) { return section == tab; }
 
+    private final java.util.Deque<String> previous = new java.util.ArrayDeque<>();
+    private final java.util.Deque<String> next = new java.util.ArrayDeque<>();
+
+    private String current() { return section == null ? "" : section.id(); }
+
+    /** Mit rechts zurück durch die geöffneten Fenster. */
+    boolean back() {
+        if (previous.isEmpty()) return false;
+        next.push(current());
+        select(previous.pop());
+        MapMemory.panel(current());
+        screen.rebuild();
+        return true;
+    }
+
+    /** Vorwärts durch die Fenster nach einem Schritt zurück. */
+    boolean forward() {
+        if (next.isEmpty()) return false;
+        previous.push(current());
+        select(next.pop());
+        MapMemory.panel(current());
+        screen.rebuild();
+        return true;
+    }
+
     /** Opens the tab with this id; an unknown or unavailable one (and {@code ""}) closes the window. */
     public void show(String id) {
+        if (!current().equals(id)) {
+            previous.push(current());
+            if (previous.size() > 40) previous.removeLast();
+            next.clear();
+        }
         select(id);
         MapMemory.panel(section == null ? "" : section.id());
         screen.rebuild();

@@ -78,6 +78,9 @@ public final class WaypointsSelfTest {
                 "[{\"id\":\"069a79f4-44e9-4726-a5be-fca90e38aaf5\",\"name\":\"Alex\"}]"));
         check(members.size() == 1 && members.get(0).id().equals("069a79f444e94726a5befca90e38aaf5")
                 && MemberList.add(members, new MemberList.Member("", "ALEX")).size() == 1, "members");
+        List<MemberList.Member> roles = List.of(new MemberList.Member(members.getFirst().id(), "Alex", true),
+                new MemberList.Member("0123456789abcdef0123456789abcdef", "Bo"));
+        check(MemberList.read(MemberList.json(roles, true)).equals(roles), "Besitzer und Mitglieder bleiben erhalten");
     }
 
     public static void run() throws Exception {

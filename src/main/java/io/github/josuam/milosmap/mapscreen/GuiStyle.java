@@ -54,14 +54,14 @@ public final class GuiStyle {
 
     /** The dark Minecraft menu surface: almost black, with a light gray outer rim and a dark inner rim. */
     public static void panel(GuiGraphicsExtractor g, int x, int y, int w, int h) {
-        g.fill(x, y, x + w, y + h, 0xF0101010);
+        g.fill(x, y, x + w, y + h, 0xF0404347);
         g.outline(x, y, w, h, 0xFF8A8A8A);
         if (w > 2 && h > 2) g.outline(x + 1, y + 1, w - 2, h - 2, 0xFF303030);
     }
 
     /** Wie {@link #panel}, aber durchscheinend: die Karte bleibt dahinter zu sehen. */
     public static void glass(GuiGraphicsExtractor g, int x, int y, int w, int h) {
-        g.fill(x, y, x + w, y + h, 0xA0101010);
+        g.fill(x, y, x + w, y + h, 0xC0404347);
         g.outline(x, y, w, h, 0xFF8A8A8A);
     }
 
@@ -121,10 +121,14 @@ public final class GuiStyle {
     }
 
     private static void paintTooltip(GuiGraphicsExtractor g, Font font, String words, int x, int y, int screenWidth, int screenHeight) {
-        int w = font.width(words) + 8, h = 14;
+        var lines = font.split(net.minecraft.network.chat.Component.literal(words), Math.max(12, Math.min(320, screenWidth - 12)));
+        int w = 0;
+        for (var line : lines) w = Math.max(w, font.width(line));
+        w += 8;
+        int h = lines.size() * 10 + 4;
         x = Math.max(2, Math.min(x, screenWidth - w - 2));
         y = Math.max(2, Math.min(y, screenHeight - h - 2));
         panel(g, x, y, w, h);
-        g.text(font, words, x + 4, y + 3, WHITE);
+        for (int i = 0; i < lines.size(); i++) g.text(font, lines.get(i), x + 4, y + 3 + i * 10, WHITE);
     }
 }

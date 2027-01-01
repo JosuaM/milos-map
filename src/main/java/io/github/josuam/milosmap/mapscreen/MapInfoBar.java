@@ -45,6 +45,14 @@ final class MapInfoBar {
     /** Die Koordinaten oben: linke und rechte Kante, und das Feld, solange man sie bearbeitet. */
     private final int[] coordsAt = new int[2];
     private EditBox jump;
+    private int unlockLeft, unlockRight;
+
+    boolean unlock(double x, double y) {
+        if (marks.following() == null || x < unlockLeft || x >= unlockRight || y < 30 || y >= 46) return false;
+        Follow.clear();
+        GuiStyle.clickSound();
+        return true;
+    }
 
     MapInfoBar(MapScreen screen, SidePanel panel, MapTerrain terrain, MapOverlays overlays, PlayerMarks marks) {
         this.screen = screen;
@@ -63,6 +71,17 @@ final class MapInfoBar {
 
     /** Die Bestätigung, die zuletzt gezeigt wurde. */
     String toasted() { return toast; }
+
+    void drawNotice(GuiGraphicsExtractor g) {
+        Component notice = io.github.josuam.milosmap.Hud.mapNotice();
+        if (notice == null) return;
+        String line = notice.getString().lines().findFirst().orElse("");
+        var font = screen.font();
+        line = font.plainSubstrByWidth(line, Math.max(0, screen.width - 32));
+        int w = font.width(line) + 10, x = (screen.width - w) / 2;
+        GuiStyle.panel(g, x, 6, w, 15);
+        g.text(font, line, x + 5, 10, GuiStyle.WHITE);
+    }
 
     void drawToast(GuiGraphicsExtractor g) {
         if (toast == null || System.currentTimeMillis() > toastUntil) return;
@@ -90,17 +109,24 @@ final class MapInfoBar {
     void drawBottomLine(GuiGraphicsExtractor g, String viewed, int right) {
         var font = screen.font();
         int width = screen.width;
-        String statusText = MilosMapClient.renderLine().getString();
+        Component progress = io.github.josuam.milosmap.Hud.progress();
+        String statusText = progress == null ? "" : progress.getString();
         Component guide = Guide.line();
         String first = !statusText.isEmpty() ? statusText : ShareClient.inLobby() ? text("milos_map.screen.lobby") : guide != null ? guide.getString() : mapState(viewed);
         int color = !statusText.isEmpty() ? MilosMapClient.rendering ? 0xFFFFD060 : MilosMapClient.renderFailed ? 0xFFE0A0A0 : 0xFFA0D0A0
                 : guide != null && !ShareClient.inLobby() ? 0xFFFF9090 : 0xFFB0C0D0;
         String following = marks.following();
         if (following != null) {
-            String words = font.plainSubstrByWidth(Component.translatable("milos_map.screen.following", following).getString(), width - 16);
-            int w = font.width(words) + 10, x = (width - w) / 2;
-            g.fill(x, 30, x + w, 44, 0xC0000000);
-            g.text(font, words, x + 5, 33, 0xFF80E090);
+            String unlock = text("milos_map.screen.unlock");
+            int button = font.width(unlock) + 10;
+            String words = font.plainSubstrByWidth(Component.translatable("milos_map.screen.following", following).getString(), Math.max(0, width - button - 40));
+            int w = font.width(words) + 10 + button, x = (width - w) / 2;
+            unlockLeft = x + w - button;
+            unlockRight = x + w;
+            GuiStyle.panel(g, x, 30, w, 16);
+            g.text(font, words, x + 5, 34, 0xFF80E090);
+            GuiStyle.inset(g, unlockLeft, 30, button, 16, false, true);
+            g.text(font, unlock, unlockLeft + 5, 34, GuiStyle.WHITE);
         }
         int from = MapSearch.LEFT + MapSearch.WIDTH + 4, room = right - from - 10;
         int y = screen.height - 17;
@@ -256,7 +282,6 @@ final class MapInfoBar {
         Integer x = axis(found.get(0), player == null ? null : player.getBlockX());
         Integer z = axis(found.get(found.size() - 1), player == null ? null : player.getBlockZ());
         if (x == null || z == null) return;
-        marks.stopFollowing();
         screen.centerBeside(x, z);
         endJump();
     }

@@ -68,6 +68,7 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
     private final MapSelection selection = new MapSelection(this, view);
     private final MapContextMenu menu = new MapContextMenu(this, view, selection);
     private final LayerBar layers = new LayerBar(this, view, tiles, overlays);
+    private final ImportBadge importBadge = new ImportBadge(this);
     private final MapRail rail = new MapRail(this, panel);
     private final MapInfoBar info = new MapInfoBar(this, panel, terrain, overlays, marks);
 
@@ -205,8 +206,8 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
             view.centerOnSelf();
             restoreView();
         }
+        io.github.josuam.milosmap.Hud.mapOpened();
         tiles.restore();
-        menu.close();
         info.reset();
         boolean wantSearch = false;
         if (first != null) {
@@ -343,10 +344,10 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
             drawWithoutWorld(g, mx, my);
             return;
         }
+        marks.keepFollowed();
         String viewed = MilosMapClient.viewedLayer();
         String dimension = SharedMap.shown(viewed);
         tiles.listIfOther(dimension);
-        marks.keepFollowed(viewed);
 
         long started = System.nanoTime();
         MapTextures.newFrame();
@@ -379,6 +380,7 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
             info.drawInfo(g, mx, my);
             if (Settings.ageView) overlays.drawAgeLegend(g, width - 6, MapInfoBar.TOP + 20);
             layers.draw(g, mx, my);
+            importBadge.draw(g, mx, my);
             search.drawBox(g, mx, my);
             drawWidget(g, search.field());
         }
@@ -392,6 +394,7 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
         rail.draw(g, mx, my);
         menu.draw(g, mx, my);
         info.drawToast(g);
+        info.drawNotice(g);
         marks.drawEdgeTooltip(g, mx, my);
         GuiStyle.flushTooltips(g);
         Messung.karte(System.nanoTime() - started, missing.blank(), missing.coarse());
@@ -407,6 +410,7 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
         search.setVisible(false);
         drawWidgets(g);
         rail.draw(g, mx, my);
+        info.drawNotice(g);
         GuiStyle.flushTooltips(g);
     }
 
@@ -503,7 +507,6 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
         if (!dimension.equals(Points.dimensionOf(MilosMapClient.viewedLayer()))) {
             showLayer(LayerBar.layerFor(dimension, MilosMapClient.layers(tiles.recordedLayers())));
         }
-        marks.stopFollowing();
         centerBeside(x, z);
     }
 
@@ -543,7 +546,7 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
     // ----- Ebenen und Gebiete --------------------------------------------------------------------------------------------
 
     /** Zeigt diese Ebene der Karte. Messläufe rufen das beim Namen auf. */
-    void showLayer(String layer) {
+    public void showLayer(String layer) {
         String dimension = Names.dimensionOf(layer);
         // Die Kacheln der alten Dimension liegen hier woanders.
         if (view.switchDimension(dimension)) tiles.forget();
@@ -556,7 +559,7 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
     }
 
     /** Schneidet die Karte auf dieser Höhe auf; {@code null}: die ganze Oberfläche. Der Vergleichslauf ruft das beim Namen auf. */
-    void cutAt(Integer y) {
+    public void cutAt(Integer y) {
         if (y == null) return;
         boolean fresh = !Names.isCut(MilosMapClient.viewedLayer());
         MapStore.cutY(y);
@@ -609,6 +612,8 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
             return true;
         }
         // The menu comes first: whatever else is laid over the screen (another mod, for example) must not swallow its clicks.
+        if (e.button() == LEFT && !wideWindow() && info.unlock(e.x(), e.y())) return true;
+        if (e.button() == LEFT && !wideWindow() && !panel.contains(e.x(), e.y()) && importBadge.click(e.x(), e.y())) return true;
         if (e.button() == LEFT && rail.click(e.x(), e.y())) {
             setFocused(null);
             return true;
@@ -629,6 +634,8 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
         }
         if (e.button() == LEFT && !panel.contains(e.x(), e.y()) && info.clickCoords(e.x(), e.y())) return true;
         boolean inPanel = panel.contains(e.x(), e.y());
+        if (inPanel && e.button() == RIGHT && panel.back()) return true;
+        if (inPanel && e.button() == MIDDLE && panel.forward()) return true;
         if (e.button() == LEFT && inPanel && panel.click(e.x(), e.y())) {
             if (!(getFocused() instanceof EditBox box && box.isMouseOver(e.x(), e.y()))) setFocused(null);
             return true;
@@ -691,12 +698,10 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
             if (pressedHead != null && Math.abs(e.x() - pressedX) < DRAG_FROM && Math.abs(e.y() - pressedY) < DRAG_FROM) return true;
             pressedHead = null;
             if (Math.abs(e.x() - pressedX) >= DRAG_FROM || Math.abs(e.y() - pressedY) >= DRAG_FROM) plainClick = false;
-            marks.stopFollowing();
-            view.pan(dx, dy);
+            if (marks.following() == null) view.pan(dx, dy);
             return true;
         }
         if (selection.dragging() && e.button() == RIGHT) {
-            marks.stopFollowing();
             selection.dragTo(e.x(), e.y(), DRAG_FROM);
             return true;
         }
@@ -738,7 +743,7 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
     @Override
     public boolean mouseScrolled(double x, double y, double scrollX, double scrollY) {
         if (scrollY == 0) return super.mouseScrolled(x, y, scrollX, scrollY);
-        menu.close();
+        if (menu.isOpen()) return true;
         if (panel.contains(x, y)) { panel.scroll(scrollY); return true; }
         if (noMap()) return true;
         if (search.contains(x, y) || layers.scroll(x, y, scrollY)) return true;
@@ -753,7 +758,7 @@ public final class MapScreen extends CompatScreen implements MapView, MapSearch.
         var mc = Minecraft.getInstance();
         double x = mc.mouseHandler.getScaledXPos(mc.getWindow()), y = mc.mouseHandler.getScaledYPos(mc.getWindow());
         if (panel.contains(x, y) || search.contains(x, y)) return;
-        menu.close();
+        if (menu.isOpen()) return;
         view.zoomAt(x, y, factor);
     }
 

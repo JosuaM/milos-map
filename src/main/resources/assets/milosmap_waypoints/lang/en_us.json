@@ -1,4 +1,11 @@
 {
+  "milosmap_waypoints.fetch_group": "To Xaero · %s",
+  "milosmap_waypoints.slice": "Show at all heights",
+  "milosmap_waypoints.map_point": "Map and minimap",
+  "milosmap_waypoints.world_point": "First person",
+  "milosmap_waypoints.slice_point": "Other heights",
+  "milosmap_waypoints.linked": "Nether linked",
+  "milosmap_waypoints.unlinked": "Nether unlinked",
   "milosmap_waypoints.lifetime.left": "Auto-delete: in %s h",
   "milosmap_waypoints.title": "Waypoints",
   "milosmap_waypoints.shown": "Show waypoints on the map (all sets)",
@@ -108,7 +115,7 @@
   "milosmap_waypoints.empty": "No waypoints yet.",
   "milosmap_waypoints.people": "Players and their bases",
   "milosmap_waypoints.menu.info": "Info",
-  "milosmap_waypoints.pictures": "Pictures (%s)",
+  "milosmap_waypoints.picture_count": "Pictures (%s)",
   "milosmap_waypoints.details": "More",
   "milosmap_waypoints.less": "Less",
   "milosmap_waypoints.plan": "Plan",
@@ -136,5 +143,8 @@
   "milosmap_waypoints.category.portal": "Portal",
   "milosmap_waypoints.ghost": "Unfinished – click to reopen",
   "milosmap_waypoints.set_on_tip": "Set is on the map (click to hide)",
-  "milosmap_waypoints.set_off_tip": "Set is hidden (click to show)"
+  "milosmap_waypoints.set_off_tip": "Set is hidden (click to show)",
+  "milosmap_waypoints.visibility.cut": "Show outside slice height",
+  "milosmap_waypoints.visibility.map": "Waypoint on map",
+  "milosmap_waypoints.visibility.world": "Waypoint in world"
 }

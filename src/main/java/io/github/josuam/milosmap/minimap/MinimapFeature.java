@@ -93,7 +93,7 @@ public final class MinimapFeature implements Feature {
     private static double[] whole(double[] at) { return new double[] {Math.floor(at[0]), Math.floor(at[1])}; }
 
     @Override
-    public String settingsSection() { return "game"; }
+    public String settingsSection() { return "minimap"; }
 
     @Override
     public void settings(SidePanel panel) {

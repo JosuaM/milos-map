@@ -168,6 +168,7 @@ final class GeruestScene {
         });
         ctx.setScreen(() -> new MapScreen("settings"));
         ctx.waitTicks(5);
+        ctx.runOnClient(mc -> ((MapScreen) mc.gui.screen()).press("settings_game", 0.5));
         ctx.runOnClient(mc -> ((MapScreen) mc.gui.screen()).press("autojoin", 0.5));
         ctx.waitTicks(5);
         ctx.takeScreenshot("geruest-autojoin");

@@ -49,5 +49,9 @@
   "milosmap_photos.gone": "Das Foto ist schon erledigt.",
   "milosmap_photos.deny.ask": "Ablehnen löscht das Foto auf dem Server.",
   "milosmap_photos.deny.sure": "Wirklich ablehnen",
-  "milosmap_photos.card.hint": "%s: entscheiden"
+  "milosmap_photos.card.hint": "%s: entscheiden",
+  "milosmap_photos.menu.hide": "Auf der Karte ausblenden",
+  "milosmap_photos.menu.show_all": "Ausgeblendete Fotos wieder zeigen",
+  "milosmap_photos.menu.set": "In Set %s verschieben",
+  "milosmap_photos.menu.share_set": "In %s teilen"
 }

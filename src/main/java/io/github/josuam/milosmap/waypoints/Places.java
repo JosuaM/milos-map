@@ -97,6 +97,25 @@ public final class Places {
         return null;
     }
 
+    static boolean manage(String id) {
+        if (Members.team()) return true;
+        if (!Members.has("spielerrollen")) return false;
+        for (JsonObject object : Members.objects().of("waypoint")) {
+            if (id.equals(string(object, "id")) && object.get("erstelltVon") instanceof JsonObject creator) {
+                return me().equals(MemberList.id(string(creator, "id")));
+            }
+        }
+        return false;
+    }
+
+    private static String me() {
+        return MemberList.id(net.minecraft.client.Minecraft.getInstance().getUser().getProfileId().toString());
+    }
+
+    static boolean editable(String id) {
+        return manage(id) || Members.has("spielerrollen") && memberList(id).stream().anyMatch(m -> me().equals(m.id()));
+    }
+
     static List<MemberList.Member> memberList(String id) {
         for (JsonObject object : Members.objects().of("waypoint")) {
             if (object.has("id") && object.get("id").getAsString().equals(id) && object.get("daten") instanceof JsonObject data) {

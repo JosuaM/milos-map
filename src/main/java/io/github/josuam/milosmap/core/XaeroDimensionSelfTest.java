@@ -42,6 +42,8 @@ final class XaeroDimensionSelfTest {
         require(steps.number() == 2 && steps.total() == 3 && steps.left(20_000) == -1, "step two of three, nothing to tell yet");
         steps.progress(1, 4);
         require(steps.percent() == 25 && steps.left(20_000) == 30, "the time this step still needs");
+        steps.progress(4, 4);
+        require(steps.percent() == 100 && steps.left(30_000) == -1, "nach dem Ende bleibt keine Restsekunde stehen");
         steps.begin(XaeroSteps.Step.UPLOAD, 50_000);
         require(steps.number() == 3 && steps.percent() == 0 && steps.left(90_000) == -1, "every step counts from its own start");
     }
@@ -59,12 +61,17 @@ final class XaeroDimensionSelfTest {
         Files.writeString(world.resolve(XaeroImport.DONE), "");
         require(XaeroImport.missing(store, XaeroDimension.NETHER) && XaeroImport.missing(store, XaeroDimension.END), "an older import lacks nether and end");
 
+        Files.createDirectories(server.resolve("DIM-1/mw$1"));
+        require(!XaeroImport.has(profiles, "server_example.org", XaeroDimension.NETHER), "leere Ordner sind keine Karte");
+        require(!XaeroImport.has(profiles, "lokal", XaeroDimension.NETHER), "lokale Welten sind keine gleichnamigen Server");
         // Die Decke (127) und im Höhlenbild darunter Böden auf 40 und 90; ein Boden auf 127 gehört zur Decke.
         PillarsSelfTest.layer(server.resolve("DIM-1/mw$1/0_0.zip"), 0, 1, 1, 127, 2, 2, 127);
         PillarsSelfTest.layer(server.resolve("DIM-1/mw$1/caves/0/0_0.zip"), 0, 1, 1, 90, 2, 2, 40, 3, 3, 127);
         PillarsSelfTest.layer(server.resolve("DIM-1/mw$1/caves/2/0_0.zip"), 0, 1, 1, 40);
         require(XaeroImport.has(profiles, "server_example.org", XaeroDimension.NETHER) && !XaeroImport.has(profiles, "server_example.org", XaeroDimension.END),
                 "which dimensions xaero has");
+        Path other = Files.createDirectories(profiles.resolve("two"));
+        require(!XaeroImport.has(other, "server_example.org", XaeroDimension.NETHER), "nur die gewählte Instanz");
         require(XaeroImport.surfaces(store, times, profiles, XaeroDimension.NETHER, "", quiet) == 1, "the nether roof is imported");
         Region roof = store.readRegion(XaeroDimension.NETHER.layer, 0, 0);
         require(roof.isKnown(Region.index(1, 1)) && roof.height[Region.LAYERS - 1][Region.index(2, 2)] == 127, "the roof at its height");

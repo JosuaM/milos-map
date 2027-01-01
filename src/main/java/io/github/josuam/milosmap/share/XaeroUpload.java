@@ -176,18 +176,21 @@ public final class XaeroUpload implements Sender.Bulk {
     private void read(Worlds.World world, String basis, String prefix, String mapName, String worldKey, Path profiles, String chosen)
             throws IOException, InterruptedException {
         steps.begin(XaeroSteps.Step.UPLOAD, System.currentTimeMillis());
-        show(XaeroStatus.line(steps));
+        progress();
         Map<String, Integer> tints = XaeroImport.tintColors(store);
         List<Todo> todo = new ArrayList<>();
-        int all = 0, number = 0;
-        for (XaeroDimension dim : XaeroDimension.values()) {
-            Map<String, List<Path>> regions = XaeroImport.regionFiles(store, dim, worldKey, profiles, chosen);
-            if (regions.isEmpty()) continue;
-            todo.add(new Todo(dim, regions, XaeroImport.pick(store, dim, worldKey, profiles, chosen, null)));
-            all += regions.size();
-        }
+        int number = 0;
         Path doneFile = store.root().resolve(DONE);
         Set<String> done = new HashSet<>(Files.isRegularFile(doneFile) ? Files.readAllLines(doneFile, StandardCharsets.UTF_8) : List.of());
+        for (XaeroDimension dim : XaeroDimension.values()) {
+            if (!alive()) return;
+            Map<String, List<Path>> regions = XaeroImport.regionFiles(store, dim, worldKey, profiles, chosen);
+            String dimension = prefix.isEmpty() ? dim.server : prefix + "_" + dim.server;
+            regions.entrySet().removeIf(region -> done.contains(mark(mapName, dimension, region)));
+            if (regions.isEmpty()) continue;
+            todo.add(new Todo(dim, regions, XaeroImport.pick(store, dim, worldKey, profiles, chosen, null)));
+            total += regions.size();
+        }
         try (HttpClient http = Edition.client().connectTimeout(Duration.ofSeconds(15)).build()) {
             byte[] list = get(http, basis + "/index.js");
             if (list == null) throw new IOException("Die Grundkarte ist nicht erreichbar.");
@@ -198,13 +201,11 @@ public final class XaeroUpload implements Sender.Bulk {
                 String dimension = prefix.isEmpty() ? dim.server : prefix + "_" + dim.server;
                 JsonObject base = dims.has(dimension) ? dims.getAsJsonObject(dimension).getAsJsonObject("t") : new JsonObject();
                 for (var region : part.regions.entrySet()) {
-                    steps.progress(number++, all);
                     if (!alive()) return;
-                    show(XaeroStatus.line(steps));
+                    read = number++;
+                    progress();
                     // Eine Region gibt es in jeder Dimension einmal: Gemerkt und gezählt wird sie mit ihrer.
-                    String id = dim.server + "/" + region.getKey(), mark = mapName + "\t" + dimension + "\t" + region.getKey() + "\t"
-                            + XaeroImport.newest(region.getValue());
-                    if (done.contains(mark)) continue;
+                    String id = dim.server + "/" + region.getKey(), mark = mark(mapName, dimension, region);
                     int split = region.getKey().indexOf('_');
                     int rx = Integer.parseInt(region.getKey().substring(0, split)), rz = Integer.parseInt(region.getKey().substring(split + 1));
                     // Was die Grundkarte schon hat, ist gemessen und bleibt.
@@ -240,16 +241,35 @@ public final class XaeroUpload implements Sender.Bulk {
                 }
             }
         }
+        read = number;
+        progress();
         while (!open.isEmpty()) {
             if (!alive()) return;
             Thread.sleep(500);
         }
+        if (!alive()) return;
         try {
             if (!incomplete) Files.deleteIfExists(store.root().resolve(WANTED));
         } catch (IOException e) {
             MilosMapClient.LOG.warn("Could not clear the pending Xaero upload", e);
         }
         finish(Component.translatable("milos_map.xaero.uploaded", sent));
+    }
+
+    private int total;
+    private volatile int read;
+
+    /** Schon früher hochgeladene Gegenden kosten beim Fortsetzen keine Zeit mehr. */
+    private static String mark(String map, String dimension, Map.Entry<String, List<Path>> region) {
+        return map + "\t" + dimension + "\t" + region.getKey() + "\t" + XaeroImport.newest(region.getValue());
+    }
+
+    /** Erst bestätigte Gegenden zählen, auch solange der Sender nach dem Einlesen noch beschäftigt ist. */
+    private synchronized void progress() {
+        if (running != this) return;
+        steps.progress(Math.max(0, read - open.size()), total);
+        MilosMapClient.renderProgress = steps.done();
+        show(XaeroStatus.line(steps));
     }
 
     /** Aus den Spalten einer Gegend, was zum Kartenserver geht, Chunk für Chunk. */
@@ -454,6 +474,7 @@ public final class XaeroUpload implements Sender.Bulk {
         if (open.computeIfPresent(region, (k, left) -> left - answered > 0 ? left - answered : null) == null) {
             String mark = marks.remove(region);
             if (mark != null) remember(mark);
+            progress();
         }
     }
 

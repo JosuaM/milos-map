@@ -44,10 +44,14 @@ final class AreaPainter {
 
     static void paint(Quads quads, MapView view, Area area, List<List<double[]>> rings, boolean chosen) {
         long left = flashEnd - System.currentTimeMillis();
-        AreaRules.Look look = look(area, chosen || left > 0 && flashed.equals(area.id()) && left / 400 % 2 == 1);
+        boolean flash = left > 0 && flashed.equals(area.id()) && left / 400 % 2 == 1;
+        AreaRules.Look look = look(area, chosen || flash);
+        int width = Math.min(look.width(), view.zoom() < 0.5 ? 1 : 2);
+        if (flash) width++;
+        int stroke = width;
         // Standardmäßig nur der Rand: Große Gebiete legten sich sonst wie ein Kasten über die Karte.
         boolean filled = AreaFeature.filled();
-        if (filled) AreaFeature.fill(quads, view, rings, look.fill());
+        if (filled || flash) AreaFeature.fill(quads, view, rings, look.fill());
         if (filled && look.hatched()) {
             // Am Kartenursprung verankert: So wandert die Schraffur beim Schieben mit dem Gebiet.
             AreaRules.hatch(rings, HATCH, view.screenX(0) + view.screenZ(0), view.width(), view.height(),
@@ -56,7 +60,7 @@ final class AreaPainter {
         boolean dotted = look.line().equals("gepunktet");
         for (List<double[]> ring : rings) {
             if (look.line().equals("voll")) {
-                AreaFeature.outline(quads, view, ring, true, look.width(), look.border());
+                AreaFeature.outline(quads, view, ring, true, width, look.border());
                 continue;
             }
             double on = dotted ? look.width() : 3 + 2 * look.width(), off = dotted ? 2 + look.width() : 2 + look.width();
@@ -64,7 +68,7 @@ final class AreaPainter {
             for (int i = 0; i < ring.size(); i++) {
                 double[] a = ring.get(i), b = ring.get((i + 1) % ring.size());
                 phase = AreaRules.dashes(a[0], a[1], b[0], b[1], on, off, phase, view.width(), view.height(),
-                        (ax, ay, bx, by) -> quads.line(ax, ay, bx, by, look.width(), look.border()));
+                        (ax, ay, bx, by) -> quads.line(ax, ay, bx, by, stroke, look.border()));
             }
         }
     }
@@ -81,13 +85,13 @@ final class AreaPainter {
             }
         }
         double wide = right - left, high = bottom - top;
-        if (wide < 24) return;
+        if (wide < 24 || high < 10) return;
         List<Person> people = people(area);
         // Ohne eigenen Namen sagen die Leute, wessen es ist; sonst die Art.
         String name = !area.name().isEmpty() ? area.name()
                 : people.isEmpty() && !area.art().equals(AreaRules.FREE_ART) ? SidePanel.text("milosmap_areas.art." + area.art()) : "";
-        if (view.font().width(name) > wide + 40) name = "";
-        String assigned = view.font().width(area.assignedName()) > wide + 40 ? "" : area.assignedName();
+        if (view.font().width(name) > wide) name = "";
+        String assigned = view.font().width(area.assignedName()) > wide ? "" : area.assignedName();
         int texts = (name.isEmpty() ? 0 : 10) + (assigned.isEmpty() ? 0 : 10);
 
         List<Person> fitting = people.stream().filter(p -> view.font().width(p.name()) + HEAD <= wide - 2).toList();
@@ -104,7 +108,10 @@ final class AreaPainter {
         double[] at = view.place(middle[0], middle[1]);
         int x = (int) at[0], y = (int) at[1] - (texts + shown * PERSON + (more ? PERSON : 0)) / 2;
         if (!name.isEmpty()) {
-            g.text(view.font(), name, x - view.font().width(name) / 2, y + 1, 0xFFFFFFFF, true);
+            int icon = area.status().equals("imbau") && view.font().width(name) + 14 <= wide ? 14 : 0;
+            int start = x - (view.font().width(name) + icon) / 2;
+            if (icon != 0) io.github.josuam.milosmap.mapscreen.Icons.draw(g, "pickaxe", start, y - 1, 0xFFFFAA33);
+            g.text(view.font(), name, start + icon, y + 1, 0xFFFFFFFF, true);
             y += 10;
         }
         if (!assigned.isEmpty()) {

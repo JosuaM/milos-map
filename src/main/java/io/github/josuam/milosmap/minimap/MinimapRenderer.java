@@ -139,16 +139,18 @@ public final class MinimapRenderer {
         float x = area[0], y = area[1], size = area[2];
         float radius = size / 2 * MinimapSettings.roundness() / 100f;
         double guiScale = mc.getWindow().getGuiScale();
-        String layer = MapBridge.layer();
+        var target = io.github.josuam.milosmap.mapscreen.Follow.target();
+        boolean remote = target != null && !mc.getUser().getName().equalsIgnoreCase(io.github.josuam.milosmap.mapscreen.Follow.name());
+        String layer = remote ? io.github.josuam.milosmap.sharedmap.SharedMap.shown(target.layer()) : MapBridge.layer();
         double zoom = zoom(Names.isCut(layer));
         float partial = mc.getDeltaTracker().getGameTimeDeltaPartialTick(false);
         var here = mc.player.getPosition(partial);
         // Auf ganze Bildschirmpunkte: sonst flimmern die harten Bildpunkte beim Gehen.
-        double centerX = Math.round(here.x * zoom * guiScale) / (zoom * guiScale);
-        double centerZ = Math.round(here.z * zoom * guiScale) / (zoom * guiScale);
+        double centerX = Math.round((remote ? target.x() : here.x) * zoom * guiScale) / (zoom * guiScale);
+        double centerZ = Math.round((remote ? target.z() : here.z) * zoom * guiScale) / (zoom * guiScale);
         boolean rotate = MinimapSettings.rotate();
         // So gedreht, dass die Blickrichtung nach oben zeigt.
-        float turn = rotate ? (float) -Math.toRadians(mc.player.getViewYRot(partial) + 180) : 0;
+        float turn = rotate && !remote ? (float) -Math.toRadians(mc.player.getViewYRot(partial) + 180) : 0;
         View view = new View(x + size / 2, y + size / 2, centerX, centerZ, zoom, turn);
 
         int segments = Math.max(1, Math.min(16, (int) Math.ceil(radius * guiScale / 6)));
@@ -165,11 +167,17 @@ public final class MinimapRenderer {
         }
         if (MinimapSettings.border()) border(g, x, y, size, radius, segments, (float) (1 / guiScale), bounds);
         marks(g, view, layer, x, y, size, radius);
-        creatures(g, view, layer, x, y, size, radius);
+        if (!remote) creatures(g, view, layer, x, y, size, radius);
         players(g, view, layer, x, y, size, radius);
-        arrow(g, view, mc.player.getViewYRot(partial), here.x, mc.player.level().dimensionType().hasCeiling() ? Double.NaN : here.y, here.z, bounds);
+        if (remote) MapBridge.head(g, io.github.josuam.milosmap.mapscreen.Follow.name(), (int) (x + size / 2) - 4, (int) (y + size / 2) - 4, 8);
+        else arrow(g, view, mc.player.getViewYRot(partial), here.x, mc.player.level().dimensionType().hasCeiling() ? Double.NaN : here.y, here.z, bounds);
         if (MinimapSettings.compass()) compass(g, mc.font, view, x, y, size, radius);
         lines(g, mc, x, y, size);
+        if (io.github.josuam.milosmap.Hud.unread()) {
+            int nx = (int) x + 4, ny = (int) (y + size) - 13;
+            g.fill(nx - 2, ny - 1, nx + 7, ny + 10, 0xD0222022);
+            g.text(mc.font, "!", nx + 1, ny, 0xFFFF5B5B);
+        }
     }
 
     /** So viel näher als eingestellt ist die Karte gerade (drinnen); gleitet weich hin und zurück. */

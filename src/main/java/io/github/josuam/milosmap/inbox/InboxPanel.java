@@ -142,7 +142,8 @@ public final class InboxPanel extends PanelTab {
         search = "";
         open = "";
         status = null;
-        panel.rebuild();
+        if (to == View.ALL && all == null && !loading) loadAll(panel);
+        else panel.rebuild();
     }
 
     @Override

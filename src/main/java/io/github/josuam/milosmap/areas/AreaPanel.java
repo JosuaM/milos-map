@@ -17,25 +17,26 @@ import io.github.josuam.milosmap.mapscreen.SidePanel;
 import io.github.josuam.milosmap.people.People;
 import io.github.josuam.milosmap.people.Person;
 import io.github.josuam.milosmap.share.Members;
-import io.github.josuam.milosmap.share.ShareClient;
+import io.github.josuam.milosmap.waypoints.OwnPoints;
 import io.github.josuam.milosmap.waypoints.Marker;
 import io.github.josuam.milosmap.waypoints.MemberEditor;
 import io.github.josuam.milosmap.waypoints.SetStyles;
 import java.util.ArrayList;
 import java.util.List;
-import net.minecraft.client.Minecraft;
+
 import net.minecraft.network.chat.Component;
 
-/**
- * Das gewählte Gebiet, rechts wie die Wegpunkt-Sets: Name, Besitzer, Art, Status, Einrichtung, Set, Farbe, Mitglieder, wer es
- * sieht, wem es zugewiesen ist, löschen. Wer nicht ändern darf, liest nur.
- */
+/** Eine Spielerliste und ein Set je Gebiet. Erst „Speichern“ übernimmt alle Felder gemeinsam. */
 public final class AreaPanel extends PanelTab {
     static final String ID = "area";
     private static final String T = "milosmap_areas.", LAST = "areasVisibility";
     private static final String[] COLORS = {"#ff5555", "#ffaa00", "#ffff55", "#55ff55", "#55ffff", "#5599ff", "#ff55ff", "#ffffff"};
 
-    private String of = "", name = "", owner = "", assignee = "";
+    private String of = "", name = "", target = "";
+    private JsonObject changes = new JsonObject();
+    private List<MemberList.Member> players = List.of();
+    private boolean sending;
+    private static final String LAST_SET = "areasLastSet";
     private final MemberEditor members = new MemberEditor();
     private boolean setsOpen;
     private int seen;
@@ -54,6 +55,12 @@ public final class AreaPanel extends PanelTab {
         return there ? last : AreaBook.LOCAL;
     }
 
+    static String lastSet(String visibility) {
+        SetStyles.Style style = SetStyles.of(Settings.option(LAST_SET, ""));
+        if (visibility.equals(AreaBook.LOCAL)) return style != null && !style.shared() ? style.id() : OwnPoints.PRIVATE;
+        return style != null && style.shared() && Members.has(AreaBook.SETS) ? style.id() : "";
+    }
+
     @Override
     public boolean available() {
         return !AreaFeature.selected().isEmpty();
@@ -67,6 +74,7 @@ public final class AreaPanel extends PanelTab {
     @Override
     public void leave(SidePanel panel) {
         status = null;
+        of = "";
         setsOpen = false;
         members.clear();
     }
@@ -77,48 +85,50 @@ public final class AreaPanel extends PanelTab {
         seenId = AreaFeature.selected();
         Area area = AreaBook.find(seenId);
         if (area == null) return;
+        panel.toggle("area_world", "milos_map.world_pin", () -> io.github.josuam.milosmap.mapscreen.WorldPins.visible("area", area.id(), area.local()), () -> {
+            io.github.josuam.milosmap.mapscreen.WorldPins.flip("area", area.id(), area.local());
+            panel.rebuild();
+        });
         if (!of.equals(area.id())) {
             of = area.id();
             name = area.name();
-            owner = area.owner();
-            assignee = area.assignedName();
+            changes = new JsonObject();
+            players = area.players();
+            target = AreaBook.visibility(area);
             status = null;
             setsOpen = false;
             members.clear();
         }
-        if (status != null) panel.note(status.getString(), 0xFFFF5555);
         if (!AreaBook.mayEdit(area)) {
             readOnly(panel, area);
             return;
         }
+        Area fresh = preview(area);
         panel.textBox(T + "name", name, 60, v -> name = v);
-        panel.textBox(T + "owner_hint", owner, 80, v -> owner = v);
-        panel.button("area_save", "check", T + "save", () -> saveTexts(panel, area));
-        // Was ein älterer Kartenserver nicht speichert, wird bei geteilten Gebieten nicht angeboten.
         boolean rich = area.local() || Members.has(AreaBook.SETS);
-        form(panel, area, rich);
-        if (rich) setRow(panel, area);
-        if (area.status().isEmpty()) colors(panel, area);
-        if (rich) {
-            members.build(panel, "area", area.members(), list -> {
-                JsonObject changes = new JsonObject();
-                changes.add("mitglieder", MemberList.json(MemberEditor.resolved(list), !area.local()));
-                change(panel, area, changes);
-            });
-        }
-        if (area.group() == AreaRules.Group.FREE) visibilities(panel, area);
-        if (Members.team() && !area.local()) {
-            panel.divider();
-            panel.textBox(T + "assign_name", assignee, 16, v -> assignee = v);
-            panel.button("area_assign", "account", T + "assign", () -> assign(panel, area));
-            panel.team();
-        }
+        boolean manage = AreaBook.mayManage(area);
+        if (manage && rich) setRow(panel, fresh);
+        form(panel, fresh, rich);
+        if (fresh.status().isEmpty()) colors(panel, fresh);
+        if (rich && manage) members.build(panel, "area", players, list -> players = list);
+        else showPlayers(panel, area);
+        if (status != null) panel.note(status.getString(), 0xFFFF8080);
+        panel.saveRow("area_back", panel::close, "area_save", T + (sending ? "saving" : "save"),
+                () -> save(panel, area), () -> !sending);
         if (!AreaBook.mayDelete(area)) return;
-        panel.divider();
-        panel.confirmed("area_delete", "delete", T + "delete", () -> AreaBook.delete(area, () -> {
-            AreaFeature.select("");
-            panel.close();
-        }, problem -> failed(panel, problem)));
+        panel.confirmed("area_delete", "delete", T + "delete", () -> {
+            if (sending) return;
+            AreaBook.delete(area, () -> {
+                AreaFeature.select("");
+                panel.close();
+            }, problem -> failed(panel, problem));
+        });
+    }
+
+    private Area preview(Area area) {
+        JsonObject copy = area.object().deepCopy();
+        changes.entrySet().forEach(e -> copy.getAsJsonObject("daten").add(e.getKey(), e.getValue()));
+        return Area.read(copy);
     }
 
     private void readOnly(SidePanel panel, Area area) {
@@ -131,25 +141,82 @@ public final class AreaPanel extends PanelTab {
         if (!area.furnishing().isEmpty()) panel.note(SidePanel.text(T + "furnishing", SidePanel.text(T + "furnishing." + area.furnishing())));
         SetStyles.Style set = SetStyles.of(area.set());
         if (set != null) panel.note(SidePanel.text(T + "set", set.name()));
-        if (!area.owner().isEmpty()) panel.note(SidePanel.text(T + "owner", area.owner()));
-        for (int i = 0; i < area.members().size(); i++) {
-            MemberList.Member member = area.members().get(i);
-            panel.row("area_member" + i, PAD, INNER, 15,
-                    (g, x, y, w, hovered) -> People.draw(g, panel.font(), new Person(member.id(), member.name()), x + 2, y + 1), null, null);
-            panel.gap(15);
-        }
-        if (!area.assignedName().isEmpty()) panel.note(SidePanel.text(T + "assigned", area.assignedName()));
+        showPlayers(panel, area);
         if (AreaBook.mayShape(area)) panel.note(SidePanel.text(T + "yours"));
     }
 
-    private void saveTexts(SidePanel panel, Area area) {
-        JsonObject changes = new JsonObject();
-        // Ein freies Gebiet braucht einen Namen; Häuser des Dorfplans dürfen ohne sein.
-        if (!name.isBlank() || area.group() == AreaRules.Group.PLAN) {
-            if (!name.strip().equals(area.name())) changes.addProperty("name", name.strip());
+    private void showPlayers(SidePanel panel, Area area) {
+        int i = 0;
+        for (MemberList.Member member : area.players()) {
+            panel.row("area_member" + i++, PAD, INNER, 15, (g, x, y, w, hovered) -> {
+                People.draw(g, panel.font(), new Person(member.id(), member.name()), x + 2, y + 1);
+                if (member.owner()) io.github.josuam.milosmap.mapscreen.Icons.draw(g, "admin", x + w - 16, y + 1);
+            }, null, null);
+            panel.gap(15);
         }
-        if (!owner.strip().equals(area.owner())) changes.addProperty("besitzer", owner.strip());
-        if (changes.size() > 0) change(panel, area, changes);
+    }
+
+    private void save(SidePanel panel, Area area) {
+        if (sending) return;
+        if (name.isBlank() && area.group() != AreaRules.Group.PLAN) {
+            failed(panel, Component.translatable(T + "missing_name"));
+            return;
+        }
+        if (!name.strip().equals(area.name())) changes.addProperty("name", name.strip());
+        else changes.remove("name");
+        boolean moving = !target.equals(AreaBook.visibility(area));
+        boolean local = target.equals(AreaBook.LOCAL);
+        if (moving && (!AreaBook.mayDelete(area) || !AreaBook.shared())) {
+            failed(panel, Component.translatable("milosmap_inbox.error.nicht_verbunden"));
+            return;
+        }
+        JsonObject patch = changes.deepCopy();
+        if (!players.equals(area.players()) || moving && !players.isEmpty()) {
+            List<MemberList.Member> resolved = MemberEditor.resolved(players);
+            if (!local && resolved.stream().anyMatch(m -> m.id().isEmpty())) {
+                failed(panel, Component.translatable(T + "unknown_member"));
+                return;
+            }
+            patch.add("mitglieder", MemberList.json(resolved, !local));
+            if (!area.owner().isEmpty()) patch.addProperty("besitzer", "");
+            if (!area.assignedId().isEmpty() && !moving && Members.team()) patch.add("zugewiesen", JsonNull.INSTANCE);
+        }
+        if (patch.size() == 0) {
+            saved(panel, area.id());
+            return;
+        }
+        sending = true;
+        panel.rebuild();
+        if (!moving) {
+            AreaBook.change(area, patch, () -> saved(panel, area.id()), problem -> failed(panel, problem));
+            return;
+        }
+        JsonObject copy = area.object().deepCopy();
+        patch.entrySet().forEach(e -> copy.getAsJsonObject("daten").add(e.getKey(), e.getValue()));
+        AreaBook.copy(Area.read(copy), target, null, id -> AreaBook.delete(area, () -> saved(panel, id), problem -> {
+            saved(panel, id);
+            failed(panel, Component.translatable(T + "move_error"));
+        }), problem -> failed(panel, problem));
+    }
+
+    private void saved(SidePanel panel, String id) {
+        sending = false;
+        Area area = AreaBook.find(id);
+        if (area == null) { panel.rebuild(); return; }
+        String visibility = AreaBook.visibility(area);
+        SetStyles.Style set = SetStyles.of(area.displaySet());
+        String label = set == null ? SidePanel.text(T + "public_set") : set.name();
+        if (area.group() == AreaRules.Group.FREE && AreaBook.mayManage(area)) {
+            Settings.setOption(LAST, visibility.equals(AreaBook.ALL) ? "alle" : visibility);
+            Settings.setOption(LAST_SET, area.displaySet());
+        }
+        panel.screen().toast(SidePanel.text(T + "saved", label));
+        if (of.equals(AreaFeature.selected()) && !of.isEmpty()) {
+            AreaFeature.select(id);
+            of = "";
+        }
+        status = null;
+        panel.rebuild();
     }
 
     /** Art, Status und Einrichtung. */
@@ -161,13 +228,7 @@ public final class AreaPanel extends PanelTab {
             AreaWindow.arts(panel, arts, area.art(), state >= 0 ? state : 0xCFD6E0, art -> set(panel, area, "art", art));
         }
         AreaWindow.status(panel, area.status(), value -> {
-            // Nur ablegen lässt sich ein Status bei Gebieten auf diesem PC; der Kartenserver kennt kein „ohne“.
-            if (!value.equals(area.status())) set(panel, area, "zustand", value);
-            else if (area.local()) {
-                JsonObject changes = new JsonObject();
-                changes.add("zustand", JsonNull.INSTANCE);
-                change(panel, area, changes);
-            }
+            set(panel, area, "zustand", value.equals(area.status()) ? "" : value);
         });
         panel.note(SidePanel.text(area.status().isEmpty() ? T + "status.none" : T + "status." + area.status()),
                 area.status().isEmpty() ? GuiStyle.MUTED : 0xFF000000 | AreaRules.statusColor(area.status()));
@@ -186,19 +247,36 @@ public final class AreaPanel extends PanelTab {
     }
 
     private void setRow(SidePanel panel, Area area) {
-        SetStyles.Style chosen = SetStyles.of(area.set());
-        setButton(panel, "area_set", chosen, SidePanel.text(T + "set", chosen == null ? SidePanel.text(T + "set_none") : chosen.name()),
-                setsOpen, () -> {
-                    setsOpen = !setsOpen;
-                    panel.rebuild();
-                });
+        boolean local = target.equals(AreaBook.LOCAL);
+        SetStyles.Style chosen = SetStyles.of(changes.has("set") ? area.set() : area.displaySet());
+        String label = chosen != null ? chosen.name() : SidePanel.text(T + "public_set");
+        if (!local && !target.equals(AreaBook.ALL)) {
+            String id = target;
+            String group = Boards.read(Members.objects().of("board")).stream().filter(b -> b.id().equals(id))
+                    .map(Boards.Board::name).findFirst().orElse(id);
+            label = SidePanel.text(T + "group", group);
+        }
+        panel.button("area_set", local ? "lock" : "people", SidePanel.text(T + "set", label), () -> {
+            setsOpen = !setsOpen;
+            panel.rebuild();
+        });
         if (!setsOpen) return;
-        setButton(panel, "area_set_none", null, SidePanel.text(T + "set_none"), chosen == null, () -> choose(panel, area, null));
+        boolean move = area.group() == AreaRules.Group.FREE && AreaBook.mayDelete(area);
+        boolean shared = AreaBook.shared() && Members.has(AreaBook.SETS);
         for (SetStyles.Style set : SetStyles.all()) {
-            // Ein geteiltes Gebiet kann nur in ein Set, das auch die anderen haben.
-            if (area.local() || set.shared()) {
-                setButton(panel, "area_set_" + set.id(), set, set.name(), chosen != null && chosen.id().equals(set.id()),
-                        () -> choose(panel, area, set));
+            if (set.shared() && !shared || !move && set.shared() == area.local()) continue;
+            String visibility = set.shared() ? (move ? AreaBook.ALL : AreaBook.visibility(area)) : AreaBook.LOCAL;
+            setButton(panel, "area_set_" + set.id(), set, set.name(), chosen != null && chosen.id().equals(set.id()),
+                    () -> choose(panel, set, visibility));
+        }
+        if (move && shared) {
+            setButton(panel, "area_set_public", null, SidePanel.text(T + "public_set"), !local && chosen == null && target.isEmpty(),
+                    () -> choose(panel, null, AreaBook.ALL));
+            for (Boards.Board board : Boards.read(Members.objects().of("board"))) {
+                if (board.mine(AreaBook.me()) || board.id().equals(area.board())) {
+                    setButton(panel, "area_group_" + board.id(), null, SidePanel.text(T + "group", board.name()),
+                            target.equals(board.id()), () -> choose(panel, null, board.id()));
+                }
             }
         }
         panel.divider();
@@ -215,12 +293,12 @@ public final class AreaPanel extends PanelTab {
     }
 
     /** Ein anderes Set: Hat es eine Farbe, übernimmt das Gebiet sie. */
-    private void choose(SidePanel panel, Area area, SetStyles.Style set) {
+    private void choose(SidePanel panel, SetStyles.Style set, String visibility) {
+        target = visibility;
         setsOpen = false;
-        JsonObject changes = new JsonObject();
         changes.addProperty("set", set == null ? "" : set.id());
         if (set != null && set.color().matches("#[0-9a-fA-F]{6}")) changes.addProperty("farbe", set.color());
-        change(panel, area, changes);
+        panel.rebuild();
     }
 
     /** Die Farbe des Gebiets; mit einem Set zeigt das erste Feld (mit Strich) dessen Farbe. */
@@ -241,89 +319,21 @@ public final class AreaPanel extends PanelTab {
             }
         }, at -> {
             String value = choices.get(Math.max(0, Math.min(choices.size() - 1, (int) (at * choices.size()))));
-            JsonObject changes = new JsonObject();
             changes.addProperty("farbe", value.isEmpty() ? set.color() : value);
-            change(panel, area, changes);
+            panel.rebuild();
         }, null);
         panel.gap(ROW + GAP);
-    }
-
-    private void visibilities(SidePanel panel, Area area) {
-        panel.divider();
-        visibility(panel, area, AreaBook.LOCAL, "lock", SidePanel.text(T + "local"));
-        if (!AreaBook.shared()) return;
-        visibility(panel, area, AreaBook.ALL, "people", SidePanel.text(T + "all"));
-        String me = AreaBook.me();
-        for (Boards.Board board : Boards.read(Members.objects().of("board"))) {
-            if (board.mine(me) || board.id().equals(area.board())) visibility(panel, area, board.id(), "account", board.name());
-        }
-    }
-
-    private void visibility(SidePanel panel, Area area, String value, String symbol, String words) {
-        boolean chosen = AreaBook.visibility(area).equals(value);
-        panel.row("area_see_" + value, PAD, INNER, ROW, (g, left, top, w, hovered) -> {
-            GuiStyle.button(g, left, top, w, ROW, hovered || chosen, true);
-            panel.label(g, symbol, words, left, top, w, chosen ? GuiStyle.ACCENT : GuiStyle.WHITE);
-        }, at -> {
-            if (!chosen) move(panel, area, value);
-        }, null);
-        panel.gap(ROW + GAP);
-    }
-
-    /** Andere Sichtbarkeit: neu anlegen, dann das Alte löschen (der Server ändert die Gruppe eines Gebiets nicht). */
-    private void move(SidePanel panel, Area area, String value) {
-        Settings.setOption(LAST, value.equals(AreaBook.ALL) ? "alle" : value);
-        AreaBook.copy(area, value, Members.team() ? area.assignedId() : null, id -> {
-            AreaFeature.select(id);
-            of = "";
-            AreaBook.delete(area, panel::rebuild, problem -> failed(panel, problem));
-        }, problem -> failed(panel, problem));
-    }
-
-    private void assign(SidePanel panel, Area area) {
-        String wanted = assignee.strip();
-        JsonObject changes = new JsonObject();
-        if (wanted.isEmpty()) {
-            changes.add("zugewiesen", JsonNull.INSTANCE);
-            change(panel, area, changes);
-            return;
-        }
-        var asking = ShareClient.people();
-        if (asking == null) {
-            failed(panel, Component.translatable("milosmap_inbox.error.nicht_verbunden"));
-            return;
-        }
-        asking.whenComplete((answer, error) -> Minecraft.getInstance().execute(() -> {
-            List<JsonElement> people = new ArrayList<>();
-            if (answer != null && answer.has("personen")) answer.getAsJsonArray("personen").forEach(people::add);
-            for (JsonElement e : people) {
-                JsonObject person = e.getAsJsonObject();
-                if (!person.get("name").getAsString().equalsIgnoreCase(wanted)) continue;
-                changes.add("zugewiesen", person.get("uuid"));
-                change(panel, area, changes);
-                return;
-            }
-            failed(panel, Component.translatable("milosmap_drawing.board.unknown", wanted));
-        }));
     }
 
     private void set(SidePanel panel, Area area, String field, String value) {
-        JsonObject changes = new JsonObject();
         changes.addProperty(field, value);
-        change(panel, area, changes);
-    }
-
-    private void change(SidePanel panel, Area area, JsonObject changes) {
-        AreaBook.change(area, changes, () -> changed(panel), problem -> failed(panel, problem));
-    }
-
-    private void changed(SidePanel panel) {
-        status = null;
         panel.rebuild();
     }
 
     private void failed(SidePanel panel, Component problem) {
+        sending = false;
         status = problem;
+        panel.screen().toast(problem.getString());
         panel.rebuild();
     }
 }

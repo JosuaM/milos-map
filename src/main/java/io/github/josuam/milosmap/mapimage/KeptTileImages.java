@@ -80,6 +80,6 @@ final class KeptTileImages {
         long stamp = key.lod() > 1 || !lit ? store.fileStamp(key.dimension(), key.rx(), key.rz()) : store.surroundingStamp(key.dimension(), key.rx(), key.rz());
         if (stamp == 0) return 0;
         if (lit) stamp = stamp * 1_000_003 + Light.LOOK * 100_000_000L + Light.sun() * 1_000_000L + strength * 1000L + length;
-        return stamp * 31 + Overview.LOOK;
+        return stamp * 31 + Overview.LOOK + (io.github.josuam.milosmap.core.LeafGraphics.cutout() ? 157 : 158);
     }
 }

@@ -40,7 +40,7 @@ vec4 bildpunkt() {
     vec2 ecke = flach ? vec2(0.0) : vec2((nummer - zeile * Platz.z) * px, breit + zeile * px);
     vec2 dx = dFdx(uv) * px, dy = dFdy(uv) * px;
     float a = length(dx), b = length(dy), gross = max(a, b), klein = max(min(a, b), max(1.0, gross / 4.0));
-    float zahl = clamp(ceil(gross / klein - 0.05), 1.0, 4.0), stufe = clamp(log2(max(gross / zahl, 1.0)) - 0.75, 0.0, Bogen.w); // etwas schärfer als rechnerisch: sonst mischt sich die halbe Auflösung dazu
+    float zahl = clamp(ceil(gross / klein - 0.05), 1.0, 4.0), stufe = clamp(log2(max(gross / zahl, 1.0)), 0.0, Bogen.w);
     vec2 lang = (a > b ? dx : dy) / px;
     vec4 summe = vec4(0.0);
     for (float i = 0.0; i < zahl; i += 1.0) summe += holen(uv + lang * ((i + 0.5) / zahl - 0.5), stufe, ecke, flach ? breit : px, !flach);

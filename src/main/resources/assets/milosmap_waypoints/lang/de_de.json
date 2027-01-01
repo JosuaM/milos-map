@@ -1,4 +1,11 @@
 {
+  "milosmap_waypoints.fetch_group": "Nach Xaero · %s",
+  "milosmap_waypoints.slice": "Auf allen Höhen",
+  "milosmap_waypoints.map_point": "Karte und Minimap",
+  "milosmap_waypoints.world_point": "Im Spiel",
+  "milosmap_waypoints.slice_point": "Andere Höhen",
+  "milosmap_waypoints.linked": "Nether verbunden",
+  "milosmap_waypoints.unlinked": "Nether getrennt",
   "milosmap_waypoints.lifetime.left": "Selbst löschen: in %s h",
   "milosmap_waypoints.title": "Wegpunkte",
   "milosmap_waypoints.shown": "Wegpunkte auf der Karte (alle Sets)",
@@ -108,7 +115,7 @@
   "milosmap_waypoints.empty": "Noch keine Wegpunkte.",
   "milosmap_waypoints.people": "Spieler und ihre Basen",
   "milosmap_waypoints.menu.info": "Info",
-  "milosmap_waypoints.pictures": "Bilder (%s)",
+  "milosmap_waypoints.picture_count": "Bilder (%s)",
   "milosmap_waypoints.details": "Mehr",
   "milosmap_waypoints.less": "Weniger",
   "milosmap_waypoints.plan": "Plan",
@@ -136,5 +143,8 @@
   "milosmap_waypoints.category.portal": "Portal",
   "milosmap_waypoints.ghost": "Angefangen – Klick öffnet wieder",
   "milosmap_waypoints.set_on_tip": "Set liegt auf der Karte (Klick: ausblenden)",
-  "milosmap_waypoints.set_off_tip": "Set ist ausgeblendet (Klick: zeigen)"
+  "milosmap_waypoints.set_off_tip": "Set ist ausgeblendet (Klick: zeigen)",
+  "milosmap_waypoints.visibility.cut": "Auch außerhalb der Schnitthöhe",
+  "milosmap_waypoints.visibility.map": "Wegpunkt auf der Karte",
+  "milosmap_waypoints.visibility.world": "Wegpunkt im Spiel"
 }

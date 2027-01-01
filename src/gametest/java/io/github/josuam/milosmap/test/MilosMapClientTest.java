@@ -844,15 +844,15 @@ public class MilosMapClientTest implements FabricClientGameTest {
 
     /** The height view of the overworld records its own layer; the surface keeps being recorded and shown after switching back. */
     private static void checkSlice(ClientGameTestContext ctx) {
-        ctx.setScreen(() -> new MapScreen("settings"));
+        ctx.setScreen(MapScreen::new);
         ctx.waitTicks(5);
-        ctx.runOnClient(mc -> ((MapScreen) mc.gui.screen()).press("lower", 0.5));
-        ctx.waitFor(mc -> MilosMapClient.store().layers().contains("minecraft_overworld_y-64to62"), 600);
+        ctx.runOnClient(mc -> ((MapScreen) mc.gui.screen()).cutAt(-62));
+        ctx.waitFor(mc -> io.github.josuam.milosmap.core.Names.isCut(MilosMapClient.viewedLayer()), 600);
         ctx.waitTicks(200);
         ctx.takeScreenshot("panel-slice");
         String shown = ctx.computeOnClient(mc -> MilosMapClient.viewedLayer());
-        if (!"minecraft_overworld_y-64to62".equals(shown)) throw new AssertionError("The slice is not shown: " + shown);
-        ctx.runOnClient(mc -> ((MapScreen) mc.gui.screen()).press("upper", 0.5));
+        if (!io.github.josuam.milosmap.core.Names.isCut(shown)) throw new AssertionError("The slice is not shown: " + shown);
+        ctx.runOnClient(mc -> ((MapScreen) mc.gui.screen()).showLayer("minecraft_overworld"));
         ctx.waitTicks(5);
         String back = ctx.computeOnClient(mc -> MilosMapClient.viewedLayer());
         if (!"minecraft_overworld".equals(back)) throw new AssertionError("The surface is not back: " + back);

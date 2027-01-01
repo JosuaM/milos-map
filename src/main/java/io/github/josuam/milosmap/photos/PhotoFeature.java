@@ -33,6 +33,7 @@ import io.github.josuam.milosmap.share.Members;
 import io.github.josuam.milosmap.waypoints.Places;
 import io.github.josuam.milosmap.waypoints.Points;
 import io.github.josuam.milosmap.waypoints.Waypoints;
+import io.github.josuam.milosmap.waypoints.SetStyles;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -116,6 +117,7 @@ public final class PhotoFeature implements Feature {
     @Override
     public void hud(GuiGraphicsExtractor g) {
         PhotoCard.hud(g);
+        PhotoSets.world(g);
     }
 
     @Override
@@ -262,6 +264,8 @@ public final class PhotoFeature implements Feature {
             data.addProperty("richtung", photo.yaw());
             data.addProperty("neigung", photo.pitch());
             data.addProperty("aufgenommen", Instant.ofEpochMilli(photo.at()).toString());
+            var set = SetStyles.of(photo.setId());
+            if (Members.has("objektsets") && set != null && set.shared()) data.addProperty("set", set.id());
             request.add("daten", data);
             Requests.send(request, answer -> {
                 try {
@@ -321,6 +325,7 @@ public final class PhotoFeature implements Feature {
 
     @Override
     public void settings(SidePanel panel) {
+        PhotoSets.settings(panel, photos(), Members.objects().of("foto"));
         panel.button("photo_mode", "image", SidePanel.text(T + "mode." + mode()), () -> {
             String next = switch (mode()) {
                 case "ask" -> "always";
@@ -335,7 +340,7 @@ public final class PhotoFeature implements Feature {
     // ----- Karte -------------------------------------------------------------------------------------------------------------
 
     /** Ein Fotomarker: ein eigenes Foto ({@code own}) oder eines vom Kartenserver ({@code object}). */
-    private record Mark(int x, Integer y, int z, int yaw, String picture, PhotoStore.Photo own, JsonObject object) {}
+    record Mark(int x, Integer y, int z, int yaw, String picture, PhotoStore.Photo own, JsonObject object) {}
 
     private static String string(JsonObject object, String key) {
         return object.has(key) && object.get(key).isJsonPrimitive() ? object.get(key).getAsString() : "";
@@ -353,10 +358,11 @@ public final class PhotoFeature implements Feature {
         }
     }
 
-    private static List<Mark> marks(MapView view) {
-        String dimension = Points.dimensionOf(view.layer());
+    private static List<Mark> marks(MapView view) { return marks(view.layer(), false); }
+    static List<Mark> marks(String layer, boolean worldView) {
+        String dimension = Points.dimensionOf(layer);
         List<Mark> marks = new ArrayList<>();
-        if (dimension == null || !marksShown()) return marks;
+        if (dimension == null || !worldView && !marksShown()) return marks;
         Set<String> markers = Waypoints.keys(dimension);
         Set<String> onServer = new HashSet<>();
         Integer world = Members.world();
@@ -364,8 +370,12 @@ public final class PhotoFeature implements Feature {
             Mark mark = server(object, dimension);
             if (mark == null || object.has("welt") && world != null && !object.get("welt").isJsonNull()
                     && object.get("welt").getAsInt() != world) continue;
-            onServer.add(string(object, "id"));
-            marks.add(mark);
+            String id = string(object, "id");
+            onServer.add(id);
+            String set = string(object.getAsJsonObject("daten"), "set");
+            if (worldView ? (set.isEmpty() || io.github.josuam.milosmap.waypoints.Waypoints.inWorld(set))
+                    && io.github.josuam.milosmap.mapscreen.WorldPins.visible("photo", id, false)
+                    : !SetStyles.hidden(set) && !PhotoSets.hidden(id)) marks.add(mark);
         }
         PhotoStore own = store();
         if (own == null) return marks;
@@ -373,9 +383,12 @@ public final class PhotoFeature implements Feature {
             // Am Marker hängende stehen dort; geteilte, die der Server zeigt, nicht doppelt.
             if (!p.dimension().equals(dimension) || markers.contains(p.marker() == null ? "" : p.marker()) || onServer.contains(p.remote())) continue;
             // Zurückgenommene und noch nie geteilte; vom Server gelöschte bleiben dir ebenfalls.
+            if (worldView ? !io.github.josuam.milosmap.waypoints.Waypoints.inWorld(p.setId())
+                    || !io.github.josuam.milosmap.mapscreen.WorldPins.visible("photo", "file:" + p.file(), true)
+                    : SetStyles.hidden(p.setId()) || PhotoSets.hidden("file:" + p.file())) continue;
             marks.add(new Mark(p.x(), p.y(), p.z(), p.yaw(), "file:" + p.file(), p, null));
         }
-        marks.removeIf(m -> !Heights.visible(view.layer(), m.y));
+        if (!worldView) marks.removeIf(m -> !Heights.visible(layer, m.y));
         return marks;
     }
 
@@ -606,9 +619,7 @@ public final class PhotoFeature implements Feature {
         if (mark == null) return;
         menu.kind(MapMenu.Kind.POINT);
         menu.add("photo_view", Component.translatable(T + "menu.view"), () -> look(view, List.of(mark.picture)));
-        if (mark.own != null && mark.own.local() && shareable(mark.own)) {
-            menu.add("photo_share", Component.translatable(T + "share"), () -> share(mark.own));
-        }
+        PhotoSets.menu(menu, mark.own, mark.object, mark.picture, mark.own != null && shareable(mark.own), PhotoFeature::keep, PhotoFeature::share);
         if (mark.own != null) menu.danger("photo_delete", Component.translatable(T + "menu.delete"), () -> remove(mark.own));
         else if (deletable(mark.object)) {
             menu.danger("photo_delete", Component.translatable(T + "menu.delete"),

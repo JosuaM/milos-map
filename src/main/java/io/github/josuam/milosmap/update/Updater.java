@@ -49,11 +49,15 @@ public final class Updater {
     private static volatile boolean busy, done;
 
     /** {@code /map auto-update}: neue Versionen beim Start selbst holen. Ausgeschaltet, solange man es nicht will. */
+    public static boolean available() { return Installer.AVAILABLE; }
+
     public static boolean auto() { return Installer.AVAILABLE && "on".equals(Settings.option("update.auto", "off")); }
 
-    public static void auto(boolean on) {
+    public static void auto(boolean on) { auto(on, true); }
+
+    public static void auto(boolean on, boolean announce) {
         Settings.setOption("update.auto", on ? "on" : "off");
-        Hud.notice(Component.translatable(on ? "milos_map.update.auto_on" : "milos_map.update.auto_off"));
+        if (announce) Hud.notice(Component.translatable(on ? "milos_map.update.auto_on" : "milos_map.update.auto_off"));
         if (on && offer != null && !done) install();
     }
 
@@ -130,10 +134,10 @@ public final class Updater {
                     return;
                 }
                 if (!Installer.AVAILABLE) {
-                    say(Component.translatable("milos_map.update.curseforge", found.version()));
+                    Hud.important(Component.translatable("milos_map.update.curseforge", found.version()));
                     return;
                 }
-                say(Component.translatable("milos_map.update.found", found.version()).append(" ")
+                Hud.important(Component.translatable("milos_map.update.found", found.version()).append(" ")
                         .append(Component.translatable("milos_map.update.button").withStyle(style -> style
                                 .withColor(ChatFormatting.AQUA).withUnderlined(true).withClickEvent(new ClickEvent.RunCommand("/map update")))));
             } catch (IOException | RuntimeException e) {

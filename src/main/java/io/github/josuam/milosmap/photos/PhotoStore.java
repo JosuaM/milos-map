@@ -21,13 +21,23 @@ public final class PhotoStore {
      * {@code yaw}: Blickrichtung wie im Spiel (0 = Süden, 90 = Westen). {@code marker}: an welchem Marker es hängt, leer: ein
      * eigener Fotomarker. {@code remote}: die Kennung beim Kartenserver, wenn es geteilt ist.
      */
-    public record Photo(String file, String dimension, int x, int y, int z, int yaw, int pitch, long at, String marker, String remote) {
+    public record Photo(String file, String dimension, int x, int y, int z, int yaw, int pitch, long at, String marker, String remote, String set) {
+        public Photo(String file, String dimension, int x, int y, int z, int yaw, int pitch, long at, String marker, String remote) {
+            this(file, dimension, x, y, z, yaw, pitch, at, marker, remote, null);
+        }
+
+        public String setId() {
+            return set == null || set.isEmpty() ? io.github.josuam.milosmap.waypoints.OwnPoints.PRIVATE : set;
+        }
+
+        public Photo withSet(String id) { return new Photo(file, dimension, x, y, z, yaw, pitch, at, marker, remote, id); }
+
         public Photo withMarker(String key) {
-            return new Photo(file, dimension, x, y, z, yaw, pitch, at, key, remote);
+            return new Photo(file, dimension, x, y, z, yaw, pitch, at, key, remote, set);
         }
 
         public Photo shared(String id) {
-            return new Photo(file, dimension, x, y, z, yaw, pitch, at, marker, id);
+            return new Photo(file, dimension, x, y, z, yaw, pitch, at, marker, id, set);
         }
 
         public boolean local() {

@@ -12,7 +12,11 @@ public final class MemberList {
     public static final int MOST = 20;
 
     /** {@code id} leer: nur der Name ist bekannt (ältere Einträge). */
-    public record Member(String id, String name) {}
+    public record Member(String id, String name, boolean owner) {
+        public Member(String id, String name) {
+            this(id, name, false);
+        }
+    }
 
     private MemberList() {}
 
@@ -22,7 +26,7 @@ public final class MemberList {
         if (value instanceof JsonArray array) {
             for (JsonElement e : array) {
                 if (!(e instanceof JsonObject one)) continue;
-                members = add(members, new Member(id(string(one, "id")), clean(string(one, "name"))));
+                members = add(members, new Member(id(string(one, "id")), clean(string(one, "name")), "besitzer".equals(string(one, "rolle"))));
             }
         } else if (value != null && value.isJsonPrimitive()) {
             for (String name : value.getAsString().split("[,;]")) members = add(members, new Member("", clean(name)));
@@ -38,6 +42,7 @@ public final class MemberList {
             JsonObject one = new JsonObject();
             one.addProperty("id", member.id());
             one.addProperty("name", member.name());
+            if (member.owner()) one.addProperty("rolle", "besitzer");
             out.add(one);
         }
         return out;

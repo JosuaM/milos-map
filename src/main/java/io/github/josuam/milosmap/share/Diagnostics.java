@@ -172,6 +172,6 @@ public final class Diagnostics {
 
     public static void chat(Component message) {
         var player = Minecraft.getInstance().player;
-        if (player != null) player.sendSystemMessage(Component.translatable("milos_map.share.chat", message));
+        MilosMapClient.chat(message);
     }
 }

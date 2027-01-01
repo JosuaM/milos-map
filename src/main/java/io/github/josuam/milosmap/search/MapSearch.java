@@ -39,7 +39,7 @@ import net.minecraft.network.chat.Component;
 public final class MapSearch {
     /** Das Eingabefeld (schmal, damit die Karte frei bleibt), sein Kasten und die breitere Trefferliste. */
     // Links neben dem Feld steht der Knopf des Item-Finders (6 bis 26).
-    public static final int LEFT = 30, BOTTOM = 6, LIST = 230, WIDTH = 100, BOX = 20;
+    public static final int LEFT = 30, BOTTOM = 6, LIST = 245, WIDTH = 156, BOX = 20;
     /** Darüber steht die Ebenenwahl. */
     private static final int TOP = 30;
     private static final int ROW = 20, PLAYERS = 6, PLACES = 6, BIOMES = 4, MINE = 4;
@@ -196,7 +196,7 @@ public final class MapSearch {
             if (LastSeen.of(row.name()) == null) LastSeen.find(row.name());
         }
         // Genau der Name getippt und eine Base: die Kamera springt gleich dorthin (einmal je Suchwort).
-        if (map.autoJump() && !q.equals(jumped)) {
+        if (map.autoJump() && !q.equals(jumped) && !People.online(q) && rows.stream().noneMatch(r -> r.name().equalsIgnoreCase(q) && r.online())) {
             Bases.Base base = Bases.home(q);
             if (base != null) {
                 jumped = q;
@@ -336,8 +336,7 @@ public final class MapSearch {
         if (box == null || !shown) return;
         int top = edge() - BOX;
         boolean active = box.isFocused() || mx >= LEFT && mx < LEFT + WIDTH && my >= top && my < top + BOX;
-        g.fill(LEFT, top, LEFT + WIDTH, top + BOX, finderMode ? 0xF4505050 : active ? 0xF4101010 : 0x90101010);
-        g.outline(LEFT, top, WIDTH, BOX, active ? 0xFFA0A0A0 : 0x80808080);
+        GuiStyle.inset(g, LEFT, top, WIDTH, BOX, active, finderMode || box.isFocused());
         Icons.draw(g, "search", LEFT + 4, top + 4);
     }
 
@@ -475,7 +474,14 @@ public final class MapSearch {
     private void choose(Row row) {
         MemberCard.show(row.person());
         collapsed = true;
-        if (jumpToPlayer(row.name())) return;
+        if (jumpToPlayer(row.name())) {
+            io.github.josuam.milosmap.mapscreen.Follow.lock(row.name());
+            return;
+        }
+        if (row.online()) {
+            io.github.josuam.milosmap.Hud.notice(Component.translatable("milos_map.screen.no_position", row.name()));
+            return;
+        }
         Bases.Base base = Bases.first(row.person());
         if (base != null) jump(new Place(base.title(), "waypoint", base.positions()));
     }

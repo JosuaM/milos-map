@@ -54,7 +54,7 @@ public final class XaeroSteps {
     /** Sekunden, die dieser Schritt noch braucht, oder -1, solange sich das nicht sagen lässt. */
     public synchronized long left(long now) {
         long passed = now - started;
-        if (done < ENOUGH || passed < LONG_ENOUGH) return -1;
+        if (done < ENOUGH || done >= 1 || passed < LONG_ENOUGH) return -1;
         return Math.max(1, Math.round(passed * (1 - done) / done / 1000));
     }
 }

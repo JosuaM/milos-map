@@ -81,8 +81,7 @@ public final class AreaRules {
             case "feld" -> hatched = true;
             case "grundstueck" -> {
                 fill = 0x18;
-                width = 3;
-                line = "gepunktet";
+                width = 1;
             }
             case "platz" -> {
                 fill = 0x8C;

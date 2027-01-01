@@ -29,6 +29,8 @@ final class PlayerMarks {
     private static final int EDGE = 28, EDGE_TOP = 48, EDGE_BOTTOM = 34;
     /** Randmarken, die näher beieinander lägen, werden eine: sonst überdecken sie sich. */
     private static final int EDGE_APART = 38;
+    static boolean overworldPlayers() { return "on".equals(io.github.josuam.milosmap.Settings.option("players.overworld_from_nether", "off")); }
+
     private static final int PLAYER_ONLINE = 0xFF5AD18A, PLAYER_AFK = 0xFFD9A23A;
 
     /** Ein anklickbarer Kopf: wessen er ist, seine Mitte und wie weit die Maus davon weg sein darf. */
@@ -40,8 +42,6 @@ final class PlayerMarks {
     private final MapScreen screen;
     private final MapViewport view;
     private final SidePanel panel;
-    /** Wem die Karte folgt (Spielername), oder {@code null}. Ziehen an der Karte beendet das. */
-    private String following;
     /** Die Köpfe des letzten Bildes: zum Anklicken und für den Namen unter der Maus. */
     private final List<Head> heads = new ArrayList<>();
     /** Die Randmarken des Bildes und die Namen unter der Maus, am Ende über allem gezeichnet. */
@@ -58,32 +58,17 @@ final class PlayerMarks {
 
     // ----- Jemandem folgen -----------------------------------------------------------------------------------------------
 
-    String following() { return following; }
+    String following() { return Follow.name(); }
 
-    void stopFollowing() {
-        following = null;
-    }
+    void follow(String name) { Follow.lock(name); }
 
-    void follow(String name) {
-        following = name.equalsIgnoreCase(following) ? null : name;
-    }
-
-    /** Hält die verfolgte Person in der Mitte, solange sie in der gezeigten Dimension ist. */
-    void keepFollowed(String viewed) {
-        if (following == null) return;
-        Minecraft mc = Minecraft.getInstance();
-        if (mc.player != null && following.equalsIgnoreCase(mc.getUser().getName())) {
-            if (Names.dimensionOf(viewed).equals(Names.dimensionOf(MilosMapClient.currentLayer()))) view.centerOn(mc.player.getX(), mc.player.getZ());
-            return;
+    void keepFollowed() {
+        var target = Follow.target();
+        if (target == null) return;
+        if (!Names.dimensionOf(MilosMapClient.viewedLayer()).equals(Names.dimensionOf(target.layer()))) {
+            screen.showLayer(target.layer());
         }
-        String dimension = SharedMap.positionDimension(viewed);
-        if (dimension == null) return;
-        for (SharedMap.Player other : SharedMap.players()) {
-            if (!other.name().equalsIgnoreCase(following) || !other.dimension().equals(dimension)) continue;
-            Vec3 seen = MapBridge.inSight(dimension).get(other.name().toLowerCase(Locale.ROOT));
-            Tracks.Point at = seen != null ? new Tracks.Point(seen.x, seen.z) : SharedMap.position(other);
-            view.centerOn(at.x(), at.z());
-        }
+        view.centerOn(target.x(), target.z());
     }
 
     // ----- Zeichnen ------------------------------------------------------------------------------------------------------
@@ -159,18 +144,23 @@ final class PlayerMarks {
         if (dimension == null || shared.isEmpty() || ServerRules.blocked(ServerRules.Block.PLAYERS)) return;
         List<EdgeHit> outside = new ArrayList<>();
         Map<String, Vec3> near = MapBridge.inSight(dimension);
+        String projected = overworldPlayers() && Names.dimensionOf(layer).equals("minecraft_the_nether")
+                ? SharedMap.positionDimension("minecraft_overworld") : null;
         for (SharedMap.Player other : byName(shared)) {
-            if (!other.dimension().equals(dimension) || other.name().equalsIgnoreCase(me)) continue;
+            boolean fromOverworld = other.dimension().equals(projected);
+            if (!fromOverworld && !other.dimension().equals(dimension) || other.name().equalsIgnoreCase(me)) continue;
             // In Sichtweite zählt, was der Client selbst sieht; sonst wird zwischen den Meldungen gerechnet.
             Vec3 seen = near.get(other.name().toLowerCase(Locale.ROOT));
             Tracks.Point at = seen != null ? new Tracks.Point(seen.x, seen.z) : SharedMap.position(other);
-            double[] in = seen != null ? screen.place(at.x(), seen.y, at.z()) : screen.place(at.x(), at.z());
+            double[] in = fromOverworld ? screen.place(at.x() / 8, at.z() / 8)
+                    : seen != null ? screen.place(at.x(), seen.y, at.z()) : screen.place(at.x(), at.z());
             double bx = in[0], bz = in[1];
             int x = (int) Math.round(bx), z = (int) Math.round(bz);
             if (x >= 0 && x <= screen.width && z >= 0 && z <= screen.height) {
                 g.pose().pushMatrix();
                 g.pose().translate((float) (bx - x), (float) (bz - z));
                 drawVisiblePlayer(g, other, x, z);
+                if (fromOverworld) Icons.draw(g, "dim_overworld", x + 3, z + 2, 6, GuiStyle.ACCENT);
                 g.pose().popMatrix();
                 continue;
             }
@@ -214,7 +204,7 @@ final class PlayerMarks {
         for (Head head : heads) {
             if (!head.name().equals(name)) continue;
             int w = screen.font().width(name);
-            g.fill(head.x() - w / 2 - 2, head.z() + 7, head.x() + w / 2 + 2, head.z() + 17, 0xC0000000);
+            g.fill(head.x() - w / 2 - 2, head.z() + 7, head.x() + w / 2 + 2, head.z() + 17, 0xE23F444A);
             g.centeredText(screen.font(), name, head.x(), head.z() + 8, 0xFFFFFFFF);
             return;
         }

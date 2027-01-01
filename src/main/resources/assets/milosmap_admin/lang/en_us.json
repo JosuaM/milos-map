@@ -155,5 +155,13 @@
   "milosmap_admin.team_remove.tip": "Takes the team right away again.",
   "milosmap_admin.member_remove.tip": "Removes the player from this map.",
   "milosmap_admin.ban.tip": "Bans the player: they still see the map, but nothing of theirs arrives.",
-  "milosmap_admin.revert.tip": "Reverts what the player gave the map (markers, areas)."
+  "milosmap_admin.revert.tip": "Reverts what the player gave the map (markers, areas).",
+  "milosmap_admin.pick_role": "Role %s",
+  "milosmap_admin.role.keep": "unchanged",
+  "milosmap_admin.role.mitglied": "Member",
+  "milosmap_admin.role.helfer": "Helper",
+  "milosmap_admin.role.team": "Team",
+  "milosmap_admin.refresh_names": "Check names",
+  "milosmap_admin.name_suggestions": "Suggested names",
+  "milosmap_admin.next_page": "Next"
 }

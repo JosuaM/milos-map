@@ -22,11 +22,14 @@ public final class EnableScreen extends CompatScreen {
                 .bounds(x, y, w, 20).build());
         addRenderableWidget(Button.builder(Component.translatable("milos_map.settings.share"), b -> ShareClient.openScreen())
                 .bounds(x, y + 24, w, 20).build());
+        addRenderableWidget(Button.builder(Component.translatable("milos_map.panel.settings"),
+                b -> Minecraft.getInstance().setScreenAndShow(MilosMapClient.homeScreen(this)))
+                .bounds(x, y + 48, w, 20).build());
         addRenderableWidget(Button.builder(Component.translatable("milos_map.enable.no"), b -> {
                     Settings.setOption("enable.declined", "yes");
                     onClose();
                 })
-                .bounds(x, y + 48, w, 20).build());
+                .bounds(x, y + 72, w, 20).build());
     }
 
     @Override

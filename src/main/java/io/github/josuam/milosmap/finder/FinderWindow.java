@@ -219,7 +219,7 @@ final class FinderWindow {
         g.text(font, font.plainSubstrByWidth(below(row), WIDE - 76), X + 26, y + 15, GuiStyle.MUTED);
         if (!located(row)) return;
         button(g, "copy", X + WIDE - 47, y + 12, mx, my);
-        if (Members.member()) button(g, "send", X + WIDE - 32, y + 12, mx, my);
+        if (Members.member()) button(g, "mail", X + WIDE - 32, y + 12, mx, my);
         if (f != null) {
             if (inside(mx, my, X + WIDE - 17, y + 12, 14, 14)) g.fill(X + WIDE - 17, y + 12, X + WIDE - 3, y + 26, 0xFF404A58);
             Icons.draw(g, "target", X + WIDE - 16, y + 13, f.mark() ? GOLD : 0xFF808080);
@@ -278,13 +278,17 @@ final class FinderWindow {
             return;
         }
         List<FindStore.Stack> named = stacks.stream().filter(s -> !s.name().isEmpty()).limit(NAMED).toList();
-        int rows = (stacks.size() + GRID - 1) / GRID;
-        int width = GRID * CELL + 6, height = rows * CELL + 6 + named.size() * 10;
+        int columns = Math.max(1, Math.min(stacks.size(), GRID));
+        int rows = (stacks.size() + columns - 1) / columns;
+        int widestCount = stacks.stream().mapToInt(stack -> font.width(String.valueOf(stack.count()))).max().orElse(0);
+        int cell = Math.max(CELL, widestCount + 4);
+        int width = columns * cell + 6, height = rows * CELL + 6 + named.size() * 10;
+        left = Math.max(2, Math.min(left, screen.width() - width - 2));
         int top = Math.max(2, Math.min(rowTop, screen.height() - height - 2));
         GuiStyle.panel(g, left, top, width, height);
         for (int i = 0; i < stacks.size(); i++) {
             FindStore.Stack stack = stacks.get(i);
-            int x = left + 3 + i % GRID * CELL, y = top + 3 + i / GRID * CELL;
+            int x = left + 3 + i % columns * cell + cell - CELL, y = top + 3 + i / columns * CELL;
             slot(g, x, y);
             var icon = FinderIcons.item(stack.id());
             g.item(icon, x + 1, y + 1);

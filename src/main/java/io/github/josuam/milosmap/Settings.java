@@ -70,7 +70,7 @@ public final class Settings {
     /** Kennzeichen für alles, was das Aussehen eines Kartenbilds bestimmt: ändert es sich, wird neu gezeichnet. */
     public static int look() {
         int drawn = (lightingOn() ? 1_000_000 + Light.sun() * 10_000_000 : 0) + shadowStrength * 1000 + shadowLength;
-        return 31 * drawn + Hidden.revision();
+        return 31 * drawn + Hidden.revision() + (io.github.josuam.milosmap.core.LeafGraphics.cutout() ? 1_003_001 : 0);
     }
 
     /** Schlagschatten nach der Tageszeit; von Haus aus an, abgeschaltet steht die Sonne fest im Westnordwesten. */

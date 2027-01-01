@@ -110,7 +110,7 @@ public final class Waypoints implements Feature {
     }
 
     /** Ob die Punkte dieses Sets im Spiel stehen (Welt und Minimap). */
-    static boolean inWorld(String set) {
+    public static boolean inWorld(String set) {
         boolean local = set.startsWith(OwnPoints.PRIVATE);
         return ids(local ? WORLD_OFF : WORLD_ON).contains(set) != local;
     }
@@ -147,23 +147,25 @@ public final class Waypoints implements Feature {
     }
 
     /** Alle Punkte dieser Dimension: die privaten samt Todespunkten und die des Kartenservers. */
-    static List<Spot> spots(String dimension) {
+    static List<Spot> spots(String dimension) { return spots(dimension, false); }
+
+    static List<Spot> spots(String dimension, boolean world) {
         if (dimension == null || ServerRules.blocked(ServerRules.Block.WAYPOINTS)) return List.of();
         List<Spot> spots = new ArrayList<>();
         OwnPoints own = OwnPointsFeature.points();
         if (own != null) {
             for (OwnPoints.Own p : own.in(dimension)) {
-                if (!p.death() && SetStyles.hidden(p.setId())) continue;
+                if (!p.death() && !world && SetStyles.hidden(p.setId())) continue;
                 spots.add(new Spot(p.name(), p.x(), p.y(), p.z(), color(p), p.icon() == null ? "" : p.icon(), p.death(),
                         p.death() ? "" : p.setId(), null, p));
             }
         }
         for (Points.Point point : points()) {
             Points.Pos pos = point.at(dimension);
-            if (pos == null || SetStyles.hidden(point.group())) continue;
+            if (pos == null || !world && SetStyles.hidden(point.group())) continue;
             spots.add(new Spot(point.title(), pos.x(), pos.y(), pos.z(), color(point), point.icon(), false, point.group(), point, null));
         }
-        return spots;
+        return spots.stream().filter(spot -> PointVisibility.visible(spot, world)).toList();
     }
 
     static int color(Points.Point point) {
@@ -450,7 +452,7 @@ public final class Waypoints implements Feature {
 
     /** Die Punkte, die in diese Ansicht gehören: im Schnitt nur die auf der gezeigten Höhe. */
     private static List<Spot> here(MapView view) {
-        return spots(Points.dimensionOf(view.layer())).stream().filter(spot -> Heights.visible(view.layer(), spot.y())).toList();
+        return spots(Points.dimensionOf(view.layer())).stream().filter(spot -> !spot.death() && PointVisibility.outsideCut(spot.set()) || Heights.visible(view.layer(), spot.y())).toList();
     }
 
     private static Spot at(MapView view, List<Spot> spots, double x, double y) {
@@ -485,7 +487,8 @@ public final class Waypoints implements Feature {
                 top = spot;
                 continue;
             }
-            mark(g, x, y, spot, false);
+            if (view.zoom() < 0.5 && !spot.death()) Marker.dot(g, x, y, 1, spot.color(), 0xD0222222);
+            else mark(g, x, y, spot, false);
         }
         WaypointPanel.Ghost ghost = WaypointPanel.ghost();
         if (ghost != null && ghost.dimension().equals(Points.dimensionOf(view.layer()))) {
@@ -660,7 +663,7 @@ public final class Waypoints implements Feature {
         if (info != null && info.worthShowing()) {
             menu.add("wp_info", Component.translatable("milosmap_waypoints.menu.info"), () -> InfoBoard.open(view, info.id()));
         }
-        boolean editable = spot.own() != null || Members.team();
+        boolean editable = spot.own() != null || Members.team() || spot.server() != null && Places.editable(spot.server().id());
         if (editable && !spot.death()) {
             menu.add("wp_edit", Component.translatable("milosmap_waypoints.menu.edit"), () -> {
                 pending = new Edit(spot, dimension, spot.x(), spot.z());
@@ -674,7 +677,8 @@ public final class Waypoints implements Feature {
             if (editable && !Points.END.equals(dimension)) {
                 menu.add("wp_couple", Component.translatable(point.coupled() ? "milosmap_waypoints.menu.decouple" : "milosmap_waypoints.menu.couple"),
                         () -> send(Points.change("waypoint", point.id(), point.rev(),
-                                point.coupled() ? Points.decoupled(point) : Points.coupled(point, dimension)), null));
+                                point.coupled() ? Points.decoupled(point) : Points.coupled(point, dimension)), answer ->
+                                        view.toast(io.github.josuam.milosmap.mapscreen.SidePanel.text(point.coupled() ? "milosmap_waypoints.unlinked" : "milosmap_waypoints.linked"))));
             }
             if (minimap.world() != null) menu.add("wp_xaero", Component.translatable("milosmap_waypoints.menu.xaero"), () -> ask(point));
         }

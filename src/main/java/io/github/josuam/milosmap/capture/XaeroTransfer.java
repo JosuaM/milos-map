@@ -44,11 +44,56 @@ public final class XaeroTransfer {
 
     private static final String NETHER = "minecraft:the_nether";
 
-    /** Where Xaero maps are looked for: with a launcher that keeps one folder per profile, in all of them. */
+    private static volatile boolean importing, planning;
+    private static volatile long request;
+
+    private static String scope(MapStore s) { return "xaero.profiles." + s.root().getFileName(); }
+
+    /** Die pro Welt gewählte Quelle gilt auch für das spätere Nachholen und Hochladen. */
     public static Path xaeroProfiles() {
-        Path game = FabricLoader.getInstance().getGameDir().toAbsolutePath();
+        MapStore s = MilosMapClient.store();
+        return profiles(s != null && "all".equals(Settings.option(scope(s), "current")));
+    }
+
+    private static Path profiles(boolean all) {
+        Path game = FabricLoader.getInstance().getGameDir().toAbsolutePath().normalize();
         Path parent = game.getParent();
-        return parent != null && parent.getFileName() != null && parent.getFileName().toString().matches("(?i)profiles|instances") ? parent : game;
+        return all && parent != null && parent.getFileName() != null
+                && parent.getFileName().toString().matches("(?i)profiles|instances") ? parent : game;
+    }
+
+    /** Nur im Hintergrund suchen. Leere Xaero-Ordner sind noch keine Karten. */
+    public static boolean hasMaps(boolean allProfiles) {
+        MapStore s = MilosMapClient.store();
+        if (s == null) return false;
+        String key = s.root().getFileName().toString();
+        for (XaeroDimension dim : XaeroDimension.values()) {
+            if (XaeroImport.has(profiles(allProfiles), key, dim)) return true;
+        }
+        return false;
+    }
+
+    /** Der vom Spieler gewählte Umfang wird erst beim Start gespeichert. */
+    public static void startImport(boolean allProfiles) {
+        MapStore s = MilosMapClient.store();
+        if (s == null || rendering || running()) { startXaeroImport(); return; }
+        Settings.setOption(scope(s), allProfiles ? "all" : "current");
+        startXaeroImport();
+    }
+
+    public static boolean running() { return planning || importing || XaeroTables.preparing() || XaeroUpload.running(); }
+
+    /** Nach der Rückfrage auch schon während der Vorbereitung anhalten. */
+    public static void cancel() {
+        MapStore s = MilosMapClient.store();
+        if (s == null || !running()) return;
+        request++;
+        Settings.setOption("xaero.offered." + s.root().getFileName(), "paused");
+        planning = false;
+        if (importing) renderCancelled = true;
+        if (XaeroTables.preparing()) XaeroTables.cancel();
+        if (XaeroUpload.running()) XaeroUpload.cancel(s);
+        else renderStatus = Component.translatable("milos_map.xaero.interrupted");
     }
 
     /** Xaero's maps of the world that is open, to choose from. */
@@ -62,20 +107,31 @@ public final class XaeroTransfer {
      * Die Oberwelt wird dabei nicht neu gelesen, und vorhandene Kartendaten bleiben.
      */
     public static void catchUpXaero(MapStore s) {
-        if (s != MilosMapClient.store() || rendering || XaeroTables.preparing()) return;
+        if (s != MilosMapClient.store() || rendering || running()) return;
+        if ("paused".equals(Settings.option("xaero.offered." + s.root().getFileName(), null))) return;
+        long check = ++request;
+        Thread.ofPlatform().daemon().priority(Thread.MIN_PRIORITY).name("milosmap-xaero-pruefen").start(() -> {
+            boolean repair = XaeroCleanup.needed(s, Settings.xaeroMap) || XaeroImport.repairNeeded(s) || XaeroImport.reimportNeeded(s);
+            if (!repair && !XaeroImport.imported(s) || s != MilosMapClient.store() || !hasMaps("all".equals(Settings.option(scope(s), "current")))) return;
+            Set<Step> missing = repair ? Set.of() : missing(s);
+            Minecraft.getInstance().execute(() -> {
+                if (check == request && s == MilosMapClient.store() && !rendering && !running()) resume(s, repair, missing);
+            });
+        });
+    }
+
+    private static void resume(MapStore s, boolean repair, Set<Step> missing) {
         // Ohne Xaeros Dateien lässt sich nichts prüfen (und nichts neu übernehmen).
-        boolean cleanup = XaeroCleanup.needed(s, Settings.xaeroMap) && !xaeroMaps().isEmpty();
-        if (cleanup || XaeroImport.repairNeeded(s) || XaeroImport.reimportNeeded(s)) {
-            Hud.notice(Component.translatable(cleanup ? "milos_map.xaero.cleanup" : "milos_map.xaero.repair"));
+        if (repair) {
+            Hud.notice(Component.translatable("milos_map.xaero.repair"));
             startXaeroImport();
             return;
         }
-        Set<Step> missing = missing(s);
-        if (missing.isEmpty() || xaeroMaps().isEmpty()) return;
+        if (missing.isEmpty()) return;
         Hud.notice(Component.translatable("milos_map.xaero.catch_up"));
         // Nur neue Oberflächen gehen auch zum Kartenserver; wer das Hochladen abgebrochen hat, bleibt davon verschont.
         boolean upload = (missing.contains(Step.NETHER) || missing.contains(Step.END)) && !XaeroUpload.paused(s);
-        start(s, plan(s, missing, false, upload), false);
+        start(s, plan(missing, false, upload), false);
     }
 
     /** Die Schritte, die aus einem früheren Import noch fehlen. */
@@ -115,17 +171,11 @@ public final class XaeroTransfer {
     }
 
     /** Von den gewünschten Schritten die, für die Xaero etwas hat und die erlaubt sind, in ihrer Reihenfolge. */
-    private static XaeroSteps plan(MapStore s, Set<Step> wanted, boolean tables, boolean upload) {
-        boolean nether = has(s, XaeroDimension.NETHER), end = has(s, XaeroDimension.END);
+    private static XaeroSteps plan(Set<Step> wanted, boolean tables, boolean upload) {
         List<Step> steps = new ArrayList<>();
         if (tables) steps.add(Step.TABLES);
         for (Step step : wanted) {
-            boolean there = switch (step) {
-                case NETHER, NETHER_CAVES -> nether;
-                case END, END_CAVES -> end;
-                default -> true;
-            };
-            if (step != Step.TABLES && there && allowed(step)) steps.add(step);
+            if (step != Step.TABLES && allowed(step)) steps.add(step);
         }
         if (upload && allowed(Step.UPLOAD)) steps.add(Step.UPLOAD);
         if (steps.isEmpty()) steps.add(Step.BIOMES);
@@ -133,30 +183,48 @@ public final class XaeroTransfer {
     }
 
     /** The button: fills what the map has never seen from the files of Xaero's World Map. */
-    public static void startXaeroImport() { startXaeroImport(false); }
-
-    /** {@code prepared}: Die Tabellen sind eben erst für diesen Lauf entstanden; das war sein erster Schritt. */
-    private static void startXaeroImport(boolean prepared) {
+    public static void startXaeroImport() {
         MapStore s = MilosMapClient.store();
         if (s == null || MilosMapClient.times() == null) { chat(Component.translatable("milos_map.msg.no_world")); return; }
+        if (rendering || running()) { chat(Component.translatable("milos_map.msg.already_rendering")); return; }
+        request++;
         // Selbst angestoßen zählt wie angeboten: danach startet nichts mehr „von selbst“.
         Settings.setOption("xaero.offered." + s.root().getFileName(), "started");
-        if (rendering) { chat(Component.translatable("milos_map.msg.already_rendering")); return; }
         if (MilosMapClient.worldKey().startsWith(Worlds.OTHER)) {
             renderStatus = Component.translatable("milos_map.xaero.other_world");
             renderFailed = true;
             chat(Component.translatable("milos_map.msg.prefixed", renderStatus));
             return;
         }
-        boolean ready = XaeroTables.ready(s);
-        XaeroSteps steps = plan(s, EnumSet.range(Step.COMPARE, Step.BIOMES), prepared || !ready, true);
-        if (!ready) {
-            // Only now, because you asked for it: the import starts by itself as soon as this is done.
-            renderFailed = false;
-            XaeroTables.prepare(s, steps, () -> startXaeroImport(true));
-            return;
-        }
-        start(s, steps, true);
+        planning = true;
+        renderFailed = false;
+        MilosMapClient.renderProgress = 0;
+        renderStatus = Component.translatable("milos_map.xaero.step.tables");
+        long token = request;
+        Thread.ofPlatform().daemon().priority(Thread.MIN_PRIORITY).name("milosmap-xaero-quellen").start(() -> {
+            try {
+                boolean ready = XaeroTables.ready(s);
+                Set<Step> wanted = EnumSet.range(Step.COMPARE, Step.BIOMES);
+                if (!has(s, XaeroDimension.NETHER)) wanted.removeAll(Set.of(Step.NETHER, Step.NETHER_CAVES));
+                if (!has(s, XaeroDimension.END)) wanted.removeAll(Set.of(Step.END, Step.END_CAVES));
+                Minecraft.getInstance().execute(() -> {
+                    if (token != request) return;
+                    planning = false;
+                    if (s != MilosMapClient.store() || rendering || running()) return;
+                    XaeroSteps steps = plan(wanted, !ready, true);
+                    if (ready) start(s, steps, true);
+                    else XaeroTables.prepare(s, steps, () -> {
+                        if (s == MilosMapClient.store() && token == request) start(s, steps, true);
+                    });
+                });
+            } catch (RuntimeException e) {
+                Minecraft.getInstance().execute(() -> {
+                    if (token != request) return;
+                    planning = false;
+                    if (s == MilosMapClient.store()) chat(Component.translatable("milos_map.xaero.failed", String.valueOf(e.getMessage())));
+                });
+            }
+        });
     }
 
     /** {@code full}: alles, mit der Oberwelt; sonst nur das Nachholen. */
@@ -169,6 +237,7 @@ public final class XaeroTransfer {
         String below = MilosMapClient.netherLayer(NETHER);
         int to = Settings.netherY, from = Math.max(0, Math.min(Settings.netherFrom, to - 1));
         renderStarted = System.currentTimeMillis();
+        importing = true;
         rendering = true;
         renderCancelled = false;
         renderFailed = false;
@@ -226,12 +295,13 @@ public final class XaeroTransfer {
                         : Component.translatable("milos_map.xaero.done_nothing");
                 if (!finished) renderStatus = Component.translatable("milos_map.xaero.interrupted");
                 else if (full) XaeroImport.finished(s);
-                MapTextures.discardAll();
+                // Neue Kacheln melden ihren Stand selbst. Vorhandene Bilder bleiben beim Nachladen sichtbar.
             } catch (Exception | OutOfMemoryError ex) {
                 renderFailed = true;
                 renderStatus = Component.translatable("milos_map.xaero.failed", String.valueOf(ex.getMessage()));
                 LOG.warn("Xaero import failed", ex);
             } finally {
+                importing = false;
                 rendering = false;
                 if (renderFailed) chat(Component.translatable("milos_map.msg.prefixed", renderStatus));
                 // Beim Nachholen nur, wenn es als Schritt dazugehört.

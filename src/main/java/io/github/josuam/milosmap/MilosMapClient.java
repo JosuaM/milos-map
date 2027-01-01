@@ -62,6 +62,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.contents.TranslatableContents;
 import net.minecraft.resources.Identifier;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -144,7 +145,7 @@ public final class MilosMapClient implements ClientModInitializer {
         });
         ClientTickEvents.END_CLIENT_TICK.register(MilosMapClient::tick);
         // Das Trennen meldet sich auch vom Netzfaden: abräumen darf nur der Spielfaden, der gerade noch damit arbeiten kann.
-        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> client.execute(() -> { leaveWorld(); WorldGuard.reset(); }));
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> client.execute(() -> { leaveWorld(); io.github.josuam.milosmap.mapscreen.Follow.clear(); WorldGuard.reset(); }));
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
             if (store != null) store.saveAll();
             if (times != null) times.save();
@@ -187,7 +188,9 @@ public final class MilosMapClient implements ClientModInitializer {
     }
 
     /** {@code /map on|off}: the whole mod. Off records nothing, shows nothing and sends nothing. */
-    public static void setEnabled(boolean on) {
+    public static void setEnabled(boolean on) { setEnabled(on, true); }
+
+    public static void setEnabled(boolean on, boolean announce) {
         Settings.enabled = on;
         Settings.save();
         if (!on) {
@@ -196,7 +199,7 @@ public final class MilosMapClient implements ClientModInitializer {
             WorldGuard.reset();
         }
         ShareClient.restart();
-        Hud.notice(Component.translatable(on ? "milos_map.msg.on" : "milos_map.msg.off"));
+        if (announce) Hud.notice(Component.translatable(on ? "milos_map.msg.on" : "milos_map.msg.off"));
     }
 
     /** {@code /map reset}: forgets the connection and starts the mod afresh, as after joining the world. */
@@ -260,7 +263,9 @@ public final class MilosMapClient implements ClientModInitializer {
     public static Path exportFolder() { return dataRoot().resolve("exports"); }
 
     /** Switches the map in the game on or off; {@code open}: show it as soon as it is there. */
-    public static void setView(boolean on, boolean open) {
+    public static void setView(boolean on, boolean open) { setView(on, open, true); }
+
+    public static void setView(boolean on, boolean open, boolean announce) {
         Settings.view = on;
         Settings.save();
         if (!on) {
@@ -272,7 +277,7 @@ public final class MilosMapClient implements ClientModInitializer {
             openWhenReady = WAIT_FOR_MAP_TICKS;
             mc.setScreenAndShow(null);
         }
-        Hud.notice(Component.translatable(on ? "milos_map.msg.view_on" : "milos_map.msg.view_off"));
+        if (announce) Hud.notice(Component.translatable(on ? "milos_map.msg.view_on" : "milos_map.msg.view_off"));
     }
 
     /** Opens the map folder of the current world if needed. Returns {@code false} when no world is open. */
@@ -369,6 +374,12 @@ public final class MilosMapClient implements ClientModInitializer {
         if (level != null && !level.dimension().identifier().toString().equals(lastDimension)) {
             lastDimension = level.dimension().identifier().toString();
             pickedLayer = null;
+        }
+        Hud.tickProgress();
+        boolean leaves = mc.options.cutoutLeaves().get();
+        if (leaves != io.github.josuam.milosmap.core.LeafGraphics.cutout()) {
+            io.github.josuam.milosmap.core.LeafGraphics.cutout(leaves);
+            MapTextures.discardAll();
         }
         boolean shared = level != null && mc.player != null && Settings.enabled && Settings.view && !Settings.mini;
         Biomes.tick(Settings.mini ? null : level, Settings.enabled && level != null ? store(level) : null);
@@ -472,6 +483,7 @@ public final class MilosMapClient implements ClientModInitializer {
     }
 
     private static void leaveWorld() {
+        Hud.clear();
         MapStore s = store;
         ChunkTimes t = times;
         PillarWatcher.leave(s);
@@ -498,7 +510,6 @@ public final class MilosMapClient implements ClientModInitializer {
      */
     public static Screen homeScreen(Screen parent) {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.level != null && Settings.enabled && !Settings.view) return new EnableScreen();
         // Wo der Server die Karte verbietet, bleiben die Einstellungen.
         MapScreen screen = new MapScreen("settings");
         screen.parent(parent);
@@ -511,6 +522,10 @@ public final class MilosMapClient implements ClientModInitializer {
     }
 
     private static void openMap(String section) {
+        if ("settings".equals(section)) {
+            Minecraft.getInstance().setScreenAndShow(homeScreen(null));
+            return;
+        }
         Minecraft mc = Minecraft.getInstance();
         if (!Settings.enabled) {
             // In den Einstellungen steht „Mod einschalten“: Ausgeschaltet käme man sonst nicht mehr dorthin.
@@ -533,7 +548,6 @@ public final class MilosMapClient implements ClientModInitializer {
             return;
         }
         if (!"done".equals(Settings.option("welcome", null)) && !Boolean.getBoolean("milosmap.test")) {
-            Settings.setOption("welcome", "done");
             mc.setScreenAndShow(new OnboardingScreen());
             return;
         }
@@ -580,7 +594,13 @@ public final class MilosMapClient implements ClientModInitializer {
 
     public static void chat(Component message) {
         Minecraft mc = Minecraft.getInstance();
-        mc.execute(() -> { if (mc.player != null) mc.player.sendSystemMessage(message); });
+        mc.execute(() -> {
+            if (mc.player == null) return;
+            Component line = message.getContents() instanceof TranslatableContents translated
+                    && ("milos_map.msg.prefixed".equals(translated.getKey()) || message.getString().startsWith("Milo’s Map:")) ? message : prefixed(message);
+            mc.player.sendSystemMessage(line);
+            Hud.remember(line);
+        });
     }
 
     /** Where Xaero maps are looked for, see {@link XaeroTransfer}. */

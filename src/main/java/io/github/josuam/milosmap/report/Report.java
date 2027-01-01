@@ -3,6 +3,7 @@ package io.github.josuam.milosmap.report;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.mojang.blaze3d.systems.RenderSystem;
+import io.github.josuam.milosmap.Messung;
 import io.github.josuam.milosmap.share.Diagnostics;
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -50,7 +51,13 @@ public final class Report {
         } catch (RuntimeException | LinkageError e) {
             environment.addProperty("grafik", "?");
         }
+        Minecraft mc = Minecraft.getInstance();
+        environment.addProperty("fps", Integer.toString(mc.getFps()));
+        environment.addProperty("sichtweite", Integer.toString(mc.options.getEffectiveRenderDistance()));
+        environment.addProperty("aufloesung", mc.getWindow().getWidth() + " × " + mc.getWindow().getHeight());
+        environment.addProperty("speicherAktuell", ((runtime.totalMemory() - runtime.freeMemory()) >> 20) + " MiB");
         data.add("umgebung", environment);
+        data.addProperty("messwerte", Cleaner.tail(Messung.bericht().toString(), 8192));
         return data;
     }
 
@@ -69,8 +76,32 @@ public final class Report {
         data.add("modliste", mods);
         data.addProperty("einstellungen", settings(FabricLoader.getInstance().getConfigDir().resolve("milos-map.properties")));
         data.addProperty("log", log(FabricLoader.getInstance().getGameDir().resolve("logs").resolve("latest.log")));
+        data.getAsJsonObject("umgebung").addProperty("prozessor", processor());
+        data.addProperty("absturz", crash(FabricLoader.getInstance().getGameDir().resolve("crash-reports")));
         fit(data);
         return data;
+    }
+
+    private static String processor() {
+        try {
+            return cut(clean(net.minecraft.client.gui.components.debug.DebugEntrySystemSpecs.getCpuInfo()));
+        } catch (RuntimeException | LinkageError e) {
+            return cut(System.getProperty("os.arch") + " · " + Runtime.getRuntime().availableProcessors());
+        }
+    }
+
+    private static String crash(Path directory) {
+        try (var files = Files.list(directory)) {
+            var latest = files.filter(p -> Files.isRegularFile(p) && p.getFileName().toString().matches("crash-.*[.]txt"))
+                    .max(Comparator.comparing(p -> p.getFileName().toString()));
+            if (latest.isEmpty()) return "";
+            try (var in = Files.newInputStream(latest.get())) {
+                String start = new String(in.readNBytes(32 * 1024), StandardCharsets.UTF_8);
+                return Cleaner.log(start, false, System.getProperty("user.name"), 32 * 1024);
+            }
+        } catch (IOException | RuntimeException e) {
+            return "";
+        }
     }
 
     private static String cut(String text) {
@@ -136,6 +167,13 @@ public final class Report {
         lines.add("einstellungen:");
         lines.addAll(List.of(text(data, "einstellungen").split("\n")));
         lines.add("");
+        for (String section : List.of("messwerte", "absturz")) {
+            String content = text(data, section);
+            if (content.isBlank()) continue;
+            lines.add(section);
+            lines.addAll(content.lines().toList());
+            lines.add("");
+        }
         String log = text(data, "log");
         lines.add("latest.log (" + log.length() + "):");
         lines.addAll(List.of(log.replace("\t", "    ").split("\n")));

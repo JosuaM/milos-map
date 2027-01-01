@@ -36,7 +36,7 @@ import net.minecraft.world.level.block.state.properties.Property;
  * world, a little in every tick, and only once you ask for an import: joining a world never starts it.
  */
 public final class XaeroTables {
-    private static final long BUDGET = 10_000_000L; // 10 ms per tick
+    private static final long BUDGET = 2_000_000L; // Je Spieltick höchstens etwa 2 ms für die Vorbereitung.
     /** Raise only when the content of the tables changes; they take minutes to build. */
     private static final String FORMAT = "2";
 
@@ -58,6 +58,17 @@ public final class XaeroTables {
 
     /** Ob die Tabellen für einen Import gerade entstehen. */
     public static boolean preparing() { return states != null; }
+
+    /** Die noch unfertigen Tabellen werden beim nächsten Start neu aufgebaut. */
+    static void cancel() {
+        states = null;
+        then = null;
+        steps = null;
+        blocks.clear();
+        tints.clear();
+        tinted.clear();
+        palette = null;
+    }
 
     /** Ob es Tabellen gibt, gleich aus welcher Fassung: Für das Nachholen reichen sie. */
     static boolean exists(MapStore store) { return Files.isRegularFile(store.root().resolve(XaeroImport.BLOCKS)); }

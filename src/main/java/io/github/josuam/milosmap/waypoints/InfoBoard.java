@@ -66,7 +66,7 @@ public final class InfoBoard implements Feature {
         bottom = Y + height;
         GuiStyle.panel(g, X, Y, W, height);
         g.text(font, font.plainSubstrByWidth(info.title(), W - 28), X + PAD, Y + 7, GuiStyle.WHITE);
-        button(g, font, "info_close", X + W - 20, Y + 3, 16, 14, "", "clear", mouseX, mouseY, () -> shown = "");
+        button(g, font, "info_close", X + W - 20, Y + 2, 16, 16, "", "clear", mouseX, mouseY, () -> shown = "");
         int y = Y + 20;
         for (String line : text) {
             g.text(font, line, X + PAD, y, GuiStyle.MUTED);
@@ -86,7 +86,7 @@ public final class InfoBoard implements Feature {
             y += 11;
         }
         if (!info.pictures().isEmpty()) {
-            button(g, font, "info_pictures", X + PAD, y, W - 2 * PAD, 20, words("pictures", info.pictures().size()), "image", mouseX, mouseY,
+            button(g, font, "info_pictures", X + PAD, y, W - 2 * PAD, 20, words("picture_count", info.pictures().size()), "image", mouseX, mouseY,
                     () -> Minecraft.getInstance().setScreenAndShow(new PictureViewScreen(Minecraft.getInstance().gui.screen(), info.pictures())));
             y += 22;
         }

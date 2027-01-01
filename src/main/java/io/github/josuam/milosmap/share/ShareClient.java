@@ -446,6 +446,6 @@ public final class ShareClient {
 
     static void say(Component message) {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player != null) mc.player.sendSystemMessage(Component.translatable("milos_map.share.chat", message));
+        MilosMapClient.chat(message);
     }
 }

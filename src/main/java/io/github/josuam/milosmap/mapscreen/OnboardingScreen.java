@@ -1,6 +1,10 @@
 package io.github.josuam.milosmap.mapscreen;
 
 import io.github.josuam.milosmap.MilosMapClient;
+import io.github.josuam.milosmap.Settings;
+import io.github.josuam.milosmap.update.Updater;
+import io.github.josuam.milosmap.xaero.XaeroChoice;
+import java.util.concurrent.CompletableFuture;
 import io.github.josuam.milosmap.minimap.MinimapSettings;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -20,29 +24,68 @@ import net.minecraft.network.chat.Component;
 public final class OnboardingScreen extends CompatScreen {
     private static final int BAD = 0xFFE0A0A0, MUTED = 0xFF9FB0C0, WHITE = 0xFFFFFFFF;
 
-    public OnboardingScreen() {
-        super(Component.translatable("milos_map.onboarding.title"));
+    private final CompletableFuture<XaeroChoice.Sources> scan = XaeroChoice.sources();
+    private XaeroChoice.Sources sources;
+    private int step;
+
+    public OnboardingScreen() { super(Component.literal("Milo’s Map")); }
+
+    @Override
+    public void tick() {
+        if (sources == null && scan.isDone()) {
+            sources = scan.isCompletedExceptionally() ? new XaeroChoice.Sources(false, false) : scan.join();
+            rebuildWidgets();
+        }
     }
+
+    private boolean xaero() { return sources != null && sources.all(); }
+    private int steps() { return 1 + (Updater.available() ? 1 : 0) + (xaero() ? 1 : 0); }
 
     @Override
     protected void init() {
-        int w = Math.min(240, width - 20), x = (width - w) / 2, y = height / 2 + 40;
-        addRenderableWidget(Button.builder(minimapLabel(), b -> {
-            MinimapSettings.on(!MinimapSettings.on());
-            b.setMessage(minimapLabel());
-        }).bounds(x, y - 58, w, 20).build());
-        if (!MilosMapClient.xaeroMaps().isEmpty()) {
-            addRenderableWidget(Button.builder(Component.translatable("milos_map.xaero.button"), b -> MilosMapClient.startXaeroImport())
-                    .bounds(x, y - 34, w, 20).build());
+        int w = Math.min(232, width - 18), x = (width - w) / 2, y = height / 2 + 5;
+        if (step == 0) {
+            button(minimapLabel(), x, y, w, () -> {
+                MinimapSettings.on(!MinimapSettings.on());
+                rebuildWidgets();
+            });
+            button(words("keys"), x, y + 24, w, this::openKeys);
+            next(x, y + 51, w);
+        } else if (step == 1 && Updater.available()) {
+            button(words("auto_yes"), x, y, w, () -> { Updater.auto(true, false); advance(); });
+            button(words("auto_no"), x, y + 24, w, () -> { Updater.auto(false, false); advance(); });
+        } else if (xaero()) {
+            var current = button(Component.translatable("milos_map.xaero.scope.current"), x, y, w, () -> start(false));
+            current.active = sources.current();
+            button(Component.translatable("milos_map.xaero.scope.all"), x, y + 24, w, () -> start(true));
+            button(words("skip"), x, y + 51, w, this::done);
         }
-        addRenderableWidget(Button.builder(Component.translatable("milos_map.onboarding.keys"), b -> openKeys()).bounds(x, y - 10, w, 20).build());
-        addRenderableWidget(Button.builder(Component.translatable("milos_map.onboarding.done"), b -> done())
-                .bounds(x, y + 14, w, 20).build());
     }
 
+    private void start(boolean all) {
+        io.github.josuam.milosmap.capture.XaeroTransfer.startImport(all);
+        done();
+    }
+
+    private void next(int x, int y, int w) {
+        var next = button(words(step + 1 < steps() ? "next" : "done"), x, y, w, this::advance);
+        next.active = sources != null;
+    }
+
+    private void advance() {
+        if (step + 1 >= steps()) { done(); return; }
+        step++;
+        rebuildWidgets();
+    }
+
+    private Button button(Component text, int x, int y, int w, Runnable click) {
+        return addRenderableWidget(Button.builder(text, b -> click.run()).bounds(x, y, w, 20).build());
+    }
+
+    private static Component words(String key) { return Component.translatable("milos_map.onboarding." + key); }
+
     private static Component minimapLabel() {
-        return Component.translatable("milosmap_minimap.on",
-                Component.translatable(MinimapSettings.on() ? "options.on" : "options.off"));
+        return words(MinimapSettings.on() ? "minimap_on" : "minimap_off");
     }
 
     /** Die Tastenbelegung des Spiels, gleich bei den Tasten dieser Mod. */
@@ -90,24 +133,31 @@ public final class OnboardingScreen extends CompatScreen {
 
     @Override
     protected void drawScreen(GuiGraphicsExtractor g, int mouseX, int mouseY) {
-        g.fill(0, 0, width, height, 0xC00E1216);
-        List<String> keys = keyLines();
-        int shown = Math.min(keys.size(), 6);
-        // Mehr als drei Tastenzeilen rücken nach oben, statt in den Hinweis zur Mini-Map zu laufen.
-        int y = height / 2 - 30 - Math.max(3, shown) * 10;
-        g.centeredText(font, title.getString(), width / 2, y - 30, WHITE);
-        g.centeredText(font, Component.translatable("milos_map.onboarding.minimap").getString(), width / 2, height / 2 - 28, MUTED);
-        g.centeredText(font, Component.translatable("milos_map.onboarding.keys_hint").getString(), width / 2, y - 10, MUTED);
-        for (String line : keys.subList(0, shown)) {
-            g.centeredText(font, line, width / 2, y, line.endsWith("⚠") ? BAD : MUTED);
-            y += 10;
+        g.fill(0, 0, width, height, 0xD02F3338);
+        var pose = g.pose();
+        pose.pushMatrix();
+        pose.translate(width / 2f, Math.max(12, height / 2 - 85));
+        pose.scale(2, 2);
+        g.centeredText(font, title.getString(), 0, 0, WHITE);
+        pose.popMatrix();
+        g.centeredText(font, (step + 1) + " / " + steps(), width / 2, height / 2 - 59, MUTED);
+        if (step == 0) {
+            int y = height / 2 - 45;
+            for (String line : keyLines().stream().limit(4).toList()) {
+                g.centeredText(font, font.plainSubstrByWidth(line, width - 20), width / 2, y, line.endsWith("⚠") ? BAD : MUTED);
+                y += 10;
+            }
+        } else if (step == 1 && Updater.available()) {
+            g.centeredText(font, words("auto_question").getString(), width / 2, height / 2 - 22, WHITE);
+        } else {
+            g.centeredText(font, Component.translatable("milos_map.xaero.button").getString(), width / 2, height / 2 - 24, WHITE);
+            g.centeredText(font, Component.translatable("milos_map.xaero.keep_playing").getString(), width / 2, height / 2 - 10, MUTED);
         }
-        // Der Stand eines Imports steht hier: der Chat liegt hinter diesem Fenster.
-        g.centeredText(font, MilosMapClient.renderLine().getString(), width / 2, height / 2 + 80, WHITE);
         drawWidgets(g);
     }
 
     private void done() {
+        Settings.setOption("welcome", "done");
         onClose();
         MilosMapClient.requestMap("menu");
     }

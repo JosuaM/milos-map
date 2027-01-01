@@ -26,15 +26,23 @@ public final class HeightFollow {
     public static Room.Found found(Minecraft mc) {
         if (!inOverworld(mc)) return null;
         BlockPos feet = mc.player.blockPosition();
+        // Bewegung in der Luft ändert die Bezugshöhe eines Raumes nicht. Treppen führen zum nächsten Boden.
+        for (int down = 0; down < 3; down++) {
+            BlockPos floor = feet.below();
+            var state = mc.level.getBlockState(floor);
+            if (!state.getCollisionShape(mc.level, floor).isEmpty()) break;
+            feet = floor;
+        }
         long now = System.currentTimeMillis();
         // Neu gesucht wird nach einem Schritt, sonst ab und zu (eine Tür geht auf, gebaut wird).
-        if (mc.level == level && now - looked < (feet.equals(at) ? 1000 : 100)) return room;
+        boolean sameRoom = mc.level == level && room != null && room.at(feet.getX(), feet.getZ(), Integer.MIN_VALUE) >= feet.getY();
+        if (mc.level == level && now - looked < (sameRoom || feet.equals(at) ? 1200 : 160)) return room;
         level = mc.level;
         at = feet;
         looked = now;
         ClientLevel world = mc.level;
         BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
-        return room = Room.find(new Room.Walls() {
+        Room.Found next = Room.find(new Room.Walls() {
             @Override
             public boolean solid(int x, int y, int z) {
                 BlockState state = world.getBlockState(pos.set(x, y, z));
@@ -51,5 +59,8 @@ public final class HeightFollow {
                 return box.getXsize() > 0.8 && box.getZsize() > 0.8;
             }
         }, feet.getX(), feet.getY(), feet.getZ(), CaveWatcher.underground(mc));
+        if (sameRoom && next != null && room.at(feet.getX(), feet.getZ(), Integer.MIN_VALUE)
+                == next.at(feet.getX(), feet.getZ(), Integer.MIN_VALUE) && room.sameColumns(next)) return room;
+        return room = next;
     }
 }

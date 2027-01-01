@@ -18,6 +18,9 @@ import java.util.Set;
  * der Karte zu sehen ist.
  */
 public final class SetStyles {
+    /** Bereits geteilte Einträge ohne eigene Kategorie bleiben geteilt. */
+    public static final String SHARED = "shared:default";
+
     /** Die ausgeschalteten Sets (kommagetrennte Kennungen). */
     private static final String OFF = "waypoints.set.off";
 

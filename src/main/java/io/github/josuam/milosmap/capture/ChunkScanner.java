@@ -700,7 +700,8 @@ public final class ChunkScanner {
                     }
                     if (info != null) {
                         int layer;
-                        if (info.opaque()) {
+                        boolean opaque = info.opaque() && !blockState.is(net.minecraft.tags.BlockTags.LEAVES);
+                        if (opaque) {
                             layer = Region.LAYERS - 1;
                         } else {
                             if (work.seeThrough < Region.LAYERS - 1 && (work.seeThrough == 0 || work.ids[work.seeThrough - 1] != info.paletteId())) {
@@ -721,7 +722,7 @@ public final class ChunkScanner {
                             work.ids[layer] = (short) info.paletteId();
                             work.heights[layer] = (short) y;
                             work.tints[layer] = tint;
-                            if (info.opaque()) {
+                            if (opaque) {
                                 covered = true;
                             } else {
                                 work.seeThrough++;

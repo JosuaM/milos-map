@@ -30,7 +30,7 @@ public final class Pillars {
      * Zusätze in {@link Kind#flags} neben denen aus {@code share/core/Tex}. {@code CROSS}: Kleinzeug ohne feste Form (Blumen, Saat, Fackeln),
      * gezeichnet als gekreuzte Flächen mit seinem Bild; sein Quader nennt nur Platz und Höhe. {@code FLAME}: Über den Quadern brennt ein Feuer.
      */
-    public static final int CROSS = 8, FLAME = 16;
+    public static final int LEAF = 4, CROSS = 8, FLAME = 16;
     /** Der Block steht voll Wasser (Korallen, Seegras, nasse Treppen): Um ihn wird das Wasser gezeichnet. */
     public static final int WET = 32;
 

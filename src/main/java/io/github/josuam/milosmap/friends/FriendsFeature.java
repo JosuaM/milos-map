@@ -28,6 +28,7 @@ public final class FriendsFeature implements Feature {
     public record Friend(UUID id, double x, double z, String dimension) {}
 
     private static final String OPTION = "xaeroFriends";
+    private static final String EDGE = "xaeroFriends.edge";
     private static final int FRAME = 0xFF4FC3F7;
     private static final XaeroFriends XAERO = new XaeroFriends();
     private static Supplier<Iterable<Friend>> source = XAERO::read;
@@ -55,7 +56,11 @@ public final class FriendsFeature implements Feature {
         if (!available()) return;
         panel.toggle("friends", "milosmap_friends.show", FriendsFeature::shown,
                 () -> Settings.setOption(OPTION, shown() ? "off" : null));
+        panel.toggle("friends_edge", "milosmap_friends.edge", FriendsFeature::showEdge,
+                () -> Settings.setOption(EDGE, showEdge() ? null : "on"));
     }
+
+    private static boolean showEdge() { return "on".equals(Settings.option(EDGE, "off")); }
 
     /** Ein Freund, der gerade auf der Karte dieser Ebene stehen darf. {@code name} ist {@code null}, wenn er nicht in der Spielerliste steht. */
     public record Seen(UUID id, String name, double x, double z) {}
@@ -98,7 +103,14 @@ public final class FriendsFeature implements Feature {
         for (Seen friend : visible(view.layer(), members)) {
             double[] at = view.place(friend.x(), friend.z());
             int x = (int) Math.round(at[0]), z = (int) Math.round(at[1]);
-            if (x < -8 || z < -8 || x > view.width() + 8 || z > view.height() + 8) continue;
+            if (x < 12 || z < 22 || x > view.width() - 12 || z > view.height() - 28) {
+                if (!showEdge()) continue;
+                var edge = io.github.josuam.milosmap.core.EdgeMarks.place(x, z, view.width() / 2.0, view.height() / 2.0,
+                        12, view.width() - 12, 22, view.height() - 28);
+                if (edge == null) continue;
+                x = (int) Math.round(edge[0]);
+                z = (int) Math.round(edge[1]);
+            }
             head(g, friend, x, z);
             String name = friend.name();
             if (name == null || Math.abs(mouseX - x) > 6 || Math.abs(mouseY - z) > 6) continue;

@@ -93,7 +93,7 @@ public final class AreaBook {
         boolean web = webShown(), village = !"off".equals(Settings.option(AreaFeature.PLAN, "on"));
         List<Area> all = all(dimension);
         return visible.computeIfAbsent(String.valueOf(dimension), d -> new Cached<>()).get(() -> all.stream().filter(a -> thisWorld(a.object())
-                && (web || !Area.fromWeb(a.object())) && (village || a.group() != AreaRules.Group.PLAN) && !SetStyles.hidden(a.set())
+                && (web || !Area.fromWeb(a.object())) && (village || a.group() != AreaRules.Group.PLAN) && !SetStyles.hidden(a.displaySet())
                 && !off(a.id())).toList(), all, web, village, SetStyles.offState(), Settings.option(OFF, ""), Members.world());
     }
 
@@ -235,6 +235,11 @@ public final class AreaBook {
     }
 
     static boolean mayEdit(Area area) {
+        return mayManage(area) || shared() && Members.has("spielerrollen") && area.group() == AreaRules.Group.FREE
+                && area.board().isEmpty() && area.members().stream().anyMatch(m -> m.id().equals(me()));
+    }
+
+    static boolean mayManage(Area area) {
         return area.local() || shared() && AreaRules.mayEdit(area.group(), Members.team(), Members.helper(), area.creator().equals(me()));
     }
 
@@ -263,12 +268,15 @@ public final class AreaBook {
     /** Legt ein neues Gebiet an; {@code done} bekommt seine Nummer. */
     static void create(String dimension, String visibility, String name, String color, List<List<int[]>> rings, String assigned,
             Consumer<String> done, Consumer<Component> failed) {
-        add(dimension, visibility, data(name, color, rings), assigned, done, failed);
+        JsonObject data = data(name, color, rings);
+        String set = AreaPanel.lastSet(visibility);
+        if (!set.isEmpty()) data.addProperty("set", set);
+        add(dimension, visibility, data, assigned, done, failed);
     }
 
     /** Dasselbe Gebiet noch einmal in einer anderen Sichtbarkeit, mit allen Angaben. */
     static void copy(Area area, String visibility, String assigned, Consumer<String> done, Consumer<Component> failed) {
-        boolean local = visibility.equals(LOCAL) || !shared();
+        boolean local = visibility.equals(LOCAL);
         JsonObject from = area.object().getAsJsonObject("daten"), data = new JsonObject();
         for (String field : List.of("name", "farbe", "art", "zustand", "einrichtung", "besitzer", "set", "notiz")) {
             if (from.has(field) && !from.get(field).isJsonNull()) data.add(field, from.get(field).deepCopy());
@@ -276,7 +284,7 @@ public final class AreaBook {
         data.add("ringe", Area.json(area.rings()));
         if (!area.members().isEmpty()) data.add("mitglieder", MemberList.json(area.members(), !local));
         // Ein Set nur auf diesem PC kennt der Kartenserver nicht.
-        if (!local && area.set().startsWith(OwnPoints.PRIVATE)) data.remove("set");
+        if (local != area.set().startsWith(OwnPoints.PRIVATE)) data.remove("set");
         // Ältere Mods zeigen nur Gebiete mit eigener Farbe.
         if (!data.has("farbe")) {
             SetStyles.Style set = SetStyles.of(area.set());
@@ -288,9 +296,16 @@ public final class AreaBook {
     private static void add(String dimension, String visibility, JsonObject data, String assigned, Consumer<String> done,
             Consumer<Component> failed) {
         Integer world = Members.world();
-        if (visibility.equals(LOCAL) || !shared()) {
+        if (!visibility.equals(LOCAL) && !shared()) {
+            failed.accept(Component.translatable("milosmap_inbox.error.nicht_verbunden"));
+            return;
+        }
+        if (visibility.equals(LOCAL)) {
             LocalStrokes own = local();
-            if (own == null) return;
+            if (own == null) {
+                failed.accept(Component.translatable("milosmap_waypoints.own.failed"));
+                return;
+            }
             String id = Area.LOCAL_PREFIX + UUID.randomUUID().toString().replace("-", "").substring(0, 16);
             JsonObject object = new JsonObject();
             object.addProperty("dimension", dimension);
@@ -327,7 +342,10 @@ public final class AreaBook {
     static void change(Area area, JsonObject changes, Runnable done, Consumer<Component> failed) {
         if (area.local()) {
             LocalStrokes own = local();
-            if (own == null) return;
+            if (own == null) {
+                failed.accept(Component.translatable("milosmap_waypoints.own.failed"));
+                return;
+            }
             JsonObject object = area.object().deepCopy();
             changes.entrySet().forEach(e -> {
                 if (e.getValue().isJsonNull()) object.getAsJsonObject("daten").remove(e.getKey());
@@ -354,7 +372,10 @@ public final class AreaBook {
     static void delete(Area area, Runnable done, Consumer<Component> failed) {
         if (area.local()) {
             LocalStrokes own = local();
-            if (own == null) return;
+            if (own == null) {
+                failed.accept(Component.translatable("milosmap_waypoints.own.failed"));
+                return;
+            }
             try {
                 own.remove(area.id());
                 done.run();

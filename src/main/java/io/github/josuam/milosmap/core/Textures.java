@@ -111,7 +111,7 @@ public final class Textures {
 
     /** The texture of a palette entry as s × s pixels (ARGB), ready for layering. Never {@code null}. */
     public int[] scaled(int paletteId, int s) {
-        long key = ((long) paletteId << 16) | s;
+        long key = ((long) paletteId << 17) | ((long) s << 1) | (LeafGraphics.cutout() ? 1 : 0);
         int[] existing = scaled.get(key);
         if (existing != null) return existing;
         int[] fresh;
@@ -135,7 +135,7 @@ public final class Textures {
      */
     int[] grainy(int paletteId, int s) {
         if (s >= 16) return scaled(paletteId, s);
-        long key = ((long) paletteId << 16) | s;
+        long key = ((long) paletteId << 17) | ((long) s << 1) | (LeafGraphics.cutout() ? 1 : 0);
         int[] existing = grainy.get(key);
         if (existing != null) return existing;
         int[] mean = scaled(paletteId, s), full = scaled(paletteId, 16), out = mean.clone();
@@ -158,7 +158,7 @@ public final class Textures {
 
     /** Wie {@link #scaled}, aber mit dem Bild, das eine andere Fassung des Blocks trägt ({@link Turns.Face#picture}). */
     int[] other(String picture, int paletteId, int s) {
-        String key = picture + ' ' + paletteId + ' ' + s;
+        String key = picture + ' ' + paletteId + ' ' + s + ' ' + LeafGraphics.cutout();
         int[] existing = others.get(key);
         if (existing != null) return existing;
         try {
@@ -195,8 +195,8 @@ public final class Textures {
         } else {
             shrink(image, s, result);
         }
-        // Leaves with holes, or blocks that always cover what is below: make everything opaque.
-        if (entry.isOpaque() || entry.isLeaves()) {
+        // Mit ausgeschnittenem Laub lassen die Löcher die tieferen Schichten der Säule sichtbar.
+        if (entry.isLeaves() ? !LeafGraphics.cutout() : entry.isOpaque()) {
             int dark = darken(average, entry.isLeaves() ? 0.62 : 1.0);
             for (int i = 0; i < result.length; i++) {
                 int a = result[i] >>> 24;
@@ -308,7 +308,7 @@ public final class Textures {
             float share = (tinted == null ? 1 : tinted[i]) / 255f;
             if (argb == null && (kind.flags() & 2) != 0) alpha = WATER;
             else if (argb == null) alpha = covers || parts ? 255 : GLASS;
-            else if (covers) {
+            else if (covers && !(LeafGraphics.cutout() && (kind.flags() & Pillars.LEAF) != 0)) {
                 if (tinted == null && alpha < 40) c = kind.color();
                 alpha = 255;
             }

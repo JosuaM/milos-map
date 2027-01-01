@@ -517,6 +517,8 @@ public final class GalleryScreen extends CompatScreen {
             lines.add(Component.literal(image.getFileName().toString()));
         }
         if (shot != null) {
+            GuiStyle.button(g, x + 7, height - 23, INFO_WIDTH - 14, 18, false, MilosMapClient.store() != null);
+            g.centeredText(font, Component.translatable("milos_map.gallery.on_map").getString(), x + INFO_WIDTH / 2, height - 18, GuiStyle.WHITE);
             lines.add(Component.translatable("milos_map.gallery.spot", shot.x(), shot.y(), shot.z()));
             lines.add(Component.translatable(shot.local() ? "milos_map.gallery.private" : "milos_map.gallery.shared"));
         }
@@ -545,6 +547,17 @@ public final class GalleryScreen extends CompatScreen {
     @Override
     public boolean mouseClicked(MouseButtonEvent e, boolean doubleClick) {
         if (super.mouseClicked(e, doubleClick)) return true;
+        if (e.button() == 0 && !full && showInfo && !images.isEmpty()
+                && e.x() >= width - INFO_WIDTH + 7 && e.x() < width - 7 && e.y() >= height - 23 && e.y() < height - 5) {
+            var photo = shots.get(images.get(selected));
+            if (photo != null && MilosMapClient.store() != null) {
+                var map = parent instanceof io.github.josuam.milosmap.mapscreen.MapScreen previous ? previous
+                        : new io.github.josuam.milosmap.mapscreen.MapScreen();
+                minecraft.setScreenAndShow(map);
+                map.jumpTo(photo.dimension(), photo.x(), photo.z());
+                return true;
+            }
+        }
         if (!full && e.y() < TOP) return false;
         if (!full && !single && e.x() < LIST_WIDTH) {
             int index = scroll + (int) (e.y() - TOP) / ROW;

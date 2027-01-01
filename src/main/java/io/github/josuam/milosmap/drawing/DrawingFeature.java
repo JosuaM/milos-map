@@ -711,7 +711,7 @@ public final class DrawingFeature implements Feature {
     private void lost(String kept, Component problem) {
         if (kept != null) flying.remove(kept);
         say(problem);
-        if (kept != null) Hud.notice(Component.translatable("milosmap_drawing.kept"));
+        if (kept != null) Hud.mapOnly(Component.translatable("milosmap_drawing.kept"));
     }
 
     private static JsonObject preview(String dimension, String board) {

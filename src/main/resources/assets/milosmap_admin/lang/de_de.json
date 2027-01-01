@@ -155,5 +155,13 @@
   "milosmap_admin.team_remove.tip": "Nimmt dem Spieler das Teamrecht wieder.",
   "milosmap_admin.member_remove.tip": "Entfernt den Spieler aus dieser Karte.",
   "milosmap_admin.ban.tip": "Sperrt den Spieler: Er sieht die Karte weiter, aber nichts von ihm kommt mehr an.",
-  "milosmap_admin.revert.tip": "Macht rückgängig, was der Spieler der Karte gegeben hat (Marker, Gebiete)."
+  "milosmap_admin.revert.tip": "Macht rückgängig, was der Spieler der Karte gegeben hat (Marker, Gebiete).",
+  "milosmap_admin.pick_role": "Rolle %s",
+  "milosmap_admin.role.keep": "wie bisher",
+  "milosmap_admin.role.mitglied": "Mitglied",
+  "milosmap_admin.role.helfer": "Helfer",
+  "milosmap_admin.role.team": "Team",
+  "milosmap_admin.refresh_names": "Namen prüfen",
+  "milosmap_admin.name_suggestions": "Namensvorschläge",
+  "milosmap_admin.next_page": "Weiter"
 }

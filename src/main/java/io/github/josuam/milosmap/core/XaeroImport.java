@@ -195,7 +195,7 @@ public final class XaeroImport {
     private static final String BIOMES_DONE = XaeroDimension.OVERWORLD.biomes();
 
     /** Ob in diese Karte schon einmal aus Xaero übernommen wurde. */
-    static boolean imported(MapStore store) {
+    public static boolean imported(MapStore store) {
         return Files.exists(store.root().resolve(DONE));
     }
 
@@ -265,7 +265,18 @@ public final class XaeroImport {
     /** Ob Xaero für diesen Server in dieser Dimension überhaupt eine Karte hat. */
     public static boolean has(Path profiles, String worldKey, XaeroDimension dim) {
         try {
-            return candidates(dim, worldKey, profiles).stream().anyMatch(maps -> !maps.isEmpty());
+            for (var maps : candidates(dim, worldKey, profiles)) {
+                for (Path map : maps.keySet()) {
+                    try (Stream<Path> files = Files.list(map)) {
+                        if (files.anyMatch(p -> p.getFileName().toString().matches("-?[0-9]+_-?[0-9]+[.]zip") && Files.isRegularFile(p))) return true;
+                    }
+                    Path caves = map.resolve("caves");
+                    if (Files.isDirectory(caves)) try (Stream<Path> files = Files.walk(caves, 2)) {
+                        if (files.anyMatch(p -> p.getFileName().toString().matches("-?[0-9]+_-?[0-9]+[.]zip") && Files.isRegularFile(p))) return true;
+                    }
+                }
+            }
+            return false;
         } catch (IOException e) {
             return false;
         }
@@ -293,6 +304,7 @@ public final class XaeroImport {
     /** Per profile the folders of this server and dimension with the name Xaero shows for each. */
     private static List<Map<Path, String>> candidates(XaeroDimension dim, String worldKey, Path profiles) throws IOException {
         List<Map<Path, String>> result = new ArrayList<>();
+        if (!worldKey.startsWith("server_")) return result;
         String server = worldKey.substring("server_".length());
         List<Path> all = new ArrayList<>();
         all.add(profiles);

@@ -40,6 +40,15 @@ public final class Room {
             return own == NONE ? other : own;
         }
 
+        /** Derselbe Raum mit einem jeweils um den Spieler verschobenen Ausschnitt. */
+        public boolean sameColumns(Found other) {
+            for (int z = 0; z < SIDE; z++) for (int x = 0; x < SIDE; x++) {
+                if (cuts[z * SIDE + x] != other.at(x0 + x, z0 + z, NONE)
+                        || other.cuts[z * SIDE + x] != at(other.x0 + x, other.z0 + z, NONE)) return false;
+            }
+            return true;
+        }
+
         public boolean same(Found o) {
             return o != null && x0 == o.x0 && z0 == o.z0 && cut == o.cut && Arrays.equals(cuts, o.cuts);
         }

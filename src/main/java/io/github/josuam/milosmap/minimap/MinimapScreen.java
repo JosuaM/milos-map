@@ -40,7 +40,7 @@ public final class MinimapScreen extends CompatScreen {
     private double grabX, grabY;
     private int top, middle;
 
-    MinimapScreen(Screen back) {
+    public MinimapScreen(Screen back) {
         this(back, "form");
     }
 

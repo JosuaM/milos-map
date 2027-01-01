@@ -1,5 +1,13 @@
 # Änderungen
 
+## 0.69.0
+**Großes Update**
+
+- Laub folgt der Minecraft-Grafikeinstellung. Kartenansicht und Höhensteuerung zeigen mehr Details.
+- Orte, Fotos und Gebiete lassen sich je Set und Welt übersichtlich verwalten.
+- Spielern folgen, Fundmeldungen versenden und Einstellungen finden geht einfacher.
+- Xaero-Importe lassen sich auswählen, verfolgen und abbrechen.
+
 ## 0.68.0
 **Großes Update**
 

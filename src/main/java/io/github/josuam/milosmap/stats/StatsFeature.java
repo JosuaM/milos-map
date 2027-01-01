@@ -548,6 +548,6 @@ public final class StatsFeature implements Feature {
 
     private static void say(Component message) {
         Minecraft mc = Minecraft.getInstance();
-        if (mc.player != null) mc.player.sendSystemMessage(Component.translatable("milosmap_stats.chat", message));
+        MilosMapClient.chat(message);
     }
 }

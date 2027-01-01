@@ -137,8 +137,30 @@ public final class AreaFeature implements Feature {
     }
 
     static void outline(Quads quads, MapView view, List<double[]> ring, boolean closed, int width, int color) {
-        for (int i = 1; i < ring.size(); i++) DrawingFeature.segment(quads, view, ring.get(i - 1), ring.get(i), width, color);
-        if (closed && ring.size() > 2) DrawingFeature.segment(quads, view, ring.getLast(), ring.getFirst(), width, color);
+        if (!closed || ring.size() < 3) {
+            for (int i = 1; i < ring.size(); i++) DrawingFeature.segment(quads, view, ring.get(i - 1), ring.get(i), width, color);
+            return;
+        }
+        int count = ring.size();
+        double[][] outer = new double[count][], inner = new double[count][];
+        for (int i = 0; i < count; i++) {
+            double[] p = ring.get(i), before = ring.get((i + count - 1) % count), after = ring.get((i + 1) % count);
+            double[] a = normal(before, p), b = normal(p, after);
+            double half = width / 2.0;
+            double miter = half / Math.max(0.5, 1 + a[0] * b[0] + a[1] * b[1]);
+            double dx = (a[0] + b[0]) * miter, dy = (a[1] + b[1]) * miter;
+            outer[i] = new double[]{p[0] + dx, p[1] + dy};
+            inner[i] = new double[]{p[0] - dx, p[1] - dy};
+        }
+        for (int i = 0; i < count; i++) {
+            int j = (i + 1) % count;
+            quads.area(outer[i], inner[i], inner[j], outer[j], color);
+        }
+    }
+
+    private static double[] normal(double[] a, double[] b) {
+        double dx = b[0] - a[0], dy = b[1] - a[1], length = Math.hypot(dx, dy);
+        return length < 0.0001 ? new double[]{0, 0} : new double[]{-dy / length, dx / length};
     }
 
     static boolean onScreen(MapView view, List<List<double[]>> rings) {
@@ -152,6 +174,25 @@ public final class AreaFeature implements Feature {
             }
         }
         return right >= 0 && bottom >= 0 && left <= view.width() && top <= view.height();
+    }
+
+    @Override
+    public void hud(GuiGraphicsExtractor g) {
+        var mc = net.minecraft.client.Minecraft.getInstance();
+        if (mc.level == null || mc.player == null || hidden()) return;
+        String dimension = Points.dimensionOf(MilosMapClient.currentLayer());
+        for (Area area : AreaBook.all(dimension)) {
+            if (!AreaBook.thisWorld(area.object())) continue;
+            if (!io.github.josuam.milosmap.mapscreen.WorldPins.visible("area", area.id(), area.local())
+                    || !io.github.josuam.milosmap.waypoints.Waypoints.inWorld(area.displaySet())) continue;
+            double[] p = io.github.josuam.milosmap.core.Areas.labelPoint(area.rings());
+            if (Math.hypot(p[0] - mc.player.getX(), p[1] - mc.player.getZ()) > 128) continue;
+            var pos = net.minecraft.core.BlockPos.containing(p[0], mc.player.getY(), p[1]);
+            if (!mc.level.hasChunkAt(pos)) continue;
+            int y = mc.level.getHeight(net.minecraft.world.level.levelgen.Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, pos.getX(), pos.getZ());
+            io.github.josuam.milosmap.mapscreen.WorldPins.draw(g, new net.minecraft.world.phys.Vec3(p[0], y + 1, p[1]),
+                    area.status().equals("imbau") ? "pickaxe" : "plan", 0xFFFFAA33);
+        }
     }
 
     @Override
@@ -229,7 +270,19 @@ public final class AreaFeature implements Feature {
     @Override
     public boolean clicked(MapView view, double x, double y) {
         look(view);
-        return planning() && input.click(view, tool, x, y);
+        if (planning()) return input.click(view, tool, x, y);
+        if (!hidden() && Points.dimensionOf(view.layer()) != null) {
+            int bx = (int) Math.floor(view.blockX(x)), bz = (int) Math.floor(view.blockZ(y));
+            var dimension = Points.dimensionOf(view.layer());
+            var target = PlanActions.areas(dimension).stream()
+                    .filter(area -> io.github.josuam.milosmap.core.Areas.contains(area.rings(), bx, bz))
+                    .min(java.util.Comparator.comparingDouble(area -> {
+                        int[] b = io.github.josuam.milosmap.core.Areas.bounds(area.rings());
+                        return (b[2] - (double) b[0]) * (b[3] - (double) b[1]);
+                    }));
+            target.ifPresent(area -> AreaPainter.flash(area.id()));
+        }
+        return false;
     }
 
     static void say(Component problem) {

@@ -17,10 +17,7 @@ import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.network.chat.Component;
 
-/**
- * What stands on the screen while you play: top left everything that is going on (short notices, the progress of an image,
- * import or upload, the gap display of your goal area), and the network display.
- */
+/** Meldungen für Chat und Karte sowie die Anzeigen im Spiel. */
 public final class Hud {
     private static final Notices<Component> NOTICES = new Notices<>(4);
     /** So breit wird eine Meldung höchstens. */
@@ -35,23 +32,65 @@ public final class Hud {
 
     private Hud() {}
 
-    /**
-     * Etwas Laufendes oder Erledigtes („gestartet“, „fertig“): kurz oben links statt im Chat, ohne „Milo’s Map:“ davor. Fehler
-     * und echte Nachrichten gehören weiter in den Chat. Von jedem Faden aus. Sind die Hinweiszeilen abgeschaltet, steht es
-     * doch im Chat: sonst ginge es verloren.
-     */
-    public static void notice(Component text) {
+    private static boolean important;
+    private static int lastProgress = -1;
+
+    public static void notice(Component text) { MilosMapClient.chat(text); }
+
+    public static void important(Component text) {
         Minecraft.getInstance().execute(() -> {
-            if (!Settings.hud) MilosMapClient.chat(MilosMapClient.prefixed(text));
-            // Längeres bleibt länger stehen.
-            else NOTICES.add(text, Math.max(4000, Math.min(8000, text.getString().length() * 90L)));
+            important = true;
+            notice(text);
         });
+    }
+
+    /** Eine Meldung, die ausschließlich in einer bereits geöffneten Karte erscheint. */
+    public static void mapOnly(Component text) {
+        if (Minecraft.getInstance().gui.screen() instanceof io.github.josuam.milosmap.mapscreen.MapScreen)
+            remember(text);
+    }
+
+    static void remember(Component text) {
+        NOTICES.add(text, Math.max(4000, Math.min(8000, text.getString().length() * 90L)));
+    }
+
+    public static boolean unread() { return important; }
+    public static void mapOpened() { important = false; }
+
+    public static Component mapNotice() {
+        var visible = NOTICES.visible(System.currentTimeMillis());
+        return visible.isEmpty() ? null : visible.getLast();
+    }
+
+    public static Component progress() {
+        if (MilosMapClient.rendering || io.github.josuam.milosmap.capture.XaeroTransfer.running())
+            return Component.literal(Math.clamp((int) (MilosMapClient.renderProgress * 100), 0, 100) + "%");
+        return SharedMap.setupLine();
+    }
+
+    static void tickProgress() {
+        Component progress = progress();
+        if (progress == null) { lastProgress = -1; return; }
+        String text = progress.getString();
+        if (!text.matches("[0-9]{1,3}%")) return;
+        int now = Integer.parseInt(text.substring(0, text.length() - 1));
+        int milestone = now / 25;
+        if (milestone > lastProgress) {
+            lastProgress = milestone;
+            notice(progress);
+        }
+    }
+
+    static void clear() {
+        lastProgress = -1;
+        important = false;
+        NOTICES.clear();
     }
 
     static void draw(GuiGraphicsExtractor g) {
         Minecraft mc = Minecraft.getInstance();
         // Beim Tippen im Chat bleibt alles stehen (die Minimap soll dabei nicht verschwinden).
-        if (mc.player == null || mc.gui.screen() != null && !(mc.gui.screen() instanceof ChatScreen)) return;
+        if (mc.player == null) return;
         // Erst sammeln, was oben links steht: Die Minimap weicht ihm schon in diesem Bild aus.
         List<Part> parts = parts(mc.font, Math.min(WIDEST, g.guiWidth() - 40));
         HudLayout.Heads heads = VoiceHeads.now(g.guiWidth(), g.guiHeight());
@@ -81,16 +120,7 @@ public final class Hud {
 
     private static List<Part> parts(Font font, int widest) {
         List<Part> parts = new ArrayList<>();
-        // Immer nur eine Zeile: die neueste Meldung, sonst der laufende Auftrag (Bild, Import, Hochladen) oder sein Ergebnis.
-        List<Component> notices = NOTICES.visible(System.currentTimeMillis());
         boolean working = Settings.enabled && Settings.hud && MilosMapClient.store() != null;
-        Component setup = working ? SharedMap.setupLine() : null;
-        if (!notices.isEmpty()) parts.add(text(font, notices.get(notices.size() - 1), widest, 0xFFFFFFFF));
-        else if (setup != null) parts.add(text(font, setup, widest, 0xFFFFD060));
-        else if (working && !MilosMapClient.renderLine().getString().isEmpty()) {
-            int color = MilosMapClient.rendering ? 0xFFFFD060 : MilosMapClient.renderFailed ? 0xFFFF9090 : 0xFFB0E0B0;
-            parts.add(text(font, MilosMapClient.renderLine(), widest, color));
-        }
         if (working) {
             Component target = Guide.compactLine();
             if (target != null) parts.add(target(font, target));

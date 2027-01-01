@@ -30,12 +30,22 @@ public final class MemberEditor {
     }
 
     public void build(SidePanel panel, String id, List<MemberList.Member> members, Consumer<List<MemberList.Member>> change) {
+        boolean roles = Members.has("spielerrollen") || !Members.member();
         panel.heading("milosmap_areas.members");
         for (int i = 0; i < members.size(); i++) {
             int at = i;
             MemberList.Member member = members.get(i);
-            panel.row(id + "_member" + i, PAD, INNER - 23, ROW,
+            panel.row(id + "_member" + i, PAD, INNER - (roles ? 48 : 23), ROW,
                     (g, x, y, w, hovered) -> People.draw(g, panel.font(), new Person(member.id(), member.name()), x + 2, y + 4), null, null);
+            if (roles) {
+                panel.icon(id + "_role" + i, PAD + INNER - 43, member.owner() ? "admin" : "account",
+                        member.owner() ? "milosmap_areas.owner_role" : "milosmap_areas.member_role", () -> {
+                    List<MemberList.Member> next = new ArrayList<>(members);
+                    next.set(at, new MemberList.Member(member.id(), member.name(), !member.owner()));
+                    change.accept(next);
+                    panel.rebuild();
+                });
+            }
             panel.icon(id + "_remove" + i, PAD + INNER - 20, "clear", "milosmap_areas.member_remove", () -> {
                 List<MemberList.Member> less = new ArrayList<>(members);
                 less.remove(at);
@@ -92,7 +102,7 @@ public final class MemberEditor {
                     if (person.name().equalsIgnoreCase(member.name())) id = MemberList.id(person.uuid());
                 }
             }
-            out.add(new MemberList.Member(id, member.name()));
+            out.add(new MemberList.Member(id, member.name(), member.owner()));
         }
         return out;
     }

@@ -19,8 +19,6 @@ import io.github.josuam.milosmap.core.Coordinates;
 import io.github.josuam.milosmap.core.ImageRenderer;
 import io.github.josuam.milosmap.core.MapStore;
 import io.github.josuam.milosmap.core.Names;
-import io.github.josuam.milosmap.core.XaeroImport;
-import io.github.josuam.milosmap.share.XaeroUpload;
 import io.github.josuam.milosmap.feature.PanelTab;
 import java.nio.file.Path;
 import java.util.List;
@@ -40,8 +38,6 @@ public final class PicturePanel extends PanelTab {
     private String chosenArea;
     private String newName = "", coords = "", coordsOfSelection = "", heightFrom = "", heightTo = "";
     private Component problem;
-    /** Looking this up reads folders, so not on every rebuild: Xaero's maps once per visit. */
-    private List<XaeroImport.XaeroMap> xaeroMaps;
 
     /** Gemessen auf einem Mac (M-Reihe): Bildpunkte je Sekunde, bis du selbst einmal gerendert hast. */
     private static final double MEASURED_RATE = 50_000_000;
@@ -91,7 +87,6 @@ public final class PicturePanel extends PanelTab {
         // Die Auswahl ist zum einmaligen Rendern da, nicht für immer.
         Settings.selection = null;
         problem = null;
-        xaeroMaps = null;
     }
 
     @Override
@@ -210,39 +205,6 @@ public final class PicturePanel extends PanelTab {
         if (problem != null) {
             String words = problem.getString();
             panel.paragraph(() -> words, () -> BAD, Math.max(1, panel.wrap(words, INNER).size()));
-        }
-        // Xaero nur anbieten, wenn es von diesem Server eine Karte von ihm gibt.
-        if (xaeroMaps == null) xaeroMaps = MilosMapClient.xaeroMaps();
-        List<XaeroImport.XaeroMap> maps = xaeroMaps;
-        if (maps.isEmpty()) return;
-        panel.gap(4);
-        xaeroButton();
-        String chosen = Settings.xaeroMap.isEmpty() ? SidePanel.text("milos_map.xaero.map_auto") : Settings.xaeroMap;
-        panel.button("xaero_map", null, SidePanel.text("milos_map.xaero.map", chosen), () -> {
-            int next = 0;
-            for (int i = 0; i < maps.size(); i++) if (maps.get(i).name().equals(Settings.xaeroMap)) next = i + 1;
-            Settings.xaeroMap = next < maps.size() ? maps.get(next).name() : "";
-            Settings.save();
-            panel.screen().rebuild();
-        });
-        if (Settings.xaeroMap.isEmpty() && maps.size() > 1) panel.note(SidePanel.text("milos_map.xaero.map_auto_hint"));
-    }
-
-    /** Importieren, beim Hochladen abbrechen, nach einem Abbruch fortsetzen. */
-    private void xaeroButton() {
-        if (XaeroUpload.running()) {
-            panel.button("import", "import", "milos_map.xaero.stop", () -> {
-                XaeroUpload.cancel(MilosMapClient.store());
-                panel.screen().rebuild();
-            }, null);
-        } else if (XaeroUpload.possible() && XaeroUpload.paused(MilosMapClient.store())) {
-            panel.button("import", "import", "milos_map.xaero.continue", () -> {
-                XaeroUpload.start(MilosMapClient.store(), MilosMapClient.xaeroProfiles());
-                panel.screen().rebuild();
-            }, null);
-        } else {
-            panel.button("import", "import", XaeroUpload.possible() ? "milos_map.xaero.sync" : "milos_map.xaero.button",
-                    MilosMapClient::startXaeroImport, null);
         }
     }
 

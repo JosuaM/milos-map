@@ -7,6 +7,8 @@ import io.github.josuam.milosmap.core.AreaRules;
 import io.github.josuam.milosmap.core.Areas;
 import io.github.josuam.milosmap.core.MemberList;
 import io.github.josuam.milosmap.feature.Text;
+import io.github.josuam.milosmap.waypoints.SetStyles;
+import io.github.josuam.milosmap.waypoints.OwnPoints;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -22,6 +24,25 @@ public record Area(String id, String name, int color, List<List<int[]>> rings, S
 
     public boolean local() {
         return id.startsWith(LOCAL_PREFIX);
+    }
+
+    /** Altbestand: Ein lokales Gebiet mit einem Server-Set wurde nie hochgeladen. */
+    String displaySet() {
+        if (local()) return set.startsWith(OwnPoints.PRIVATE) && SetStyles.of(set) != null ? set : OwnPoints.PRIVATE;
+        return SetStyles.of(set) != null ? set : SetStyles.SHARED;
+    }
+
+    /** Alte Text-Besitzer und Zuweisungen bleiben sichtbar. Nur gespeicherte UUIDs verleihen Rechte. */
+    List<MemberList.Member> players() {
+        List<MemberList.Member> list = new ArrayList<>(members);
+        if (!assignedId.isEmpty()) list = MemberList.add(list, new MemberList.Member(assignedId, assignedName));
+        for (MemberList.Member old : MemberList.read(new com.google.gson.JsonPrimitive(owner))) {
+            int at = -1;
+            for (int i = 0; i < list.size(); i++) if (old.name().equalsIgnoreCase(list.get(i).name())) at = i;
+            if (at < 0) list = MemberList.add(list, new MemberList.Member("", old.name(), true));
+            else list.set(at, new MemberList.Member(list.get(at).id(), list.get(at).name(), true));
+        }
+        return list;
     }
 
     public boolean contains(int blockX, int blockZ) {

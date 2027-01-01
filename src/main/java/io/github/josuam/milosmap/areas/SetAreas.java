@@ -24,14 +24,14 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
- * Alle Gebiete im Reiter „Wegpunkte“: die eines Sets in dessen Karte, der Rest (und Angefangenes) unter „Ohne Set“. Ein Klick
+ * Gebiete in den jeweiligen Sets und angefangene Formen unter „Entwürfe“. Ein Klick
  * holt eines in die Mitte, daneben Auge, Bearbeiten (Name) und Löschen.
  */
 public final class SetAreas {
     private record Entry(Area area, String dimension) {}
 
     private static final int TALL = 22, BUTTONS = 3 * 23;
-    /** Steht in den aufgeklappten Sets, wenn „Ohne Set“ zugeklappt ist: Von selbst ist es offen. */
+    /** Steht in den aufgeklappten Sets, wenn „Entwürfe“ zugeklappt ist: Von selbst ist es offen. */
     private static final String CLOSED = "areas.closed";
     private static final Pattern NUMBER = Pattern.compile("\\d+");
 
@@ -40,18 +40,15 @@ public final class SetAreas {
     private static List<Entry> entries() {
         List<Entry> entries = new ArrayList<>();
         for (String dimension : List.of(Points.OVERWORLD, Points.NETHER, Points.END)) {
-            for (Area area : AreaBook.all(dimension)) entries.add(new Entry(area, dimension));
+            for (Area area : AreaBook.all(dimension)) {
+                if (!Area.fromWeb(area.object()) && area.group() != AreaRules.Group.PROJECT) entries.add(new Entry(area, dimension));
+            }
         }
         return entries;
     }
 
     private static List<Entry> in(String set) {
-        return entries().stream().filter(e -> e.area().set().equals(set)).sorted(order()).toList();
-    }
-
-    /** Ohne Set oder in einem, das es hier nicht (mehr) gibt. */
-    private static List<Entry> loose() {
-        return entries().stream().filter(e -> SetStyles.of(e.area().set()) == null).sorted(order()).toList();
+        return entries().stream().filter(e -> e.area().displaySet().equals(set)).sorted(order()).toList();
     }
 
     /** Eigene zuerst, dann nach Name; „Gebiet 9“ vor „Gebiet 10“. */
@@ -74,13 +71,12 @@ public final class SetAreas {
         for (Entry entry : in(set)) row(panel, entry);
     }
 
-    /** Der Kasten „Ohne Set“: oben Angefangenes, darunter die Gebiete; fehlt, wenn es beides nicht gibt. */
+    /** Der Kasten „Entwürfe“: oben Angefangenes, darunter die Gebiete; fehlt, wenn es beides nicht gibt. */
     public static void loose(SidePanel panel, Set<String> open) {
-        List<Entry> entries = loose();
         List<AreaBook.Draft> drafts = AreaBook.drafts();
-        if (entries.isEmpty() && drafts.isEmpty()) return;
+        if (drafts.isEmpty()) return;
         boolean expanded = !open.contains(CLOSED);
-        String words = SidePanel.text("milosmap_areas.loose", entries.size() + drafts.size());
+        String words = SidePanel.text("milosmap_areas.drafts", drafts.size());
         int mark = panel.mark(), top = panel.y();
         panel.row("wp_loose", PAD, INNER, ROW, (g, x, y, w, hovered) -> {
             GuiStyle.button(g, x, y, w, ROW, hovered || expanded, true);
@@ -89,25 +85,26 @@ public final class SetAreas {
             g.text(panel.font(), words, x + 32, y + 6, GuiStyle.WHITE);
         }, at -> {
             if (!open.remove(CLOSED)) open.add(CLOSED);
+            panel.rebuild();
         }, null);
         panel.gap(ROW + GAP);
         if (expanded) {
             for (AreaBook.Draft draft : drafts) draft(panel, draft);
-            for (Entry entry : entries) row(panel, entry);
+
         }
         panel.card(mark, top, expanded);
     }
 
     private static void row(SidePanel panel, Entry entry) {
         Area area = entry.area();
-        boolean here = entry.dimension().equals(shown(panel)), off = AreaBook.off(area.id()) || SetStyles.hidden(area.set());
+        boolean here = entry.dimension().equals(shown(panel)), off = AreaBook.off(area.id()) || SetStyles.hidden(area.displaySet());
         int status = AreaRules.statusColor(area.status());
         int color = 0xFF000000 | (status >= 0 ? status : area.color() >= 0 ? area.color() : 0xFFFFFF);
         int[] box = Areas.bounds(area.rings());
         line(panel, "wp_area_" + area.id(), INNER - 8 - BUTTONS, name(area),
                 where(panel, box, entry.dimension(), AreaBook.thisWorld(area.object())), color, here && !off, () -> show(panel, entry, box));
         panel.icon("wp_area_eye_" + area.id(), PAD + INNER - 66, off ? "hide" : "view", off ? "milosmap_areas.show" : "milosmap_areas.hide", () -> {
-            if (SetStyles.hidden(area.set())) SetStyles.flip(area.set());
+            if (SetStyles.hidden(area.displaySet())) SetStyles.flip(area.displaySet());
             else AreaBook.flip(area.id());
         });
         panel.icon("wp_area_edit_" + area.id(), PAD + INNER - 43, "edit", "milosmap_areas.edit",
@@ -195,7 +192,7 @@ public final class SetAreas {
     private static void show(SidePanel panel, Entry entry, int[] box) {
         Area area = entry.area();
         if (AreaBook.off(area.id())) AreaBook.flip(area.id());
-        if (SetStyles.hidden(area.set())) SetStyles.flip(area.set());
+        if (SetStyles.hidden(area.displaySet())) SetStyles.flip(area.displaySet());
         Settings.setOption(AreaFeature.SHOWN, null);
         if (area.group() == AreaRules.Group.PLAN) Settings.setOption(AreaFeature.PLAN, null);
         if (Area.fromWeb(area.object()) && !AreaBook.webShown()) AreaBook.toggleWeb();

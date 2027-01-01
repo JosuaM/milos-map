@@ -63,6 +63,10 @@ public final class AdminPanel extends PanelTab {
     private String name = "", uuid = "", discord = "", discordName = "", basis = "";
     /** Wer auf Zuordnung wartet: erst geholt, wenn der Abschnitt offen ist. */
     private List<JsonObject> readers;
+    private JsonObject roster;
+    private boolean rosterLoading, rosterTried;
+    private int rosterPage;
+    private String chosenRole = "";
     private boolean loadingReaders;
     /** Neue Welt und Lobby. */
     private String worldName = "", worldAddress = "", worldKey = "";
@@ -142,6 +146,8 @@ public final class AdminPanel extends PanelTab {
         drawing = null;
         areas.editing = null;
         readers = null;
+        roster = null;
+        rosterTried = false;
         protocol.forget();
     }
 
@@ -255,12 +261,14 @@ public final class AdminPanel extends PanelTab {
     // ----- Spieler -----------------------------------------------------------------------------------------------------------
 
     private void players() {
+        if (!rosterTried) loadRoster(false);
         EditBox[] filled = new EditBox[3];
         panel.textBox(T + "name", name, 16, t -> {
             if (!t.equals(name) && !uuid.isEmpty()) {
                 // Discord-ID und Basis stammen vom angeklickten Spieler: nicht auf den nächsten Namen übertragen.
                 for (EditBox box : filled) box.setValue("");
                 uuid = "";
+                chosenRole = "";
             }
             name = t;
         });
@@ -275,12 +283,19 @@ public final class AdminPanel extends PanelTab {
         filled[0] = field("discord", discord, 20, t -> discord = t.trim());
         filled[1] = field("basis", basis, 80, t -> basis = t);
         filled[2] = field("discord_name", discordName, 64, t -> discordName = t);
+        if (Members.has("spielerrollen")) {
+            List<String> roles = owner() ? List.of("", "mitglied", "helfer", "team") : List.of("", "mitglied", "helfer");
+            panel.button("admin_member_role", "people", SidePanel.text(T + "pick_role",
+                    SidePanel.text(T + "role." + (chosenRole.isEmpty() ? "keep" : chosenRole))), () ->
+                    chosenRole = roles.get((roles.indexOf(chosenRole) + 1) % roles.size()), null);
+        }
         panel.button("admin_member_save", "add", T + "member_save", () -> withPlayer(id -> {
             JsonObject c = player("mitglied", id);
             // Nur was ausgefüllt ist, ändert sich; eine leere Discord-ID trennt nicht aus Versehen.
             if (!discord.isEmpty()) c.addProperty("discord", discord);
             if (!basis.isEmpty()) c.addProperty("basis", basis);
             if (!discordName.isEmpty()) c.addProperty("discordName", discordName);
+            if (!chosenRole.isEmpty() && Members.has("spielerrollen")) c.addProperty("rolle", chosenRole);
             run(c);
         }), null);
         panel.halfButton("admin_helper_add", null, T + "helper_add", () -> withPlayer(id -> helper(id, true)), null, false, T + "helper_add.tip");
@@ -303,13 +318,62 @@ public final class AdminPanel extends PanelTab {
         panel.button("admin_unban", null, T + "unban", () -> withPlayer(id -> run(player("entsperren", id))), null);
         panel.confirmed("admin_revert", "eraser", T + "revert", () -> withPlayer(id -> run(player("zuruecknehmen", id))), T + "revert.tip");
         secondColumn();
-        people("team", T + "list.team");
-        people("helfer", T + "list.helpers");
-        people("mitglieder", T + "list.members");
+        rosterRows();
         List<JsonObject> banned = new ArrayList<>();
         for (JsonObject p : list(stand, "spieler")) if (flag(p, "gesperrt")) banned.add(p);
         people(banned, "banned", T + "list.banned");
         endColumns();
+    }
+
+    private void loadRoster(boolean manual) {
+        if (rosterLoading) return;
+        rosterTried = true;
+        var asking = Manage.ask(Manage.cmd(manual && Members.has("spielerrollen") ? "namen_pruefen" : "personen"));
+        if (asking == null) return;
+        rosterLoading = true;
+        asking.whenComplete((answer, error) -> Minecraft.getInstance().execute(() -> {
+            rosterLoading = false;
+            if (answer != null && !answer.has("fehler")) roster = answer;
+            else if (manual) say(SidePanel.text("milos_map.share.team.failed"), BAD);
+            refresh();
+        }));
+    }
+
+    private void rosterRows() {
+        panel.button("admin_names_refresh", "refresh", T + "refresh_names", () -> loadRoster(true), () -> !rosterLoading);
+        if (roster == null) {
+            people("team", T + "list.team");
+            people("helfer", T + "list.helpers");
+            people("mitglieder", T + "list.members");
+            return;
+        }
+        List<JsonObject> all = list(roster, "personen");
+        String query = name.trim().toLowerCase(Locale.ROOT);
+        if (!query.isEmpty() && uuid.isEmpty()) {
+            var names = all.stream().filter(p -> text(p, "name").toLowerCase(Locale.ROOT).startsWith(query)).limit(4).toList();
+            people(names, "suggestions", T + "name_suggestions");
+        }
+        String id = discord.toLowerCase(Locale.ROOT), tag = discordName.toLowerCase(Locale.ROOT);
+        if (!id.isEmpty() || !tag.isEmpty()) {
+            list(roster, "discordVorschlaege").stream()
+                    .filter(p -> !id.isEmpty() && text(p, "discord").startsWith(id)
+                            || !tag.isEmpty() && text(p, "discordName").toLowerCase(Locale.ROOT).startsWith(tag))
+                    .limit(3).forEach(p -> panel.button("admin_discord_" + text(p, "discord"), "account", text(p, "discordName"), () -> {
+                        discord = text(p, "discord");
+                        discordName = text(p, "discordName");
+                    }, null));
+        }
+        int pageSize = Math.max(2, Math.min(10, (panel.viewHeight() - panel.y() - 3 * ROW) / (ROW + GAP)));
+        int pages = Math.max(1, (all.size() + pageSize - 1) / pageSize);
+        rosterPage = Math.min(rosterPage, pages - 1);
+        people(all.subList(rosterPage * pageSize, Math.min(all.size(), (rosterPage + 1) * pageSize)), "roster", T + "list.members");
+        if (pages > 1) {
+            panel.halfButton("admin_roster_back", "less", (rosterPage + 1) + "/" + pages,
+                    () -> rosterPage--, () -> rosterPage > 0, false);
+            panel.halfButton("admin_roster_next", "more", SidePanel.text(T + "next_page"),
+                    () -> rosterPage++, () -> rosterPage + 1 < pages, true);
+            panel.gap(ROW + GAP);
+        }
     }
 
     /** Wie {@code textBox}, gibt das Feld aber zurück, damit es sich leeren lässt, ohne neu aufzubauen. */
@@ -336,6 +400,7 @@ public final class AdminPanel extends PanelTab {
                 discord = text(p, "discord");
                 basis = text(p, "basis");
                 discordName = text(p, "discordName");
+                chosenRole = "";
                 panel.rebuild();
             }, null);
         }
@@ -626,6 +691,7 @@ public final class AdminPanel extends PanelTab {
             // Der neue Stand kommt nach; bis dahin bleibt der alte sichtbar.
             tried = false;
             load();
+            if (section == Section.PLAYERS) loadRoster(false);
         }));
     }
 

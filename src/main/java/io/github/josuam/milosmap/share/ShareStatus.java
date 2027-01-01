@@ -50,7 +50,7 @@ final class ShareStatus {
             Hud.notice(Component.translatable("milos_map.share.join.true" + (ShareConfig.position ? "" : ".position_off")).withStyle(ChatFormatting.GREEN));
             return;
         }
-        player.sendSystemMessage(Component.translatable("milos_map.share.join." + connected
+        Hud.important(Component.translatable("milos_map.share.join." + connected
                         + (connected && !ShareConfig.position ? ".position_off" : ""))
                 .withStyle(connected ? ChatFormatting.GREEN : ChatFormatting.RED));
     }

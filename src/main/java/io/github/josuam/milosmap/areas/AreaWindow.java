@@ -48,6 +48,7 @@ public final class AreaWindow {
             panel.row("area_status_" + status, PAD + i * step, step - 2, ROW, (g, x, y, w, hovered) -> {
                 g.fill(x, y + 2, x + w, y + ROW - 2, status.equals(chosen) || hovered ? GuiStyle.WHITE : 0xFF000000);
                 g.fill(x + 2, y + 4, x + w - 2, y + ROW - 4, 0xFF000000 | AreaRules.statusColor(status));
+                if (status.equals("imbau")) io.github.josuam.milosmap.mapscreen.Icons.draw(g, "pickaxe", x + w / 2 - 6, y + 4, 0xFF202020);
             }, at -> choose.accept(status), "milosmap_areas.status." + status);
         }
         panel.gap(ROW + GAP);

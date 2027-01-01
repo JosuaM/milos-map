@@ -183,15 +183,10 @@ final class SharedSetup {
         if (!first() || places == 0 || now - shownAt < 500) return;
         shownAt = now;
         int missing = open.size();
-        Component line;
-        if (missing > 0) {
-            line = Component.translatable("milos_map.setup.chunks", number((places - missing) * 256L), number(places * 256L));
-        } else if (loading) {
-            line = Component.translatable("milos_map.setup.caves", percent(files - base.size() - tiles.size(), files));
-        } else {
-            line = Component.translatable("milos_map.setup.draw", percent(regionsAll - regions.size(), regionsAll));
-        }
-        SharedMap.setup = line;
+        int progress = missing > 0 ? percent(places - missing, places)
+                : loading ? percent(files - base.size() - tiles.size(), files)
+                : percent(regionsAll - regions.size(), regionsAll);
+        SharedMap.setup = Component.literal(Math.clamp(progress, 0, 100) + "%");
     }
 
     private static int percent(int done, int all) {

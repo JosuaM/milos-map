@@ -253,6 +253,13 @@ public final class WaypointPanel extends PanelTab {
         List<Points.Point> points = Waypoints.points();
         if (!groups.isEmpty()) panel.heading("milosmap_waypoints.heading.shared");
         for (Points.Group group : groups) serverSet(panel, group, points.stream().filter(p -> p.group().equals(group.id())).toList());
+        if (SetAreas.count(SetStyles.SHARED) > 0) {
+            String id = SetStyles.SHARED;
+            header(panel, id, SidePanel.text("milosmap_waypoints.shared_set"), "people", 0, 0, Waypoints.inWorld(id),
+                    () -> Waypoints.setInWorld(id, !Waypoints.inWorld(id)), "milosmap_waypoints.origin.server", null, "");
+            panel.gap(ROW + GAP);
+            if (open.contains(id)) SetAreas.rows(panel, id);
+        }
         SetAreas.loose(panel, open);
         panel.note(SidePanel.text("milosmap_waypoints.how_to_add"));
         panel.divider();
@@ -372,6 +379,7 @@ public final class WaypointPanel extends PanelTab {
             panel.gap(ROW + GAP);
         }
         SetAreas.rows(panel, id);
+        PointVisibility.height(panel, id);
         keyToggle(panel, id);
         setColor(panel, id, own.color(id), chosen -> {
             SetAreas.recolor(id, own.color(id), chosen);
@@ -464,9 +472,9 @@ public final class WaypointPanel extends PanelTab {
         }, "milosmap_waypoints.key_set_tip");
     }
 
-    /** Die Zeile eines Punkts mit seinem Marker; ein Klick holt ihn in die Mitte. */
     private static void row(SidePanel panel, Waypoints.Spot spot, String dimension, boolean here, int buttons) {
-        panel.row("wp_point_" + spot.name(), PAD + 8, INNER - 8 - buttons * 23, ROW, (g, x, y, w, hovered) -> {
+        if (!spot.death()) PointVisibility.buttons(panel, spot, buttons);
+        panel.row("wp_point_" + spot.name(), PAD + 8, INNER - 8 - buttons * 23 - (spot.death() ? 0 : 57), ROW, (g, x, y, w, hovered) -> {
             GuiStyle.button(g, x, y, w, ROW, hovered, here);
             if (spot.death()) Icons.draw(g, "grave", x + 4, y + 4);
             else Marker.draw(g, x + 11, y + 10, 3, spot.color(), spot.icon(), false);
@@ -501,23 +509,23 @@ public final class WaypointPanel extends PanelTab {
         }
     }
 
+    public static void xaero(SidePanel panel) {
+        if (Waypoints.minimap().world() == null) return;
+        for (Points.Group group : Waypoints.groups()) {
+            panel.button("wp_fetch_" + group.name(), "import", SidePanel.text("milosmap_waypoints.fetch_group", group.name()),
+                    () -> Waypoints.fetch(group, false));
+        }
+    }
+
     private void serverSet(SidePanel panel, Points.Group group, List<Points.Point> points) {
         boolean xaero = Waypoints.minimap().world() != null;
-        // Verbunden mit Xaero: Haken „steht drin“, Kreispfeil „läuft live mit“.
         XaeroState.Scope fetched = xaero ? Waypoints.fetched() : null;
         Boolean live = fetched == null ? null : fetched.groups.get(group.id());
         int mark = panel.mark(), top = panel.y();
-        header(panel, group.id(), group.name(), live == null ? "people" : live ? "refresh" : "check", points.size(), xaero ? 23 : 0,
+        header(panel, group.id(), group.name(), live == null ? "people" : live ? "refresh" : "check", points.size(), 0,
                 Waypoints.inWorld(group.id()), () -> Waypoints.setInWorld(group.id(), !Waypoints.inWorld(group.id())),
                 live == null ? "milosmap_waypoints.origin.server" : live ? "milosmap_waypoints.state.live" : "milosmap_waypoints.state.fetched",
                 live == null ? null : ONLINE, group.color());
-        if (xaero) {
-            panel.icon("wp_fetch_" + group.name(), PAD + INNER - 66, "import", "milosmap_waypoints.fetch", () -> {
-                Waypoints.fetch(group, false);
-                open.add(group.id());
-                panel.rebuild();
-            });
-        }
         panel.gap(ROW + GAP);
         if (open.contains(group.id())) serverContent(panel, group, points, xaero, fetched);
         panel.card(mark, top, open.contains(group.id()));
@@ -535,14 +543,15 @@ public final class WaypointPanel extends PanelTab {
             Points.Pos pos = point.at(dimension);
             Waypoints.Spot spot = new Waypoints.Spot(point.title(), pos.x(), pos.y(), pos.z(), Waypoints.color(point), point.icon(), false,
                     group.id(), point, null);
-            row(panel, spot, dimension, here, (xaero ? 1 : 0) + (team ? 1 : 0));
+            boolean edit = Places.editable(point.id());
+            row(panel, spot, dimension, here, (xaero ? 1 : 0) + (edit ? 1 : 0));
             if (xaero) {
-                panel.icon("wp_xaero_" + point.title(), PAD + INNER - (team ? 43 : 20), "import", "milosmap_waypoints.menu.xaero", () -> {
+                panel.icon("wp_xaero_" + point.title(), PAD + INNER - (edit ? 43 : 20), "import", "milosmap_waypoints.menu.xaero", () -> {
                     choosing = point.id();
                     panel.rebuild();
                 });
             }
-            if (team) {
+            if (edit) {
                 panel.icon("wp_edit_" + point.title(), PAD + INNER - 20, "edit", "milosmap_waypoints.menu.edit", () -> {
                     edit(new Waypoints.Edit(spot, dimension, pos.x(), pos.z()));
                     panel.rebuild();
@@ -551,6 +560,7 @@ public final class WaypointPanel extends PanelTab {
             panel.gap(ROW + GAP);
         }
         SetAreas.rows(panel, group.id());
+        PointVisibility.height(panel, group.id());
         keyToggle(panel, group.id());
         if (team) {
             setColor(panel, group.id(), group.color(), chosen -> {
@@ -726,7 +736,7 @@ public final class WaypointPanel extends PanelTab {
     private void buildForm(SidePanel panel) {
         Form form = this.form;
         Points.Point point = form.spot == null || form.spot.server() == null ? null : Waypoints.point(form.spot.server().id());
-        if (form.spot != null && form.spot.server() != null && (point == null || !Members.team())) {
+        if (form.spot != null && form.spot.server() != null && (point == null || !Places.editable(point.id()))) {
             this.form = null;
             buildList(panel);
             return;
@@ -759,11 +769,11 @@ public final class WaypointPanel extends PanelTab {
                 value -> form.category = value, value -> value.isEmpty() ? SidePanel.text("milosmap_waypoints.category.none")
                         : SidePanel.text("milosmap_waypoints.category." + value), Marker.categoryColor(form.category), "");
         symbols.build(panel, "wp_form_icon", form.icon, value -> form.icon = value);
-        editor.build(panel, "wp_form", form.people, list -> form.people = list);
+        if (point == null || Places.manage(point.id())) editor.build(panel, "wp_form", form.people, list -> form.people = list);
         shownError = Waypoints.error;
         if (shownError != null) panel.note(shownError.getString(), 0xFFFF8080);
         panel.saveRow("wp_cancel", () -> close(panel), "wp_save", "milosmap_waypoints.save", () -> save(panel), null);
-        if (form.spot != null) {
+        if (form.spot != null && (point == null || Places.manage(point.id()))) {
             Waypoints.Spot spot = form.spot;
             panel.divider();
             panel.confirmed("wp_delete", "delete", "milosmap_waypoints.menu.delete", () -> {
@@ -775,7 +785,6 @@ public final class WaypointPanel extends PanelTab {
         }
     }
 
-    /** Ein Knopf, der reihum durch die Werte schaltet, davor Marker oder Symbol der Wahl. */
     private static void cycle(SidePanel panel, String id, List<String> values, String value, String key, Consumer<String> set,
             java.util.function.Function<String, String> words, int color, String icon) {
         String label = SidePanel.text(key, words.apply(value));
@@ -842,7 +851,7 @@ public final class WaypointPanel extends PanelTab {
             if (form.icon.isEmpty()) data.add("icon", JsonNull.INSTANCE);
             else data.addProperty("icon", form.icon);
         }
-        if (!form.people.equals(Places.memberList(point.id()))) data.add("mitglieder", MemberEditor.wire(form.people));
+        if (Places.manage(point.id()) && !form.people.equals(Places.memberList(point.id()))) data.add("mitglieder", MemberEditor.wire(form.people));
         if (data.size() == 0) close(panel);
         else {
             sending = true;

@@ -250,7 +250,10 @@ final class WaypointScene {
         ctx.waitTicks(10);
 
         // Into Xaero, the whole set.
+        ctx.runOnClient(mc -> ((MapScreen) mc.gui.screen()).open("settings"));
+        press(ctx, "settings_xaero");
         press(ctx, "wp_fetch_" + SET);
+        ctx.runOnClient(mc -> ((MapScreen) mc.gui.screen()).open("waypoints"));
         if (xaero.list("[Online] " + SET).size() != 1) throw new AssertionError("Not fetched: " + xaero.lists);
         ctx.takeScreenshot("wp-geholt");
 

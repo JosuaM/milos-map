@@ -136,7 +136,7 @@ final class PillarMesh {
     /** Ob die Form den ganzen Boden ihres Blocks deckt. */
     private static boolean covers(Kind kind) {
         byte[] q = kind.boxes();
-        if (crossed(kind) || lies(stem(kind))) return false;
+        if (crossed(kind) || lies(stem(kind)) || LeafGraphics.cutout() && (kind.flags() & Pillars.LEAF) != 0) return false;
         if (q.length == 0) return true;
         for (int i = 0; i < q.length; i += 6) if (q[i] <= 1 && q[i + 2] <= 1 && q[i + 3] >= 15 && q[i + 5] >= 15) return true;
         return false;

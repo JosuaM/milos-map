@@ -25,7 +25,7 @@ import net.minecraft.network.chat.Component;
 final class PlanRoads {
     private static final String FILE = "roads.json";
     /** So breit ist eine neue Straße, in Blöcken. */
-    static final int WIDTH = 4;
+    static final int WIDTH = 2;
 
     /** Eine Straße samt dem Objekt, aus dem sie kommt. */
     record Road(String id, PlanShape shape, JsonObject object) {}
@@ -86,7 +86,7 @@ final class PlanRoads {
         data.addProperty("farbe", color);
         data.addProperty("breite", WIDTH);
         JsonArray line = new JsonArray();
-        for (int[] p : List.of(from, to)) {
+        for (int[] p : List.of(snap(dimension, from), snap(dimension, to))) {
             JsonArray pair = new JsonArray();
             pair.add(p[0]);
             pair.add(p[1]);
@@ -116,6 +116,20 @@ final class PlanRoads {
         } catch (IOException e) {
             failed.accept(Component.literal(e.getMessage()));
         }
+    }
+
+    private static int[] snap(String dimension, int[] point) {
+        int[] best = point;
+        double distance = 2.1;
+        for (Road road : in(dimension)) {
+            var points = road.shape().line();
+            if (points.isEmpty()) continue;
+            for (int[] end : List.of(points.getFirst(), points.getLast())) {
+                double d = Math.hypot(point[0] - (double) end[0], point[1] - (double) end[1]);
+                if (d < distance) { best = end; distance = d; }
+            }
+        }
+        return best;
     }
 
     static void remove(String id, String dimension, Runnable done, Consumer<Component> failed) {

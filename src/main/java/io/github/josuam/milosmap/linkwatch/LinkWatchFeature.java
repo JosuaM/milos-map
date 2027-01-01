@@ -35,7 +35,7 @@ public final class LinkWatchFeature implements Feature {
                 }
                 if (loading != null) text.append(line("milosmap_linkwatch.loading", Component.translatable(loading)));
                 text.append(line("milosmap_linkwatch.causes"));
-                MilosMapClient.chat(MilosMapClient.prefixed(text));
+                io.github.josuam.milosmap.Hud.important(text);
             }
             case BACK -> MilosMapClient.chat(MilosMapClient.prefixed(Component.translatable("milosmap_linkwatch.back").withStyle(ChatFormatting.GREEN)));
             default -> {}
